@@ -16,6 +16,7 @@ The current process topology is a Rust loopback service that observes Herdr, wit
 
 The office polls Herdr snapshots and persisted attention independently. If a snapshot fails, the scene switches to an explicit disconnected state and shows the last observed time instead of presenting stale desks as live; queued attention remains readable when its local store is available.
 The 3D messengers are projections of persisted attention rows joined to current Herdr panes. Pending rows place a representative at the CEO door; dismissed rows place one at the department entrance. Multiple unresolved rows for one pane share one character, while the sidebar retains every row. A missing pane does not become a fictional person in the scene.
+Queue cards include the currently observed department goal when available, so the user can place a notification in context. A finished agent can open its separate, timestamped quick-update view directly from the queue; blocked agents still require a live-pane visit because the quick-update prompt does not interrupt busy work.
 
 Each world JSON file now keeps a room entry for every observed Herdr workspace ID in first-seen order, plus an owner-edited goal label. Reordering in a Herdr snapshot does not reassign department positions. A room absent from the current snapshot keeps its saved identity and goal for a later return, while the live scene renders only currently observed workspaces. This is a first continuity layer; room archive/resume actions and richer staffing relationships are still pending.
 
