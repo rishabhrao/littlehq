@@ -47,6 +47,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/tasks",axum::routing::post(add_task))
+        .route("/worlds/{id}/intakes/{intake}/tasks",axum::routing::post(add_intake_tasks))
         .route("/worlds/{id}/tasks/{task}",patch(move_task))
         .route("/worlds/{id}/terminal/{terminal}",get(terminal_ws))
         .route("/worklog/preview",axum::routing::post(worklog_preview))
@@ -57,6 +58,7 @@ async fn main()->anyhow::Result<()> {
         .route("/assistant/message",axum::routing::post(assistant_message))
         .route("/assistant/intakes",axum::routing::post(assistant_intake))
         .route("/assistant/intakes/{id}",get(assistant_intake_status))
+        .route("/assistant/intakes/{id}/source",get(assistant_intake_source))
         .route("/assistant/terminal",get(assistant_terminal))
         .route_layer(middleware::from_fn_with_state(app.clone(),authenticate));
     let cors=CorsLayer::new().allow_origin([origin.parse::<HeaderValue>()?,HeaderValue::from_static("http://127.0.0.1:43171")]).allow_headers([header::AUTHORIZATION,header::CONTENT_TYPE]).allow_methods([axum::http::Method::GET,axum::http::Method::POST,axum::http::Method::PATCH,axum::http::Method::PUT]);
@@ -104,6 +106,25 @@ async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,Str
 async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Board>{Ok(Json(app.boards.board(&app.store,&id)?))}
 #[derive(Deserialize)]struct NewTask{title:String}
 async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add(&app.store,&id,&input.title)?))}
+#[derive(Deserialize)]struct IntakeSelection{numbers:Vec<u32>}
+async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(String,String)>,Json(input):Json<IntakeSelection>)->ApiResult<Vec<board::Task>>{
+    if input.numbers.is_empty()||input.numbers.len()>100{return Err(anyhow::anyhow!("Choose 1–100 actionables").into())}
+    let result=app.assistant.intake(&intake)?;
+    if result.state!="ready"{return Err(anyhow::anyhow!("Assistant actionables are not ready").into())}
+    app.assistant.intake_source(&intake)?;
+    let mut numbers=std::collections::HashSet::new();let mut selected=Vec::new();
+    for number in input.numbers {
+        if !numbers.insert(number){return Err(anyhow::anyhow!("Duplicate actionable number").into())}
+        selected.push((number,result.actionables.iter().find(|a|a.number==number).ok_or_else(||anyhow::anyhow!("Actionable number not found"))?));
+    }
+    let mut added=Vec::new();
+    for (number,action) in selected {
+        let source=format!("Source: [Worklog intake #{number}](../../assistant/intakes/{intake}/source.md)");
+        let notes=if action.details.trim().is_empty(){source.clone()}else{format!("{source}\n\n{}",action.details.trim())};
+        added.push(app.boards.add_with_notes(&app.store,&world,&action.title,&notes,Some(&source))?);
+    }
+    Ok(Json(added))
+}
 #[derive(Deserialize)]struct MoveTask{state:String}
 async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{Ok(Json(app.boards.move_task(&app.store,&id,&task,&input.state)?))}
 #[derive(Deserialize)]struct WorklogRange{minutes:i64}
@@ -127,6 +148,7 @@ async fn assistant_intake(State(app):State<App>,Json(input):Json<IntakeRequest>)
     Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript,&screenshots).await?))
 }
 async fn assistant_intake_status(State(app):State<App>,Path(id):Path<String>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.intake(&id)?))}
+async fn assistant_intake_source(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{Ok(Json(json!({"source":app.assistant.intake_source_text(&id)?})))}
 async fn assistant_terminal(State(app):State<App>,ws:WebSocketUpgrade)->Result<Response,ApiError>{
     let config=app.assistant.config()?.ok_or_else(||anyhow::anyhow!("Choose an assistant agent first"))?;
     let snapshot=app.herdr.snapshot(&config.session).await?;

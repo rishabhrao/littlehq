@@ -82,6 +82,17 @@ impl Assistant {
         anyhow::ensure!(actionables.len()<=100&&actionables.iter().all(|a|a.number>0&&numbers.insert(a.number)&&!a.title.trim().is_empty()&&a.title.len()<=240&&!a.title.contains(['\n','\r'])&&a.details.len()<=4000),"Assistant result contains invalid tasks");
         Ok(Intake{id:id.into(),state:"ready".into(),actionables})
     }
+    pub fn intake_source(&self,id:&str)->Result<PathBuf>{
+        Uuid::parse_str(id).context("Invalid intake ID")?;
+        let path=self.root.join("intakes").join(id).join("source.md");
+        anyhow::ensure!(path.is_file(),"Intake source not found");
+        Ok(path)
+    }
+    pub fn intake_source_text(&self,id:&str)->Result<String>{
+        let bytes=fs::read(self.intake_source(id)?)?;
+        anyhow::ensure!(bytes.len()<=200_000,"Intake source is too large for this view");
+        Ok(String::from_utf8(bytes).context("Intake source is not UTF-8")?)
+    }
     pub fn summary(&self)->Result<Value>{
         Ok(json!({"config":self.config()?,"briefing_path":self.root.join("briefing.md").to_string_lossy()}))
     }

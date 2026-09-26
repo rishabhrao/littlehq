@@ -26,20 +26,31 @@ impl Boards {
         Ok(Board{path:path.to_string_lossy().into_owned(),archive_path:archive.to_string_lossy().into_owned(),tasks})
     }
     pub fn add(&self,store:&Store,world:&str,title:&str)->Result<Task>{
+        self.add_with_notes(store,world,title,"",None)
+    }
+    pub fn add_with_notes(&self,store:&Store,world:&str,title:&str,notes:&str,source_key:Option<&str>)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         let title=title.trim();
         anyhow::ensure!(!title.is_empty()&&title.len()<=240&&!title.contains(['\n','\r']),"Task title must be one line of at most 240 characters");
+        anyhow::ensure!(notes.len()<=5000,"Task notes must be at most 5,000 characters");
         let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
         let previous=Self::read(&path,&Self::template(store,world)?)?;
         let archived=Self::read(&archive,Self::archive_template())?;
-        let used:std::collections::HashSet<String>=parse(&previous).into_iter().chain(parse(&archived)).map(|t|t.id).collect();
+        let existing:Vec<Task>=parse(&previous).into_iter().chain(parse(&archived)).collect();
+        if let Some(source_key)=source_key {
+            if let Some(task)=existing.iter().find(|t|t.notes.lines().find(|line|!line.trim().is_empty()).is_some_and(|line|line.trim()==source_key)) {
+                return Ok(Task{id:task.id.clone(),title:task.title.clone(),state:task.state.clone(),notes:task.notes.clone()})
+            }
+        }
+        let used:std::collections::HashSet<String>=existing.into_iter().map(|t|t.id).collect();
         const ALPHABET:&[u8]=b"abcdefghijkmnpqrstuvwxyz23456789";
         let id=(0..32).map(|_|{let raw=Uuid::new_v4().into_bytes();(0..4).map(|i|ALPHABET[(raw[i] as usize)%ALPHABET.len()] as char).collect::<String>()}).find(|id|id!="hqrt"&&!used.contains(id)).context("Could not allocate a task ID")?;
         let date=chrono::Local::now().format("%Y-%m-%d");
-        let block=format!("- [ ] {title}\n  🗂 hqrt ➕ {date} 🔗 {id}\n\n");
+        let body=if notes.trim().is_empty(){String::new()}else{format!("\n{}\n",notes.trim().replace("\r\n","\n").lines().map(|line|format!("  {line}")).collect::<Vec<_>>().join("\n"))};
+        let block=format!("- [ ] {title}\n  🗂 hqrt ➕ {date} 🔗 {id}\n{body}\n");
         let mut next=previous.clone();insert_at_section(&mut next,"planned",&block)?;
         save_if_unchanged(&path,&previous,&next)?;
-        Ok(Task{id,title:title.into(),state:"planned".into(),notes:String::new()})
+        Ok(Task{id,title:title.into(),state:"planned".into(),notes:notes.into()})
     }
     pub fn move_task(&self,store:&Store,world:&str,id:&str,state:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
@@ -128,5 +139,16 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         assert_eq!(board.tasks.len(),2);assert!(board.tasks.iter().any(|t|t.id==one.id&&t.state=="completed"&&t.notes.contains("Detailed notes")));
         assert!(board.tasks.iter().any(|t|t.id==two.id&&t.state=="planned"));
         assert!(fs::read_to_string(board.archive_path).unwrap().contains(&format!("🔗 {}",one.id)));
+    }
+    #[test]fn source_key_makes_intake_add_retry_safe(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let source="Source: [Worklog intake #1](../../assistant/intakes/11111111-1111-4111-8111-111111111111/source.md)";
+        let body=format!("{source}\n\nCheck the recording and follow up.");
+        let first=boards.add_with_notes(&store,&world.id,"Follow up",&body,Some(source)).unwrap();
+        let repeated=boards.add_with_notes(&store,&world.id,"Follow up",&body,Some(source)).unwrap();
+        assert_eq!(first.id,repeated.id);
+        let parsed=boards.board(&store,&world.id).unwrap();
+        assert_eq!(parsed.tasks.len(),1);
+        assert!(parsed.tasks[0].notes.contains("Check the recording"));
     }
 }
