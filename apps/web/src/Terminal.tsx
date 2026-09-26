@@ -2,14 +2,14 @@ import {useEffect,useRef,useState} from 'react';
 import {Terminal as XTerm} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import {ArrowLeft, Circle, RotateCcw} from 'lucide-react';
-import {Pane,terminalSocket,decodeFrame} from './api';
+import {Pane,terminalSocket,assistantSocket,decodeFrame} from './api';
 import '@xterm/xterm/css/xterm.css';
-export function Terminal({world,pane,onClose}:{world:string;pane:Pane;onClose:()=>void}){
+export function Terminal({world,pane,onClose,assistant=false}:{world:string;pane:Pane;onClose:()=>void;assistant?:boolean}){
  const host=useRef<HTMLDivElement>(null);const [state,setState]=useState('Connecting');const [retry,setRetry]=useState(0);
  useEffect(()=>{
   const term=new XTerm({fontFamily:'"SFMono-Regular", Menlo, monospace',fontSize:14,cursorBlink:true,theme:{background:'#10171d',foreground:'#e5e9ec',cursor:'#b5e0bd'},allowProposedApi:false,scrollback:2000});
   const fit=new FitAddon();term.loadAddon(fit);term.open(host.current!);fit.fit();term.focus();
-  const ws=terminalSocket(world,pane.terminal_id,true);let disposed=false;let first=true;
+  const ws=assistant?assistantSocket():terminalSocket(world,pane.terminal_id,true);let disposed=false;let first=true;
   const send=(value:unknown)=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(value))};
   const resize=()=>{fit.fit();send({type:'terminal.resize',cols:term.cols,rows:term.rows})};
   ws.onopen=()=>{setState('Connected');resize()};
@@ -24,7 +24,7 @@ export function Terminal({world,pane,onClose}:{world:string;pane:Pane;onClose:()
   // Alt+Escape exits without consuming Escape inside terminal programs.
   term.attachCustomKeyEventHandler(e=>{if(e.type==='keydown'&&e.key==='Escape'&&e.altKey){onClose();return false}return true});
   return()=>{disposed=true;observer.disconnect();input.dispose();send({type:'terminal.release'});ws.close();term.dispose()};
- },[world,pane.terminal_id,retry]);
+ },[world,pane.terminal_id,retry,assistant]);
  return <section className="terminal-layer" aria-label="Live agent terminal">
   <header><button className="ghost" onClick={onClose}><ArrowLeft size={17}/> Back to office</button><span className="terminal-title">{pane.label||pane.agent||'Terminal'} <small>{pane.pane_id}</small></span><span className="stream-status"><Circle size={7} fill="currentColor"/>{state}</span><button className="icon-button" aria-label="Reconnect terminal" onClick={()=>setRetry(x=>x+1)}><RotateCcw size={16}/></button></header>
   <div ref={host} className="terminal-host"/><footer>REAL HERDR SESSION <span>Input goes directly to this terminal · Alt + Esc to leave · Workers keep running when you leave</span></footer>

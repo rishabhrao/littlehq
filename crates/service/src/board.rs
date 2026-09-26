@@ -4,64 +4,71 @@ use serde::Serialize;
 use std::{fs,path::PathBuf,sync::Mutex};
 use uuid::Uuid;
 
-const TEMPLATE:&str="# World Backlog\n\nTasks here belong to this office. Edit this Markdown file directly or use the board in Little HQ.\n\n## In Progress\n\n## Planned\n\n## Completed\n";
 const SECTIONS:[(&str,&str);3]=[("in_progress","## In Progress"),("planned","## Planned"),("completed","## Completed")];
-
 #[derive(Serialize)]pub struct Task {pub id:String,pub title:String,pub state:String,pub notes:String}
-#[derive(Serialize)]pub struct Board {pub path:String,pub tasks:Vec<Task>}
+#[derive(Serialize)]pub struct Board {pub path:String,pub archive_path:String,pub tasks:Vec<Task>}
 pub struct Boards {lock:Mutex<()>}
 impl Boards {
     pub fn new()->Self{Self{lock:Mutex::new(())}}
-    fn path(store:&Store,world:&str)->Result<PathBuf>{
-        store.world(world)?;
-        Ok(store.root.join("worlds").join(world).join("Backlog.md"))
+    fn path(store:&Store,world:&str)->Result<PathBuf>{store.world(world)?;Ok(store.root.join("worlds").join(world).join("Backlog.md"))}
+    fn archive_path(store:&Store,world:&str)->Result<PathBuf>{store.world(world)?;Ok(store.root.join("worlds").join(world).join("Backlog.completed.md"))}
+    fn read(path:&PathBuf,initial:&str)->Result<String>{if !path.exists(){private_write(path,initial.as_bytes())?}Ok(fs::read_to_string(path)?)}
+    fn template(store:&Store,world:&str)->Result<String>{
+        let name=store.world(world)?.name;
+        Ok(format!("---\nproject: littlehq-{}\n---\n\n# {} Backlog\n\nCompleted tasks archived in [[Backlog.completed]].\n\n## In Progress\n\n## Planned\n\n# 🗂\n\n- Office 🗂 hqrt\n",&world[..8],name.replace(['\n','\r']," ")))
     }
-    fn read(path:&PathBuf)->Result<String>{
-        if !path.exists(){private_write(path,TEMPLATE.as_bytes())?}
-        Ok(fs::read_to_string(path)?)
-    }
+    fn archive_template()->&'static str{"# Completed work\n\n## Completed\n"}
     pub fn board(&self,store:&Store,world:&str)->Result<Board>{
         let _guard=self.lock.lock().unwrap();
-        let path=Self::path(store,world)?;let source=Self::read(&path)?;
-        Ok(Board{path:path.to_string_lossy().into_owned(),tasks:parse(&source)})
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let mut tasks=parse(&Self::read(&path,&Self::template(store,world)?)?);
+        tasks.extend(parse(&Self::read(&archive,Self::archive_template())?));
+        Ok(Board{path:path.to_string_lossy().into_owned(),archive_path:archive.to_string_lossy().into_owned(),tasks})
     }
     pub fn add(&self,store:&Store,world:&str,title:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         let title=title.trim();
         anyhow::ensure!(!title.is_empty()&&title.len()<=240&&!title.contains(['\n','\r']),"Task title must be one line of at most 240 characters");
-        let path=Self::path(store,world)?;let mut source=Self::read(&path)?;
-        let id=Uuid::new_v4().simple().to_string()[..8].to_owned();
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let previous=Self::read(&path,&Self::template(store,world)?)?;
+        let archived=Self::read(&archive,Self::archive_template())?;
+        let used:std::collections::HashSet<String>=parse(&previous).into_iter().chain(parse(&archived)).map(|t|t.id).collect();
+        const ALPHABET:&[u8]=b"abcdefghijkmnpqrstuvwxyz23456789";
+        let id=(0..32).map(|_|{let raw=Uuid::new_v4().into_bytes();(0..4).map(|i|ALPHABET[(raw[i] as usize)%ALPHABET.len()] as char).collect::<String>()}).find(|id|id!="hqrt"&&!used.contains(id)).context("Could not allocate a task ID")?;
         let date=chrono::Local::now().format("%Y-%m-%d");
-        let block=format!("- [ ] {title}\n  ➕ {date} 🔗 {id}\n\n");
-        insert_at_section(&mut source,"planned",&block)?;
-        private_write(&path,source.as_bytes())?;
+        let block=format!("- [ ] {title}\n  🗂 hqrt ➕ {date} 🔗 {id}\n\n");
+        let mut next=previous.clone();insert_at_section(&mut next,"planned",&block)?;
+        save_if_unchanged(&path,&previous,&next)?;
         Ok(Task{id,title:title.into(),state:"planned".into(),notes:String::new()})
     }
     pub fn move_task(&self,store:&Store,world:&str,id:&str,state:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         anyhow::ensure!(SECTIONS.iter().any(|(key,_)|*key==state),"Invalid task state");
-        anyhow::ensure!(id.len()==8&&id.chars().all(|c|c.is_ascii_hexdigit()),"Invalid task ID");
-        let path=Self::path(store,world)?;let source=Self::read(&path)?;
-        let mut lines:Vec<String>=source.split_inclusive('\n').map(str::to_owned).collect();
-        let mut start=None;let mut end=lines.len();
-        for i in 0..lines.len(){
-            if lines[i].starts_with("- ["){
-                if let Some(previous)=start {end=i;start=Some(previous);break}
-                let next=lines.get(i+1).map(String::as_str).unwrap_or("");
-                if extract_id(next).as_deref()==Some(id){start=Some(i)}
-            } else if start.is_some()&&lines[i].starts_with("## "){end=i;break}
-        }
-        let start=start.context("Task not found")?;
-        while end>start+2&&lines[end-1].trim().is_empty(){end-=1}
-        let mut block=lines.drain(start..end).collect::<String>();
+        anyhow::ensure!(id.len()==4&&id.chars().all(|c|c.is_ascii_alphanumeric()),"Invalid task ID");
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let original=Self::read(&path,&Self::template(store,world)?)?;
+        let archived=Self::read(&archive,Self::archive_template())?;
+        let (source_path,source,target_path,target)=if parse(&original).iter().any(|t|t.id==id){
+            (&path,&original,if state=="completed"{&archive}else{&path},if state=="completed"{&archived}else{&original})
+        }else{(&archive,&archived,if state=="completed"{&archive}else{&path},if state=="completed"{&archived}else{&original})};
+        let (mut removed,mut block,title)=extract_block(source,id)?;
         let marker=match state {"planned"=>"- [ ] ","in_progress"=>"- [/] ",_=>"- [x] "};
-        let first_end=block.find('\n').unwrap_or(block.len());
-        let title=block[..first_end].get(6..).context("Malformed task")?.to_owned();
         block.replace_range(..6,marker);
-        let mut result=lines.concat();
+        if state=="completed"&& !block.contains('✅') {
+            let date=chrono::Local::now().format("%Y-%m-%d");
+            if let Some(start)=block.find(" 🔗"){block.insert_str(start,&format!(" ✅ {date}"))}
+        }
+        if state!="completed"{if let Some(start)=block.find(" ✅ "){let end=block[start..].find('\n').map(|n|start+n).unwrap_or(block.len());block.replace_range(start..end,"")}}
         if !block.ends_with('\n'){block.push('\n')}
-        insert_at_section(&mut result,state,&format!("{block}\n"))?;
-        private_write(&path,result.as_bytes())?;
+        if source_path==target_path{
+            insert_at_section(&mut removed,state,&format!("{block}\n"))?;
+            save_if_unchanged(source_path,source,&removed)?;
+        }else{
+            let mut destination=target.clone();insert_at_section(&mut destination,state,&format!("{block}\n"))?;
+            // Copy to the destination before removing from the source. An interrupted move can duplicate, but cannot lose the task.
+            save_if_unchanged(target_path,target,&destination)?;
+            save_if_unchanged(source_path,source,&removed)?;
+        }
         Ok(Task{id:id.into(),title,state:state.into(),notes:String::new()})
     }
 }
@@ -69,6 +76,7 @@ fn extract_id(line:&str)->Option<String>{line.split('🔗').nth(1)?.split_whites
 fn parse(source:&str)->Vec<Task>{
     let mut section="planned";let mut tasks:Vec<Task>=Vec::new();
     for line in source.lines(){
+        if line.starts_with("# 🗂"){break}
         if let Some((key,_))=SECTIONS.iter().find(|(_,heading)|line.trim()==*heading){section=key}
         else if line.starts_with("- [")&&line.len()>=6&&line.as_bytes()[4]==b']'{
             let state=match &line[3..4]{"x"|"X"=>"completed","/"=>"in_progress",_=>section};
@@ -78,27 +86,47 @@ fn parse(source:&str)->Vec<Task>{
             task.notes.push_str(line);task.notes.push('\n');
         }
     }
-    tasks.into_iter().filter(|t|!t.id.is_empty()).collect()
+    tasks.into_iter().filter(|t|t.id.len()==4).collect()
+}
+fn extract_block(source:&str,id:&str)->Result<(String,String,String)>{
+    let mut lines:Vec<String>=source.split_inclusive('\n').map(str::to_owned).collect();
+    let mut start=None;let mut end=lines.len();
+    for i in 0..lines.len(){
+        if lines[i].starts_with("- ["){
+            if let Some(previous)=start{end=i;start=Some(previous);break}
+            let next=lines.get(i+1).map(String::as_str).unwrap_or("");
+            if extract_id(next).as_deref()==Some(id){start=Some(i)}
+        }else if start.is_some()&&(lines[i].starts_with("## ")||lines[i].starts_with("# 🗂")){end=i;break}
+    }
+    let start=start.context("Task not found")?;
+    while end>start+2&&lines[end-1].trim().is_empty(){end-=1}
+    let block=lines.drain(start..end).collect::<String>();
+    let title=block.lines().next().and_then(|line|line.get(6..)).context("Malformed task")?.to_owned();
+    Ok((lines.concat(),block,title))
 }
 fn insert_at_section(source:&mut String,state:&str,block:&str)->Result<()> {
     let heading=SECTIONS.iter().find(|(key,_)|*key==state).map(|(_,h)|*h).context("Unknown task section")?;
     let index=source.find(heading).context("Board is missing a required section")?+heading.len();
-    let after=&source[index..];
-    let offset=after.find('\n').map(|n|n+1).unwrap_or(0);
-    source.insert_str(index+offset,&format!("\n{block}"));
-    Ok(())
+    let after=&source[index..];let offset=after.find('\n').map(|n|n+1).unwrap_or(0);
+    source.insert_str(index+offset,&format!("\n{block}"));Ok(())
 }
-
+fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
+    anyhow::ensure!(fs::read_to_string(path)?==previous,"Backlog changed on disk; refresh and try again");
+    private_write(path,next.as_bytes())
+}
 #[cfg(test)]mod tests{
     use super::*;
-    #[test]fn move_keeps_notes_and_other_tasks(){
+    #[test]fn move_keeps_notes_and_archives_without_loss(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
         let one=boards.add(&store,&world.id,"First task").unwrap();let two=boards.add(&store,&world.id,"Second task").unwrap();
+        assert_eq!(one.id.len(),4);
         let path=Boards::path(&store,&world.id).unwrap();let source=fs::read_to_string(&path).unwrap();
         fs::write(&path,source.replace(&format!("🔗 {}\n",one.id),&format!("🔗 {}\n\n  Detailed notes stay here.\n",one.id))).unwrap();
         boards.move_task(&store,&world.id,&one.id,"in_progress").unwrap();
+        boards.move_task(&store,&world.id,&one.id,"completed").unwrap();
         let board=boards.board(&store,&world.id).unwrap();
-        assert_eq!(board.tasks.len(),2);assert!(board.tasks.iter().any(|t|t.id==one.id&&t.state=="in_progress"&&t.notes.contains("Detailed notes")));
+        assert_eq!(board.tasks.len(),2);assert!(board.tasks.iter().any(|t|t.id==one.id&&t.state=="completed"&&t.notes.contains("Detailed notes")));
         assert!(board.tasks.iter().any(|t|t.id==two.id&&t.state=="planned"));
+        assert!(fs::read_to_string(board.archive_path).unwrap().contains(&format!("🔗 {}",one.id)));
     }
 }

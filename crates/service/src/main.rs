@@ -1,7 +1,9 @@
+mod assistant;
 mod board;
 mod herdr;
 mod store;
 mod terminal;
+mod worklog;
 use axum::{extract::{Path, Query, State, WebSocketUpgrade, Request}, http::{StatusCode, HeaderMap, HeaderValue, header}, middleware::{self, Next}, response::{IntoResponse, Response}, routing::{get,patch}, Json, Router};
 use clap::Parser;
 use serde::Deserialize;
@@ -19,7 +21,7 @@ struct Args {
     #[arg(long)] print_url:bool,
 }
 #[derive(Clone)]
-struct App {store:Arc<Store>,boards:Arc<board::Boards>,herdr:herdr::Herdr,token:String,origin:String}
+struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
 struct ApiError(anyhow::Error);
 impl<E:Into<anyhow::Error>> From<E> for ApiError {fn from(e:E)->Self{Self(e.into())}}
 impl IntoResponse for ApiError {fn into_response(self)->Response{(StatusCode::BAD_REQUEST,Json(json!({"error":self.0.to_string()}))).into_response()}}
@@ -33,10 +35,12 @@ async fn main()->anyhow::Result<()> {
     let token=store.token()?;
     if args.print_url {println!("http://127.0.0.1:{}/#token={}",args.port,token);return Ok(())}
     let origin=format!("http://127.0.0.1:{}",args.port);
-    let app=App {store,boards:Arc::new(board::Boards::new()),token,origin:origin.clone(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
+    let assistant=Arc::new(assistant::Assistant::new(&store)?);
+    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/sessions",get(sessions))
+        .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/dnd",patch(dnd))
         .route("/worlds/{id}/attention",get(attention))
@@ -45,8 +49,16 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/tasks",axum::routing::post(add_task))
         .route("/worlds/{id}/tasks/{task}",patch(move_task))
         .route("/worlds/{id}/terminal/{terminal}",get(terminal_ws))
+        .route("/worklog/preview",axum::routing::post(worklog_preview))
+        .route("/worklog/clip",axum::routing::post(worklog_clip))
+        .route("/worklog/screenshot",get(worklog_screenshot))
+        .route("/assistant",get(assistant_summary).put(configure_assistant))
+        .route("/assistant/message",axum::routing::post(assistant_message))
+        .route("/assistant/intakes",axum::routing::post(assistant_intake))
+        .route("/assistant/intakes/{id}",get(assistant_intake_status))
+        .route("/assistant/terminal",get(assistant_terminal))
         .route_layer(middleware::from_fn_with_state(app.clone(),authenticate));
-    let cors=CorsLayer::new().allow_origin([origin.parse::<HeaderValue>()?,HeaderValue::from_static("http://127.0.0.1:43171")]).allow_headers([header::AUTHORIZATION,header::CONTENT_TYPE]).allow_methods([axum::http::Method::GET,axum::http::Method::POST,axum::http::Method::PATCH]);
+    let cors=CorsLayer::new().allow_origin([origin.parse::<HeaderValue>()?,HeaderValue::from_static("http://127.0.0.1:43171")]).allow_headers([header::AUTHORIZATION,header::CONTENT_TYPE]).allow_methods([axum::http::Method::GET,axum::http::Method::POST,axum::http::Method::PATCH,axum::http::Method::PUT]);
     let router=Router::new().nest("/api",api)
         .route("/health",get(||async{Json(json!({"app":"littlehq","version":env!("CARGO_PKG_VERSION")}))}))
         .fallback_service(ServeDir::new(&args.web_dir).not_found_service(ServeFile::new(args.web_dir.join("index.html"))))
@@ -70,6 +82,11 @@ fn origin_allowed(value:&str,own:&str)->bool {value==own || value=="http://127.0
 fn constant_equal(a:&[u8],b:&[u8])->bool{if a.len()!=b.len(){return false}a.iter().zip(b).fold(0u8,|v,(a,b)|v|(a^b))==0}
 async fn worlds(State(app):State<App>)->ApiResult<Vec<World>>{Ok(Json(app.store.worlds()?))}
 async fn sessions(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.herdr.json(None,&["session","list","--json"]).await?))}
+async fn session_snapshot(State(app):State<App>,Path(name):Path<String>)->ApiResult<Value>{
+    let list=app.herdr.json(None,&["session","list","--json"]).await?;
+    if !list["sessions"].as_array().is_some_and(|s|s.iter().any(|s|s["name"]==name&&s["running"]==true)){return Err(anyhow::anyhow!("Session is not running").into())}
+    Ok(Json(app.herdr.snapshot(&name).await?))
+}
 #[derive(Deserialize)]struct NewWorld{name:String,session:String}
 async fn create_world(State(app):State<App>,Json(input):Json<NewWorld>)->ApiResult<World>{
     // Registration only attaches to existing running sessions; it never launches personal work.
@@ -88,6 +105,29 @@ async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Bo
 async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add(&app.store,&id,&input.title)?))}
 #[derive(Deserialize)]struct MoveTask{state:String}
 async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{Ok(Json(app.boards.move_task(&app.store,&id,&task,&input.state)?))}
+#[derive(Deserialize)]struct WorklogRange{minutes:i64}
+async fn worklog_preview(State(app):State<App>,Json(input):Json<WorklogRange>)->ApiResult<worklog::Preview>{Ok(Json(app.worklog.preview(input.minutes).await?))}
+#[derive(Deserialize)]struct ClipRequest{from:String,to:String,#[serde(default)]name:String}
+async fn worklog_clip(State(app):State<App>,Json(input):Json<ClipRequest>)->ApiResult<worklog::ClipJob>{Ok(Json(app.worklog.clip(&input.from,&input.to,&input.name).await?))}
+#[derive(Deserialize)]struct ScreenshotTime{at:String}
+async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotTime>)->Result<Response,ApiError>{
+    let (bytes,mime)=app.worklog.screenshot(&input.at).await?;
+    Ok(([(header::CONTENT_TYPE,mime),(header::CACHE_CONTROL,"no-store")],bytes).into_response())
+}
+async fn assistant_summary(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.assistant.summary()?))}
+#[derive(Deserialize)]struct AssistantMessage{text:String}
+async fn assistant_message(State(app):State<App>,Json(input):Json<AssistantMessage>)->ApiResult<Value>{app.assistant.message(&app.herdr,&input.text).await?;Ok(Json(json!({"submitted":true})))}
+#[derive(Deserialize)]struct AssistantChoice{session:String,pane:String}
+async fn configure_assistant(State(app):State<App>,Json(input):Json<AssistantChoice>)->ApiResult<assistant::AssistantConfig>{Ok(Json(app.assistant.configure(&app.herdr,&input.session,&input.pane).await?))}
+#[derive(Deserialize)]struct IntakeRequest{from:String,to:String,transcript:String}
+async fn assistant_intake(State(app):State<App>,Json(input):Json<IntakeRequest>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript).await?))}
+async fn assistant_intake_status(State(app):State<App>,Path(id):Path<String>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.intake(&id)?))}
+async fn assistant_terminal(State(app):State<App>,ws:WebSocketUpgrade)->Result<Response,ApiError>{
+    let config=app.assistant.config()?.ok_or_else(||anyhow::anyhow!("Choose an assistant agent first"))?;
+    let snapshot=app.herdr.snapshot(&config.session).await?;
+    if !snapshot["panes"].as_array().is_some_and(|panes|panes.iter().any(|p|p["pane_id"]==config.pane&&p["terminal_id"]==config.terminal)){return Err(anyhow::anyhow!("Assistant terminal is no longer open").into())}
+    Ok(ws.protocols(["littlehq"]).max_message_size(100000).on_upgrade(move|socket|terminal::bridge(socket,app.herdr,config.session,config.terminal,true)))
+}
 #[derive(Deserialize)]struct TerminalOptions{#[serde(default)]control:bool}
 async fn terminal_ws(State(app):State<App>,Path((id,terminal)):Path<(String,String)>,Query(options):Query<TerminalOptions>,ws:WebSocketUpgrade,_headers:HeaderMap)->Result<Response,ApiError>{
     let world=app.store.world(&id)?;
@@ -97,6 +137,6 @@ async fn terminal_ws(State(app):State<App>,Path((id,terminal)):Path<(String,Stri
 }
 async fn observe_worlds(app:App){
     let mut interval=tokio::time::interval(Duration::from_secs(2));
-    loop {interval.tick().await;if let Ok(worlds)=app.store.worlds(){for world in worlds{if let Ok(snapshot)=app.herdr.snapshot(&world.session).await{if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}}}}}
+    loop {interval.tick().await;if let Ok(worlds)=app.store.worlds(){let mut snapshots=Vec::new();for world in worlds{if let Ok(snapshot)=app.herdr.snapshot(&world.session).await{if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}snapshots.push((world.id,snapshot));}}let _=app.assistant.briefing(&app.store,&app.boards,&snapshots);}}
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn exact_origins_and_tokens(){assert!(!origin_allowed("https://evil.example","http://127.0.0.1:43170"));assert!(!origin_allowed("http://127.0.0.1:43170.evil.example","http://127.0.0.1:43170"));assert!(constant_equal(b"abc",b"abc"));assert!(!constant_equal(b"abc",b"abd"));}}

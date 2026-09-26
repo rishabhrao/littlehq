@@ -22,4 +22,4 @@ Markdown-backed task boards must preserve their established format and stable ta
 
 ## Still unsettled
 
-Markdown board schema and edit semantics, assistant authority, Worklog intake, asset generation, update distribution, signed builds, embedded Chrome, and cross-platform support remain open or incomplete. Record an ADR when an investigation resolves a choice.
+Broader Markdown board compatibility, autonomous assistant authority, richer Worklog clip processing, asset generation, update distribution, signed builds, embedded Chrome, and cross-platform support remain open or incomplete. The initial Worklog and assistant boundaries are recorded in [ADR 0002](decisions/0002-worklog-assistant.md). Record further decisions as those areas mature.

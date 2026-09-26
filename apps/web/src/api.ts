@@ -16,4 +16,5 @@ export async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{
 export function terminalSocket(world:string,terminal:string,control=false){
  return new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/worlds/${encodeURIComponent(world)}/terminal/${encodeURIComponent(terminal)}?control=${control}`,['littlehq',`auth.${token()}`]);
 }
+export function assistantSocket(){return new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/assistant/terminal`,['littlehq',`auth.${token()}`])}
 export function decodeFrame(bytes:string){return Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))}

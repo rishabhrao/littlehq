@@ -4,7 +4,7 @@ A living office for your AI agents.
 
 Little HQ is a spatial workspace where you can see what your Herdr agents are doing, notice who needs you, and step into their real terminals. Each Herdr session is a world, each workspace is a department, and each pane gets a desk.
 
-**Status: early runnable prototype.** The live office, authenticated local service, macOS shell, terminal entry, basic attention queue, and Markdown task board work. Worklog intake, assistant actions, richer office design, and broader lifecycle handling are in progress. There is no public release yet.
+**Status: early runnable prototype.** The live office, authenticated local service, macOS shell, terminal entry, basic attention queue, and Markdown task board work. Worklog intake and an optional Herdr-pane assistant have first usable flows. Richer office design, agent staffing, durable intake history, and broader lifecycle handling are in progress. There is no public release yet.
 
 ## Start here
 
@@ -21,6 +21,8 @@ Little HQ is a spatial workspace where you can see what your Herdr agents are do
 Install Nix with flakes enabled, then run `nix develop`. The shell supplies Node, pnpm, Rust, SQLite, and pinned Herdr for Apple Silicon macOS. To build the current macOS app, run `pnpm exec tauri build --debug --bundles app`; find it under `src-tauri/target/debug/bundle/macos/`. This build is unsigned and intended for local development.
 
 For browser development, run `cargo run -p littlehq-service` and `pnpm dev` in separate Nix shells. Run `cargo run -p littlehq-service -- --print-url` to get a private launch link for `http://127.0.0.1:43170`; Vite uses port `43171`. The service discovers running Herdr sessions and never launches or stops their workers.
+
+Worklog is optional. Install its CLI separately and leave its existing library and app in place; Little HQ looks for `~/.local/bin/worklog` or `worklog` on `PATH`, with `LITTLEHQ_WORKLOG` as an override. The Assistant room can bind an existing Herdr agent pane. All assistant reasoning occurs in that pane.
 
 ## Data and documentation
 

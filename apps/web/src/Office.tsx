@@ -48,26 +48,25 @@ function Desk({world,pane,index,position,onEnter}:any){return <group position={p
  <Monitor world={world} pane={pane} position={[.54,1.18,-.15]} onEnter={onEnter}/>
  <group position={[-.55,1.18,-.15]} onClick={e=>{e.stopPropagation();onEnter(pane)}}><Box position={[0,0,0]} size={[.93,.59,.055]} color="#29373f"/><Box position={[0,0,.03]} size={[.85,.51,.008]} color="#17282d"/><Text position={[0,.08,.045]} fontSize={.082} color={colors[pane.agent_status]||colors.unknown}>{pane.agent_status.toUpperCase()}</Text><Text position={[0,-.08,.045]} fontSize={.065} maxWidth={.75} color="#bccbd0">{pane.agent||'TERMINAL'}</Text><Box position={[0,-.36,0]} size={[.03,.18,.03]} color="#344248"/></group>
  <Box position={[.35,.79,.26]} size={[.56,.025,.19]} color="#566266"/>
- <Worker status={pane.agent_status} index={index}/>
+ {pane.agent?<Worker status={pane.agent_status} index={index}/>:<Box position={[0,.94,.56]} size={[.36,.21,.27]} color="#637c7b"/>}
  <Text position={[0,.025,1.13]} rotation={[-Math.PI/2,0,0]} fontSize={.11} color="#627879" maxWidth={2}>{pane.label||pane.agent||pane.pane_id}</Text>
 </group>}
-function Room({world,workspace,panes,index,onEnter}:any){
- const x=(index%2)*7.4-3.7;const z=Math.floor(index/2)*5.7-2;
- const count=Math.max(panes.length,1);const width=Math.max(6.7,Math.min(count,2)*3.05+.6);
- return <group position={[x,0,z]}>
- <Box position={[0,-.05,0]} size={[width,.1,4.9]} color={index%2?'#b9c5ba':'#bbc6c9'}/>
- <Box position={[0,.45,-2.42]} size={[width,.9,.12]} color="#e2e6dd"/>
- <Box position={[-width/2,.45,0]} size={[.1,.9,4.9]} color="#d0d9d1"/>
- <Box position={[width/2,.45,0]} size={[.1,.9,4.9]} color="#d0d9d1"/>
- <mesh position={[0,1.4,-2.4]}><boxGeometry args={[width,1,.045]}/><meshPhysicalMaterial color="#c9e2d6" transparent opacity={.16} roughness={.1} depthWrite={false}/></mesh>
- <Text position={[-width/2+.3,.03,-1.9]} rotation={[-Math.PI/2,0,0]} anchorX="left" fontSize={.2} color="#354e50">{workspace.label||`Department ${index+1}`}</Text>
- <Text position={[width/2-.3,.03,-1.9]} rotation={[-Math.PI/2,0,0]} anchorX="right" fontSize={.1} color="#607571">{panes.length} DESK{panes.length===1?'':'S'}</Text>
- {panes.slice(0,4).map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,Math.floor(i/2)*1.95-.8]} onEnter={onEnter}/>)}
+function Room({world,workspace,panes,index,onEnter,position,depth}:any){
+ const width=6.8;
+ return <group position={position}>
+ <Box position={[0,-.05,0]} size={[width,.1,depth]} color={index%2?'#b9c5ba':'#bbc6c9'}/>
+ <Box position={[0,.45,-depth/2]} size={[width,.9,.12]} color="#e2e6dd"/>
+ <Box position={[-width/2,.45,0]} size={[.1,.9,depth]} color="#d0d9d1"/>
+ <Box position={[width/2,.45,0]} size={[.1,.9,depth]} color="#d0d9d1"/>
+ <mesh position={[0,1.4,-depth/2]}><boxGeometry args={[width,1,.045]}/><meshPhysicalMaterial color="#c9e2d6" transparent opacity={.16} roughness={.1} depthWrite={false}/></mesh>
+ <Text position={[-width/2+.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="left" fontSize={.2} color="#354e50">{workspace.label||`Department ${index+1}`}</Text>
+ <Text position={[width/2-.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="right" fontSize={.1} color="#607571">{panes.length} DESK{panes.length===1?'':'S'}</Text>
+ {panes.map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter}/>)}
  {panes.length===0&&<Text position={[0,.1,0]} rotation={[-Math.PI/2,0,0]} fontSize={.18} color="#71847e">Room ready for work</Text>}
- <Plant position={[width/2-.4,0,-1.9]}/>
+ <Plant position={[width/2-.4,0,-depth/2+.5]}/>
  </group>
 }
-function CEO({dnd}: {dnd:boolean}){return <group position={[0,0,5.8]}>
+function CEO({dnd,position}: {dnd:boolean;position:[number,number,number]}){return <group position={position}>
  <Box position={[0,-.03,0]} size={[7,.1,4]} color="#8c9e94"/>
  <Box position={[0,.01,0]} size={[5.9,.015,3]} color="#647f76"/>
  <Box position={[0,.78,0]} size={[3.1,.13,1.15]} color="#9b785a"/>
@@ -80,9 +79,11 @@ function CEO({dnd}: {dnd:boolean}){return <group position={[0,0,5.8]}>
  </group>}
 export function Office({world,snapshot,onEnter}: {world:World;snapshot:Snapshot;onEnter:(pane:Pane)=>void}){
  const rooms=snapshot.workspaces;
- return <Canvas shadows dpr={[1,1.7]} camera={{position:[16,18,22],fov:40}}><color attach="background" args={['#cbd4d0']}/><fog attach="fog" args={['#cbd4d0',35,70]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
- <Box position={[0,-.3,1]} size={[19,.4,Math.max(20,rooms.length*3+10)]} color="#d5d5c8"/>
- {rooms.map((workspace,i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} panes={snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id)} index={i} onEnter={onEnter}/>)}
- <CEO dnd={world.dnd}/><ContactShadows position={[0,-.08,0]} opacity={.25} scale={35} blur={2.5} far={10}/>
- </Suspense><OrbitControls makeDefault target={[0,0,1]} minDistance={9} maxDistance={36} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
+ const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(4.9,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes]);
+ const center=(layout.end-3)/2;const distance=Math.max(15,layout.end+10);
+ return <Canvas shadows dpr={[1,1.7]} camera={{position:[distance*.65,distance*.7,center+distance*.95],fov:42}}><color attach="background" args={['#cbd4d0']}/><fog attach="fog" args={['#cbd4d0',45,100]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
+ <Box position={[0,-.3,center+1.5]} size={[19,.4,Math.max(18,layout.end+10)]} color="#d5d5c8"/>
+ {layout.items.map(({workspace,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter}/>)}
+ <CEO dnd={world.dnd} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
+ </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
