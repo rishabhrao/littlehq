@@ -15,6 +15,7 @@ Little HQ needs to connect observed work state, durable user intent, agent reaso
 The current process topology is a Rust loopback service that observes Herdr, with a React/Three.js presentation and a thin Tauri macOS window. Herdr owns workers. Little HQ's default data root is `~/littlehq`; JSON describes worlds and SQLite stores attention state. This is the implemented base, not the full domain model.
 
 The office polls Herdr snapshots and persisted attention independently. If a snapshot fails, the scene switches to an explicit disconnected state and shows the last observed time instead of presenting stale desks as live; queued attention remains readable when its local store is available.
+The 3D messengers are projections of persisted attention rows joined to current Herdr panes. Pending rows place a representative at the CEO door; dismissed rows place one at the department entrance. Multiple unresolved rows for one pane share one character, while the sidebar retains every row. A missing pane does not become a fictional person in the scene.
 
 Each world JSON file now keeps a room entry for every observed Herdr workspace ID in first-seen order, plus an owner-edited goal label. Reordering in a Herdr snapshot does not reassign department positions. A room absent from the current snapshot keeps its saved identity and goal for a later return, while the live scene renders only currently observed workspaces. This is a first continuity layer; room archive/resume actions and richer staffing relationships are still pending.
 

@@ -23,6 +23,15 @@ function Worker({status,index}: {status:string;index:number}){
   {status==='done'&&<Text position={[0,1.65,0]} fontSize={.16} color="#edba80">READY</Text>}
  </group>
 }
+function Messenger({position,label,parked,onVisit}:{position:[number,number,number];label:string;parked:boolean;onVisit:()=>void}){
+ return <group position={position} onClick={e=>{e.stopPropagation();onVisit()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
+  <mesh position={[0,.27,0]} castShadow><cylinderGeometry args={[.18,.2,.5,12]}/><meshStandardMaterial color={parked?'#72929d':'#d4965f'}/></mesh>
+  <mesh position={[0,.75,0]} castShadow><capsuleGeometry args={[.19,.3,4,12]}/><meshStandardMaterial color={parked?'#6d8c96':'#b67a53'}/></mesh>
+  <mesh position={[0,1.14,0]} castShadow><sphereGeometry args={[.2,16,12]}/><meshStandardMaterial color="#d7ad8c"/></mesh>
+  <Text position={[0,1.65,0]} fontSize={.16} maxWidth={1.7} color={parked?'#476d75':'#865330'}>{parked?'WAITING':'NEEDS YOU'}</Text>
+  <Text position={[0,1.46,0]} fontSize={.11} maxWidth={1.8} color="#3f5754">{label.slice(0,18)}</Text>
+ </group>
+}
 function Monitor({world,pane,position,onEnter}:any){
  const [texture]=useState(()=>{const canvas=document.createElement('canvas');canvas.width=800;canvas.height=400;return new THREE.CanvasTexture(canvas)});
  useEffect(()=>{
@@ -42,16 +51,16 @@ function Monitor({world,pane,position,onEnter}:any){
   <Box position={[0,-.37,0]} size={[.035,.18,.035]} color="#3b494e"/><Box position={[0,-.45,0]} size={[.3,.025,.18]} color="#344248"/>
  </group>
 }
-function Desk({world,pane,index,position,onEnter}:any){return <group position={position}>
+function Desk({world,pane,index,position,onEnter,away}:any){return <group position={position}>
  <Box position={[0,.71,0]} size={[2.35,.12,.95]} color="#c8ae86"/>
  {[-.98,.98].map(x=><Box key={x} position={[x,.34,0]} size={[.07,.68,.72]} color="#35464b"/>)}
  <Monitor world={world} pane={pane} position={[.54,1.18,-.15]} onEnter={onEnter}/>
  <group position={[-.55,1.18,-.15]} onClick={e=>{e.stopPropagation();onEnter(pane)}}><Box position={[0,0,0]} size={[.93,.59,.055]} color="#29373f"/><Box position={[0,0,.03]} size={[.85,.51,.008]} color="#17282d"/><Text position={[0,.08,.045]} fontSize={.082} color={colors[pane.agent_status]||colors.unknown}>{pane.agent_status.toUpperCase()}</Text><Text position={[0,-.08,.045]} fontSize={.065} maxWidth={.75} color="#bccbd0">{pane.agent||'TERMINAL'}</Text><Box position={[0,-.36,0]} size={[.03,.18,.03]} color="#344248"/></group>
  <Box position={[.35,.79,.26]} size={[.56,.025,.19]} color="#566266"/>
- {pane.agent?<Worker status={pane.agent_status} index={index}/>:<Box position={[0,.94,.56]} size={[.36,.21,.27]} color="#637c7b"/>}
+ {pane.agent?away?null:<Worker status={pane.agent_status} index={index}/>:<Box position={[0,.94,.56]} size={[.36,.21,.27]} color="#637c7b"/>}
  <Text position={[0,.025,1.13]} rotation={[-Math.PI/2,0,0]} fontSize={.11} color="#627879" maxWidth={2}>{pane.label||pane.agent||pane.pane_id}</Text>
 </group>}
-function Room({world,workspace,goal,panes,index,onEnter,position,depth}:any){
+function Room({world,workspace,goal,panes,index,onEnter,position,depth,away}:any){
  const width=6.8;
  return <group position={position}>
  <Box position={[0,-.05,0]} size={[width,.1,depth]} color={index%2?'#b9c5ba':'#bbc6c9'}/>
@@ -59,10 +68,11 @@ function Room({world,workspace,goal,panes,index,onEnter,position,depth}:any){
  <Box position={[-width/2,.45,0]} size={[.1,.9,depth]} color="#d0d9d1"/>
  <Box position={[width/2,.45,0]} size={[.1,.9,depth]} color="#d0d9d1"/>
  <mesh position={[0,1.4,-depth/2]}><boxGeometry args={[width,1,.045]}/><meshPhysicalMaterial color="#c9e2d6" transparent opacity={.16} roughness={.1} depthWrite={false}/></mesh>
+ {[-1.85,1.85].map(x=><mesh key={x} position={[x,.72,depth/2]}><boxGeometry args={[3.05,1.35,.035]}/><meshPhysicalMaterial color="#d6ece2" transparent opacity={.12} roughness={.08} depthWrite={false}/></mesh>)}
  <Text position={[-width/2+.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="left" fontSize={.2} color="#354e50">{workspace.label||`Department ${index+1}`}</Text>
  {goal&&<Text position={[0,1.1,-depth/2+.15]} fontSize={.13} maxWidth={5} color="#365c4b">{goal}</Text>}
  <Text position={[width/2-.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="right" fontSize={.1} color="#607571">{panes.length} DESK{panes.length===1?'':'S'}</Text>
- {panes.map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter}/>)}
+ {panes.map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter} away={away.has(pane.terminal_id)}/>)}
  {panes.length===0&&<Text position={[0,.1,0]} rotation={[-Math.PI/2,0,0]} fontSize={.18} color="#71847e">Room ready for work</Text>}
  <Plant position={[width/2-.4,0,-depth/2+.5]}/>
  </group>
@@ -78,13 +88,19 @@ function CEO({dnd,position}: {dnd:boolean;position:[number,number,number]}){retu
  <Text position={[0,.04,1.6]} rotation={[-Math.PI/2,0,0]} fontSize={.17} color="#d0e0d0">YOUR OFFICE</Text>
  <Box position={[0,.42,-2]} size={[dnd?3:0.08,.84,.08]} color={dnd?'#b6ac85':'#526d63'}/>
  </group>}
-export function Office({world,snapshot,onEnter}: {world:World;snapshot:Snapshot;onEnter:(pane:Pane)=>void}){
+export function Office({world,snapshot,attention,onEnter,onAttention}: {world:World;snapshot:Snapshot;attention:Attention[];onEnter:(pane:Pane)=>void;onAttention:(item:Attention)=>void}){
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
  const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(6.6,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,goal:world.rooms.find(room=>room.workspace_id===workspace.workspace_id)?.goal||'',panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes,world.rooms]);
+ const pending=attention.filter(item=>item.state==='pending'&&snapshot.panes.some(p=>p.terminal_id===item.terminal&&p.agent)).filter((item,index,items)=>items.findIndex(other=>other.terminal===item.terminal)===index);
+ const pendingTerminals=new Set(pending.map(item=>item.terminal));
+ const parked=attention.filter(item=>item.state==='dismissed'&&!pendingTerminals.has(item.terminal)&&snapshot.panes.some(p=>p.terminal_id===item.terminal&&p.agent)).filter((item,index,items)=>items.findIndex(other=>other.terminal===item.terminal)===index);
+ const away=new Set([...pending.slice(0,8),...parked.slice(0,12)].map(item=>item.terminal));
  const center=(layout.end-3)/2;const distance=Math.max(15,layout.end+10);
  return <Canvas shadows dpr={[1,1.7]} camera={{position:[distance*.65,distance*.7,center+distance*.95],fov:42}}><color attach="background" args={['#cbd4d0']}/><fog attach="fog" args={['#cbd4d0',45,100]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
  <Box position={[0,-.3,center+1.5]} size={[19,.4,Math.max(18,layout.end+10)]} color="#d5d5c8"/>
- {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter}/>)}
+ {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter} away={away}/>)}
+ {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} position={[(i%4-1.5)*.8,0,layout.end+.55-Math.floor(i/4)*.8]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
+ {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);if(!room)return null;const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} position={[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <CEO dnd={world.dnd} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
