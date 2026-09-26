@@ -1,0 +1,57 @@
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+.envrc.local
+.direnv/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS, editors and scratch
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+/tmp/
+/scratch/
+*.log
+
+# Common generated outputs; add stack-specific rules with the chosen stack
+node_modules/
+/dist/
+/build/
+/target/
+/coverage/
+.cache/
+__pycache__/
+*.pyc
+.venv/
+result
+result-*
+
+# Private plans and runtime data must live outside this checkout
+/notes/
+/plans/
+/thoughts/
+/private/
+/data/
+/runtime/
+/worlds/
+/recordings/
+/transcripts/
+/screenshots/
+/Backlog.md
+/Backlog.completed.md
+/backlog.md
+/backlog.completed.md
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

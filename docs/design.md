@@ -1,0 +1,30 @@
+# Design quality
+
+Little HQ should feel like a crafted place that helps people work. Spatial character and expressive animation must remain subordinate to legibility, control, and speed.
+
+## Interaction
+
+- Make the current goal, actual activity, and next useful action readable.
+- Support a glance, an expanded summary, and the underlying work surface without losing context.
+- Preserve stable room locations and identities. Do not surprise users by rearranging their environment during navigation.
+- Pair spatial actions with direct selection and keyboard equivalents. Maintain clear focus and a reliable exit from embedded surfaces.
+- Clearly separate observed state from an agent's interpretation. Display stale or disconnected information honestly.
+- Every asynchronous action needs visible progress, a terminal outcome, and recovery where possible.
+
+## Motion and personality
+
+- Use movement to explain transitions, relationships, or attention needs.
+- Do not make frequent actions wait for a walk, camera movement, or decorative animation.
+- Allow interruption, skipping, reduced motion, and quieter presentation. Ambient activity must not steal focus.
+- Working, idle, waiting on the user, blocked by a dependency, failed, disconnected, and finished need distinguishable presentations.
+- Delight can be decorative, but it must not masquerade as evidence of productive work.
+
+## Accessibility and performance
+
+Provide readable typography, sufficient contrast, non-colour status cues, keyboard operation, focus visibility, and a non-spatial overview. Support reduced motion and adjustable visual density. Avoid making navigation or status depend on audio alone.
+
+Set measurable frame-time, interaction-latency, memory, and background-resource budgets when the target runtime is selected. Prioritize the active work surface; live monitors must not cause unbounded capture or rendering load.
+
+## Review a visible change
+
+Assess the main action, small and large layouts, keyboard path, interrupted transitions, reduced motion, empty state, stale data, errors, and recovery as applicable. Use fictional data. Record what was actually observed on the target surface; screenshots of an imagined future are not implementation evidence.

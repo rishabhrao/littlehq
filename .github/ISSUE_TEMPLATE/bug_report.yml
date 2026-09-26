@@ -1,0 +1,27 @@
+name: Bug report
+description: Report an observable problem using redacted or synthetic evidence.
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include private sessions, recordings, task data, or secrets. Report vulnerabilities using SECURITY.md."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Revision, platform, and relevant integrations
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence and impact
