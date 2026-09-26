@@ -22,7 +22,7 @@ Install Nix with flakes enabled, then run `nix develop`. The shell supplies Node
 
 For browser development, run `cargo run -p littlehq-service` and `pnpm dev` in separate Nix shells. Run `cargo run -p littlehq-service -- --print-url` to get a private launch link for `http://127.0.0.1:43170`; Vite uses port `43171`. The service discovers running Herdr sessions and never launches or stops their workers.
 
-Worklog is optional. Install its CLI separately and leave its existing library and app in place; Little HQ looks for `~/.local/bin/worklog` or `worklog` on `PATH`, with `LITTLEHQ_WORKLOG` as an override. The Assistant room can bind an existing Herdr agent pane. All assistant reasoning occurs in that pane.
+Worklog is optional. Install its CLI separately and leave its existing library and app in place; Little HQ looks for `~/.local/bin/worklog` or `worklog` on `PATH`, with `LITTLEHQ_WORKLOG` as an override. The Worklog view can send a selected transcript and up to six timestamped screenshots to the Assistant room for review. The Assistant room binds an existing Herdr agent pane; all assistant reasoning occurs there.
 
 ## Data and documentation
 

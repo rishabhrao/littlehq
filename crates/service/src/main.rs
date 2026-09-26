@@ -119,8 +119,11 @@ async fn assistant_summary(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.
 async fn assistant_message(State(app):State<App>,Json(input):Json<AssistantMessage>)->ApiResult<Value>{app.assistant.message(&app.herdr,&input.text).await?;Ok(Json(json!({"submitted":true})))}
 #[derive(Deserialize)]struct AssistantChoice{session:String,pane:String}
 async fn configure_assistant(State(app):State<App>,Json(input):Json<AssistantChoice>)->ApiResult<assistant::AssistantConfig>{Ok(Json(app.assistant.configure(&app.herdr,&input.session,&input.pane).await?))}
-#[derive(Deserialize)]struct IntakeRequest{from:String,to:String,transcript:String}
-async fn assistant_intake(State(app):State<App>,Json(input):Json<IntakeRequest>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript).await?))}
+#[derive(Deserialize)]struct IntakeRequest{from:String,to:String,transcript:String,#[serde(default)]screenshot_times:Vec<String>}
+async fn assistant_intake(State(app):State<App>,Json(input):Json<IntakeRequest>)->ApiResult<assistant::Intake>{
+    let screenshots=app.worklog.review_screenshots(&input.from,&input.to,&input.screenshot_times).await?;
+    Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript,&screenshots).await?))
+}
 async fn assistant_intake_status(State(app):State<App>,Path(id):Path<String>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.intake(&id)?))}
 async fn assistant_terminal(State(app):State<App>,ws:WebSocketUpgrade)->Result<Response,ApiError>{
     let config=app.assistant.config()?.ok_or_else(||anyhow::anyhow!("Choose an assistant agent first"))?;
