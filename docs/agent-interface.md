@@ -19,4 +19,6 @@ The current quick-update API targets a verified agent pane in a world, requests 
 
 The authenticated `POST /api/worlds/{id}/staff` operation accepts an existing workspace ID or a new department goal, a Codex/Claude kind, unique agent name, local working directory, and first task. It creates a Herdr tab or workspace, starts the named agent, and submits a goal-scoped prompt. This operation changes the Herdr session; callers must present that effect clearly. A failure after topology creation reports the pane to inspect, and the service does not automatically delete or retry it.
 
+The authenticated `POST /api/worlds/{id}/tasks/{task}/assign` accepts a pane ID, checks the planned card and current idle/done agent in the same world, records a private assignment receipt, submits the card context through Herdr, and moves the Markdown card to In Progress. `GET /api/worlds/{id}/assignments` exposes those receipts to the board. A receipt with uncertain submission is not automatically resent.
+
 Design the interface alongside real features; avoid empty commands or speculative compatibility layers. An eventual agent skill must document the actual implemented interface.

@@ -90,7 +90,7 @@ function App(){
   </section>
   {selected&&world&&<Terminal world={world.id} pane={selected} onClose={()=>setSelected(null)}/>}
   {quickPane&&world&&<QuickUpdate world={world.id} pane={snapshot?.panes.find(p=>p.terminal_id===quickPane.terminal_id)||quickPane} onClose={()=>setQuickPane(null)} onEnter={()=>{setSelected(quickPane);setQuickPane(null)}}/>}
-  {boardOpen&&world&&<Board world={world.id} onClose={()=>setBoardOpen(false)}/>}
+  {boardOpen&&world&&<Board world={world.id} panes={panes} onEnter={pane=>{setBoardOpen(false);setSelected(pane)}} onClose={()=>setBoardOpen(false)}/>}
   {worklogOpen&&world&&<Worklog world={world.id} onClose={()=>setWorklogOpen(false)} onAssistant={()=>{setWorklogOpen(false);setAssistantOpen(true)}}/>}
   {assistantOpen&&<Assistant onClose={()=>setAssistantOpen(false)}/>}
   {editingRoom&&world&&<div className="modal-shade" onMouseDown={e=>e.target===e.currentTarget&&setEditingRoom(null)}><div className="modal"><button className="modal-close" aria-label="Close" onClick={()=>setEditingRoom(null)}><X size={18}/></button><span className="eyebrow">DEPARTMENT GOAL</span><h2>{snapshot?.workspaces.find(space=>space.workspace_id===editingRoom)?.label||editingRoom}</h2><p>Keep this room’s goal visible as agents come and go. The label is saved with the world on disk.</p><label>Current goal<input autoFocus placeholder="What is this team working toward?" value={roomGoal} maxLength={240} onChange={e=>setRoomGoal(e.target.value)} onKeyDown={e=>e.key==='Enter'&&saveRoomGoal()}/></label><button className="primary" onClick={saveRoomGoal}>Save goal</button></div></div>}

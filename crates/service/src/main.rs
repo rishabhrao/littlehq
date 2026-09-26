@@ -1,4 +1,5 @@
 mod assistant;
+mod assignments;
 mod board;
 mod herdr;
 mod staff;
@@ -23,7 +24,7 @@ struct Args {
     #[arg(long)] print_url:bool,
 }
 #[derive(Clone)]
-struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,staff_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
+struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
 struct ApiError(anyhow::Error);
 impl<E:Into<anyhow::Error>> From<E> for ApiError {fn from(e:E)->Self{Self(e.into())}}
 impl IntoResponse for ApiError {fn into_response(self)->Response{(StatusCode::BAD_REQUEST,Json(json!({"error":self.0.to_string()}))).into_response()}}
@@ -39,7 +40,7 @@ async fn main()->anyhow::Result<()> {
     let origin=format!("http://127.0.0.1:{}",args.port);
     let assistant=Arc::new(assistant::Assistant::new(&store)?);
     let updates=Arc::new(updates::Updates::new(&store));
-    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,staff_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
+    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/sessions",get(sessions))
@@ -54,6 +55,8 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/tasks",axum::routing::post(add_task))
         .route("/worlds/{id}/intakes/{intake}/tasks",axum::routing::post(add_intake_tasks))
         .route("/worlds/{id}/tasks/{task}",patch(move_task))
+        .route("/worlds/{id}/tasks/{task}/assign",axum::routing::post(assign_task))
+        .route("/worlds/{id}/assignments",get(assignments))
         .route("/worlds/{id}/terminal/{terminal}",get(terminal_ws))
         .route("/worlds/{id}/panes/{pane}/updates",axum::routing::post(request_update))
         .route("/worlds/{id}/panes/{pane}/updates/latest",get(latest_update))
@@ -111,7 +114,7 @@ fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array()
 async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)->ApiResult<World>{Ok(Json(app.store.dnd(&id,input.enabled)?))}
 #[derive(Deserialize)]struct RoomGoal{goal:String}
 async fn room_goal(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomGoal>)->ApiResult<World>{Ok(Json(app.store.room_goal(&id,&workspace,&input.goal)?))}
-async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.staff_lock.lock().await;Ok(Json(staff::hire(&app.store,&app.herdr,&id,input).await?))}
+async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.agent_action_lock.lock().await;Ok(Json(staff::hire(&app.store,&app.herdr,&id,input).await?))}
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 #[derive(Deserialize)]struct AttentionUpdate{state:String}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state)?;Ok(Json(json!({"ok":true})))}
@@ -139,6 +142,9 @@ async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(Strin
 }
 #[derive(Deserialize)]struct MoveTask{state:String}
 async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{Ok(Json(app.boards.move_task(&app.store,&id,&task,&input.state)?))}
+#[derive(Deserialize)]struct AssignTask{pane:String}
+async fn assign_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<AssignTask>)->ApiResult<assignments::Assignment>{let _guard=app.agent_action_lock.lock().await;Ok(Json(assignments::assign(&app.store,&app.boards,&app.herdr,&id,&task,&input.pane).await?))}
+async fn assignments(State(app):State<App>,Path(id):Path<String>)->ApiResult<Vec<assignments::Assignment>>{Ok(Json(assignments::list(&app.store,&id)?))}
 #[derive(Deserialize)]struct WorklogRange{minutes:i64}
 async fn worklog_preview(State(app):State<App>,Json(input):Json<WorklogRange>)->ApiResult<worklog::Preview>{Ok(Json(app.worklog.preview(input.minutes).await?))}
 #[derive(Deserialize)]struct ClipRequest{from:String,to:String,#[serde(default)]name:String}

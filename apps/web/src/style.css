@@ -19,3 +19,5 @@
 .status-list>div{display:block;border-top:1px solid #e4ebe2;padding-top:10px}.status-list>div>span,.status-list>div>small{display:block;white-space:normal}.status-list>div>small{margin-top:4px;line-height:1.4}.status-list .agent-roster{display:grid;margin:10px 0 0}.status-list .agent-row{display:flex;justify-content:initial}
 
 .hire-modal{width:min(510px,100%);max-height:min(88vh,850px);overflow:auto}.hire-modal textarea{display:block;margin-top:7px;width:100%;min-height:105px;resize:vertical;border:1px solid #d7e2d6;background:white;border-radius:8px;padding:10px 11px;color:#213f31;outline-color:#659c79;font:inherit}.hire-modal .error{position:static;margin-top:14px}.hire-modal .primary{margin-top:20px}
+
+.task-assignment{display:block;color:#547966;font-size:11px;margin-top:10px}.task-assign{display:flex;gap:6px;margin-top:10px}.task-assign select{min-width:0;flex:1;border:1px solid #cdddcf;border-radius:7px;padding:7px;background:#fff;color:#274339;font:inherit}.task-assign button{border:0;border-radius:7px;background:#386950;color:white;padding:7px 9px;white-space:nowrap}
