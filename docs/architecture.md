@@ -14,6 +14,8 @@ Little HQ needs to connect observed work state, durable user intent, agent reaso
 
 The current process topology is a Rust loopback service that observes Herdr, with a React/Three.js presentation and a thin Tauri macOS window. Herdr owns workers. Little HQ's default data root is `~/littlehq`; JSON describes worlds and SQLite stores attention state. This is the implemented base, not the full domain model.
 
+The office polls Herdr snapshots and persisted attention independently. If a snapshot fails, the scene switches to an explicit disconnected state and shows the last observed time instead of presenting stale desks as live; queued attention remains readable when its local store is available.
+
 ## Requirements
 
 External edits must be observed even when they bypass Little HQ. Reconnection must reconcile missed events. Commands need stable targets, duplicate protection where appropriate, cancellation semantics, and evidence of completion. Data access and control permissions must be separately expressible.
