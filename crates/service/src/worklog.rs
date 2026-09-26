@@ -1,13 +1,15 @@
 use anyhow::{Context,Result};
 use chrono::{DateTime,Duration,Local,FixedOffset};
 use serde::Serialize;
+use serde_json::Value;
 use std::{path::{Path,PathBuf},process::Stdio,time::Duration as StdDuration};
 use tokio::process::Command;
 
 #[derive(Clone)]pub struct Worklog {binary:PathBuf,home:PathBuf}
 #[derive(Serialize)]pub struct Moment {pub at:String,pub text:String}
 #[derive(Serialize)]pub struct Preview {pub from:String,pub to:String,pub transcript:String,pub available:bool,pub moments:Vec<Moment>}
-#[derive(Serialize)]pub struct ClipJob {pub from:String,pub to:String,pub output:String}
+#[derive(Serialize)]pub struct ClipJob {pub id:String,pub from:String,pub to:String}
+#[derive(Serialize)]pub struct JobStatus {pub id:String,pub state:String,pub step:Option<String>,pub clip_id:Option<String>,pub error:Option<String>}
 #[derive(Serialize)]pub struct ScreenshotEvidence {pub requested_at:String,pub captured_at:String,pub path:String}
 pub struct ScreenshotReview {pub found:Vec<ScreenshotEvidence>,pub missing:Vec<String>}
 impl Worklog {
@@ -44,7 +46,19 @@ impl Worklog {
         let args=if name.trim().is_empty(){vec!["clip","create","--from",from,"--to",to]}else{vec!["clip","create","--from",from,"--to",to,"--name",name]};
         let (code,output,error)=self.run(&args).await?;
         anyhow::ensure!(code==0,"Worklog: {}",error.trim());
-        Ok(ClipJob{from:start.to_rfc3339(),to:end.to_rfc3339(),output})
+        let id=output.split_whitespace().collect::<Vec<_>>();
+        anyhow::ensure!(id.len()>=3&&id[0]=="job"&&id[2]=="started"&&uuid::Uuid::parse_str(id[1]).is_ok(),"Worklog started a clip but did not return a trackable job ID: {}",output.trim());
+        Ok(ClipJob{id:id[1].into(),from:start.to_rfc3339(),to:end.to_rfc3339()})
+    }
+    pub async fn job(&self,id:&str)->Result<JobStatus>{
+        uuid::Uuid::parse_str(id).context("Invalid Worklog job ID")?;
+        let (code,output,error)=self.run(&["job",id,"--json"]).await?;
+        let row:Value=serde_json::from_str(&output).with_context(||format!("Worklog job unavailable: {}",error.trim()))?;
+        let state=row["state"].as_str().context("Worklog job state missing")?;
+        anyhow::ensure!(["pending","running","succeeded","failed"].contains(&state),"Invalid Worklog job state");
+        anyhow::ensure!(code==0||state=="failed","Worklog job: {}",error.trim());
+        let result=row["result"].as_str().and_then(|s|serde_json::from_str::<Value>(s).ok());
+        Ok(JobStatus{id:id.into(),state:state.into(),step:row["step"].as_str().map(str::to_owned),clip_id:result.as_ref().and_then(|v|v["clip_id"].as_str().map(str::to_owned)),error:result.as_ref().and_then(|v|v["error"].as_str().map(str::to_owned))})
     }
     pub async fn screenshot(&self,at:&str)->Result<(Vec<u8>,&'static str)>{
         let evidence=self.screenshot_evidence(at).await?;

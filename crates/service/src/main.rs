@@ -51,6 +51,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/terminal/{terminal}",get(terminal_ws))
         .route("/worklog/preview",axum::routing::post(worklog_preview))
         .route("/worklog/clip",axum::routing::post(worklog_clip))
+        .route("/worklog/jobs/{id}",get(worklog_job))
         .route("/worklog/screenshot",get(worklog_screenshot))
         .route("/assistant",get(assistant_summary).put(configure_assistant))
         .route("/assistant/message",axum::routing::post(assistant_message))
@@ -109,6 +110,7 @@ async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,J
 async fn worklog_preview(State(app):State<App>,Json(input):Json<WorklogRange>)->ApiResult<worklog::Preview>{Ok(Json(app.worklog.preview(input.minutes).await?))}
 #[derive(Deserialize)]struct ClipRequest{from:String,to:String,#[serde(default)]name:String}
 async fn worklog_clip(State(app):State<App>,Json(input):Json<ClipRequest>)->ApiResult<worklog::ClipJob>{Ok(Json(app.worklog.clip(&input.from,&input.to,&input.name).await?))}
+async fn worklog_job(State(app):State<App>,Path(id):Path<String>)->ApiResult<worklog::JobStatus>{Ok(Json(app.worklog.job(&id).await?))}
 #[derive(Deserialize)]struct ScreenshotTime{at:String}
 async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotTime>)->Result<Response,ApiError>{
     let (bytes,mime)=app.worklog.screenshot(&input.at).await?;
