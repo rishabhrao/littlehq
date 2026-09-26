@@ -17,4 +17,6 @@ Little HQ LLM work runs through configured local Claude, Codex, or similar agent
 
 The current quick-update API targets a verified agent pane in a world, requests a short answer only when Herdr reports it idle or done, and saves the agent's reply under that world's data directory. An owner can revisit the latest answer with its request time. It is an attributed interpretation, not an authoritative status replacement.
 
+The authenticated `POST /api/worlds/{id}/staff` operation accepts an existing workspace ID or a new department goal, a Codex/Claude kind, unique agent name, local working directory, and first task. It creates a Herdr tab or workspace, starts the named agent, and submits a goal-scoped prompt. This operation changes the Herdr session; callers must present that effect clearly. A failure after topology creation reports the pane to inspect, and the service does not automatically delete or retry it.
+
 Design the interface alongside real features; avoid empty commands or speculative compatibility layers. An eventual agent skill must document the actual implemented interface.

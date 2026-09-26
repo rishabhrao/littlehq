@@ -1,6 +1,7 @@
 mod assistant;
 mod board;
 mod herdr;
+mod staff;
 mod store;
 mod terminal;
 mod updates;
@@ -22,7 +23,7 @@ struct Args {
     #[arg(long)] print_url:bool,
 }
 #[derive(Clone)]
-struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
+struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,staff_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
 struct ApiError(anyhow::Error);
 impl<E:Into<anyhow::Error>> From<E> for ApiError {fn from(e:E)->Self{Self(e.into())}}
 impl IntoResponse for ApiError {fn into_response(self)->Response{(StatusCode::BAD_REQUEST,Json(json!({"error":self.0.to_string()}))).into_response()}}
@@ -38,7 +39,7 @@ async fn main()->anyhow::Result<()> {
     let origin=format!("http://127.0.0.1:{}",args.port);
     let assistant=Arc::new(assistant::Assistant::new(&store)?);
     let updates=Arc::new(updates::Updates::new(&store));
-    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
+    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,staff_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/sessions",get(sessions))
@@ -46,6 +47,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/dnd",patch(dnd))
         .route("/worlds/{id}/rooms/{workspace}",patch(room_goal))
+        .route("/worlds/{id}/staff",axum::routing::post(hire_agent))
         .route("/worlds/{id}/attention",get(attention))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/board",get(board))
@@ -109,6 +111,7 @@ fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array()
 async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)->ApiResult<World>{Ok(Json(app.store.dnd(&id,input.enabled)?))}
 #[derive(Deserialize)]struct RoomGoal{goal:String}
 async fn room_goal(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomGoal>)->ApiResult<World>{Ok(Json(app.store.room_goal(&id,&workspace,&input.goal)?))}
+async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.staff_lock.lock().await;Ok(Json(staff::hire(&app.store,&app.herdr,&id,input).await?))}
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 #[derive(Deserialize)]struct AttentionUpdate{state:String}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state)?;Ok(Json(json!({"ok":true})))}

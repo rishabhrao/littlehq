@@ -17,7 +17,10 @@ impl Herdr {
         command
     }
     pub async fn json(&self, session: Option<&str>, args: &[&str]) -> Result<Value> {
-        let output=tokio::time::timeout(Duration::from_secs(8), self.command(session).args(args).stdin(Stdio::null()).output()).await.context("Herdr did not respond within eight seconds")??;
+        self.json_timeout(session,args,Duration::from_secs(8)).await
+    }
+    pub async fn json_timeout(&self, session: Option<&str>, args: &[&str], timeout:Duration) -> Result<Value> {
+        let output=tokio::time::timeout(timeout, self.command(session).args(args).stdin(Stdio::null()).output()).await.context("Herdr command timed out")??;
         anyhow::ensure!(output.status.success(), "Herdr: {}", String::from_utf8_lossy(&output.stderr).chars().take(1200).collect::<String>());
         Ok(serde_json::from_slice(&output.stdout).context("Invalid Herdr JSON")?)
     }

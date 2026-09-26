@@ -19,6 +19,7 @@ The 3D messengers are projections of persisted attention rows joined to current 
 Queue cards include the currently observed department goal when available, so the user can place a notification in context. A finished agent can open its separate, timestamped quick-update view directly from the queue; blocked agents still require a live-pane visit because the quick-update prompt does not interrupt busy work.
 
 Each world JSON file now keeps a room entry for every observed Herdr workspace ID in first-seen order, plus an owner-edited goal label. Reordering in a Herdr snapshot does not reassign department positions. A room absent from the current snapshot keeps its saved identity and goal for a later return, while the live scene renders only currently observed workspaces. This is a first continuity layer; room archive/resume actions and richer staffing relationships are still pending.
+Direct hiring validates a running world session, local working directory, agent name/kind, department membership, and task before calling Herdr. A new goal creates a workspace and root pane; an existing department gets a new tab. Herdr then starts the agent and receives a prompt containing the department goal and first task. The local service serializes hires; on a partial failure it reports the created pane instead of silently retrying or deleting work. Herdr continues to own the process. Stopping and resuming are separate, unimplemented lifecycle operations.
 
 ## Requirements
 
