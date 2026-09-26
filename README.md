@@ -2,9 +2,9 @@
 
 A living office for your AI agents.
 
-Little HQ is being designed as a spatial workspace where you can understand what your agents are doing, see what needs your attention, and step into their real tools. It should make working with a team of agents useful, legible, and enjoyable.
+Little HQ is a spatial workspace where you can see what your Herdr agents are doing, notice who needs you, and step into their real terminals. Each Herdr session is a world, each workspace is a department, and each pane gets a desk.
 
-**Status: foundation only.** This repository contains development setup, contributor guidance, and product principles. There is no runnable application, release, or supported integration yet. Runtime, renderer, packaging, and storage choices remain open.
+**Status: early runnable prototype.** The live office, authenticated local service, macOS shell, terminal entry, basic attention queue, and Markdown task board work. Worklog intake, assistant actions, richer office design, and broader lifecycle handling are in progress. There is no public release yet.
 
 ## Start here
 
@@ -16,15 +16,15 @@ Little HQ is being designed as a spatial workspace where you can understand what
 - [Documentation index](docs/README.md)
 - [Contributing](CONTRIBUTING.md) and [agent instructions](AGENTS.md)
 
-## Development environment
+## Run locally
 
-Install Nix with flakes enabled, then run `nix develop`. For automatic shell activation, install direnv, enable its shell hook, inspect `.envrc`, then run `direnv allow` in this directory.
+Install Nix with flakes enabled, then run `nix develop`. The shell supplies Node, pnpm, Rust, SQLite, and pinned Herdr for Apple Silicon macOS. To build the current macOS app, run `pnpm exec tauri build --debug --bundles app`; find it under `src-tauri/target/debug/bundle/macos/`. This build is unsigned and intended for local development.
 
-The pinned shell supplies general development tools; it does not choose an application framework or install agent providers. No application build command exists yet.
+For browser development, run `cargo run -p littlehq-service` and `pnpm dev` in separate Nix shells. Run `cargo run -p littlehq-service -- --print-url` to get a private launch link for `http://127.0.0.1:43170`; Vite uses port `43171`. The service discovers running Herdr sessions and never launches or stops their workers.
 
 ## Data and documentation
 
-Repository documentation describes the product and its engineering contracts. Maintainer planning, private backlogs, recordings, agent conversations, and runtime world data stay outside this repository. A user's task boards are a separate concern from the development backlog for Little HQ itself.
+Runtime data lives in `~/littlehq` by default and can be moved with `LITTLEHQ_DATA_DIR`. It contains a private token, readable world JSON files, and SQLite attention state. Maintainer planning and private backlogs live outside this repository. A user's in-world task boards are separate from the development backlog for Little HQ itself.
 
 ## Licence
 

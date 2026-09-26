@@ -1,0 +1,71 @@
+import React,{useCallback,useEffect,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {Bell,BriefcaseBusiness,Check,ChevronRight,ClipboardList,Coffee,DoorClosed,DoorOpen,Layers3,Plus,RefreshCw,Settings2,X} from 'lucide-react';
+import {api,connectToken,token,World,Pane,Snapshot,Attention} from './api';
+import {Office} from './Office';
+import {Terminal} from './Terminal';
+import {Board} from './Board';
+import './style.css';
+
+type Session={name:string;running:boolean};
+const storageKey='littlehq.world';
+function App(){
+ const [connected,setConnected]=useState(Boolean(token()));
+ const [worlds,setWorlds]=useState<World[]>([]);
+ const [worldId,setWorldId]=useState(localStorage.getItem(storageKey)||'');
+ const [sessions,setSessions]=useState<Session[]>([]);
+ const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
+ const [attention,setAttention]=useState<Attention[]>([]);
+ const [selected,setSelected]=useState<Pane|null>(null);
+ const [boardOpen,setBoardOpen]=useState(false);
+ const [error,setError]=useState('');
+ const [adding,setAdding]=useState(false);
+ const [name,setName]=useState('');
+ const [session,setSession]=useState('');
+ const [key,setKey]=useState('');
+ const world=worlds.find(w=>w.id===worldId);
+ const refresh=useCallback(async()=>{
+  if(!token())return;
+  try{
+   const [list,available]=await Promise.all([api<World[]>('/worlds'),api<{sessions:Session[]}>('/sessions')]);
+   setWorlds(list);setSessions(available.sessions.filter(s=>s.running));
+   setWorldId(current=>{const next=list.some(w=>w.id===current)?current:list[0]?.id||'';if(next)localStorage.setItem(storageKey,next);return next});
+   setError('');setConnected(true);
+  }catch(e){setError((e as Error).message)}
+ },[]);
+ useEffect(()=>{refresh()},[refresh,connected]);
+ useEffect(()=>{if(!worldId||!connected)return;let active=true;
+  const poll=async()=>{try{const [scene,queue]=await Promise.all([api<{snapshot:Snapshot}>(`/worlds/${worldId}/snapshot`),api<Attention[]>(`/worlds/${worldId}/attention`)]);if(active){setSnapshot(scene.snapshot);setAttention(queue);setError('')}}catch(e){if(active)setError((e as Error).message)}};
+  poll();const timer=setInterval(poll,2500);return()=>{active=false;clearInterval(timer)}
+ },[worldId,connected]);
+ const switchWorld=(id:string)=>{setSelected(null);setBoardOpen(false);setSnapshot(null);setWorldId(id);localStorage.setItem(storageKey,id)};
+ const create=async()=>{if(!name.trim()||!session)return;try{const created=await api<World>('/worlds','POST',{name,session});setAdding(false);setName('');await refresh();switchWorld(created.id)}catch(e){setError((e as Error).message)}};
+ const dnd=async()=>{if(!world)return;try{const changed=await api<World>(`/worlds/${world.id}/dnd`,'PATCH',{enabled:!world.dnd});setWorlds(list=>list.map(w=>w.id===changed.id?changed:w))}catch(e){setError((e as Error).message)}};
+ const mark=async(item:Attention,state:'dismissed'|'resolved'|'pending')=>{if(!world)return;try{await api(`/worlds/${world.id}/attention/${item.id}`,'PATCH',{state});setAttention(items=>state==='resolved'?items.filter(x=>x.id!==item.id):items.map(x=>x.id===item.id?{...x,state}:x))}catch(e){setError((e as Error).message)}};
+ const enterFromAttention=(item:Attention)=>{const pane=snapshot?.panes.find(p=>p.terminal_id===item.terminal);if(pane)setSelected(pane);else setError('That terminal is no longer open in Herdr.')};
+ const workspaces=snapshot?.workspaces||[];const panes=snapshot?.panes||[];
+ const busy=panes.filter(p=>p.agent_status==='working').length;const ready=panes.filter(p=>p.agent_status==='done').length;const waiting=attention.filter(a=>a.state==='pending');const parked=attention.filter(a=>a.state==='dismissed');
+ return <main className="app">
+  <aside className="rail"><div className="logo"><span className="logo-mark"><Layers3 size={20}/></span><div><strong>littlehq</strong><small>YOUR LIVING OFFICE</small></div></div>
+   <div className="rail-label">YOUR WORLDS</div><nav className="world-list">{worlds.map(w=><button key={w.id} className={'world-link '+(worldId===w.id?'selected':'')} onClick={()=>switchWorld(w.id)}><span className="world-symbol"><BriefcaseBusiness size={16}/></span><span><b>{w.name}</b><small>{w.session}</small></span>{worldId===w.id&&<ChevronRight size={15}/>}</button>)}</nav>
+   <button className="new-world" onClick={()=>setAdding(true)}><Plus size={17}/> Add a world</button>
+   <div className="rail-bottom"><div className="connection"><span className={'pulse '+(error?'bad':'')}/>{error?'Connection needs attention':'Connected to Herdr'}</div><p>Sessions and agents keep running even when Little HQ closes.</p></div>
+  </aside>
+  <section className="content"><header className="topbar"><div><div className="eyebrow">THE OFFICE</div><h1>{world?.name||'Welcome to Little HQ'}</h1><p>{world?`${world.session} · ${workspaces.length} departments · ${panes.length} desks`:'Give a running Herdr session a world to step into.'}</p></div><div className="top-actions">{world&&<button className="focus-button" onClick={()=>setBoardOpen(true)}><ClipboardList size={16}/> Task board</button>}{world&&<button className={'focus-button '+(world.dnd?'active':'')} onClick={dnd}>{world.dnd?<DoorClosed size={16}/>:<DoorOpen size={16}/>} {world.dnd?'Door closed · DND':'Door open'}</button>}<button className="icon-button" aria-label="Refresh sessions" title="Refresh sessions" onClick={refresh}><RefreshCw size={17}/></button></div></header>
+   {error&&<div className="error" role="alert">{error}<button onClick={()=>setError('')} aria-label="Dismiss error"><X size={14}/></button></div>}
+   {world?<div className="workspace">
+    <div className="office-wrap"><div className="office-toolbar"><span className="live-dot"/> LIVE WORLD <span className="toolbar-hint">Drag to orbit · scroll to zoom · click a monitor to work</span></div>{snapshot?<Office world={world} snapshot={snapshot} onEnter={setSelected}/>:<div className="loading">Opening the office…</div>}
+     <div className="scene-caption"><span><b>{busy}</b> at work</span><span><b>{ready}</b> finished</span><span><b>{waiting.length}</b> waiting for you</span></div>
+    </div>
+    <aside className="sidebar"><div className="dashboard-card"><div className="section-title"><span>AT A GLANCE</span><Settings2 size={15}/></div><div className="metrics"><div><strong>{workspaces.length}</strong><small>departments</small></div><div><strong>{busy}</strong><small>working</small></div><div><strong>{waiting.length}</strong><small>need you</small></div></div><div className="status-list">{workspaces.map(space=>{const members=panes.filter(p=>p.workspace_id===space.workspace_id);return <div key={space.workspace_id}><span>{space.label||space.workspace_id}</span><small>{members.filter(p=>p.agent_status==='working').length} active · {members.length} desks</small></div>})}</div></div>
+     <div className="dashboard-card queue"><div className="section-title"><span><Bell size={14}/> AT YOUR DOOR</span><em>{waiting.length}</em></div>{world.dnd&&<div className="dnd-note"><Coffee size={16}/> Your door is closed. They’ll wait here.</div>}{waiting.length===0?<div className="empty-queue">No one needs you right now.<small>Your team will come by when a turn finishes or needs help.</small></div>:waiting.map(item=><div className="attention" key={item.id}><span className={'attention-icon '+item.kind}>{item.kind==='blocked'?'!':'✓'}</span><div><strong>{item.title}</strong><small>{item.kind==='blocked'?'Needs a decision or input':'Ready to show you'}</small><div className="attention-actions"><button onClick={()=>enterFromAttention(item)}>Visit desk</button><button onClick={()=>mark(item,'dismissed')}>Later</button><button onClick={()=>mark(item,'resolved')} aria-label="Resolve"><Check size={14}/></button></div></div></div>)}{parked.length>0&&<div className="parked"><span>WAITING BY THE DOOR · {parked.length}</span>{parked.map(item=><button key={item.id} onClick={()=>mark(item,'pending')}>{item.title} <ChevronRight size={13}/></button>)}</div>}</div>
+    </aside></div>:<div className="welcome"><div className="welcome-art">⌂</div><span className="eyebrow">A HOME FOR YOUR AGENT TEAM</span><h2>Watch the work come alive.</h2><p>Each Herdr session becomes an office. Workspaces become departments, and every pane gets a desk with a live monitor.</p><button className="primary" onClick={()=>setAdding(true)}><Plus size={17}/> Create your first world</button></div>}
+   <footer className="app-footer">Little HQ observes your live Herdr session. Your work stays on your machine.</footer>
+  </section>
+  {selected&&world&&<Terminal world={world.id} pane={selected} onClose={()=>setSelected(null)}/>}
+  {boardOpen&&world&&<Board world={world.id} onClose={()=>setBoardOpen(false)}/>}
+  {!connected&&<div className="modal-shade"><div className="modal"><span className="eyebrow">PRIVATE LOCAL ACCESS</span><h2>Connect to your office</h2><p>Open Little HQ with its private launch link, or paste its access key here. Find the link with <code>littlehq-service --print-url</code>.</p><input type="password" autoFocus placeholder="Access key" value={key} onChange={e=>setKey(e.target.value)} onKeyDown={e=>e.key==='Enter'&&(connectToken(key),setConnected(true))}/><button className="primary" onClick={()=>{connectToken(key);setConnected(true)}}>Connect</button></div></div>}
+  {adding&&<div className="modal-shade" onMouseDown={e=>e.target===e.currentTarget&&setAdding(false)}><div className="modal"><button className="modal-close" aria-label="Close" onClick={()=>setAdding(false)}><X size={18}/></button><span className="eyebrow">NEW WORLD</span><h2>Give your team an office.</h2><p>Choose a running Herdr session. Its workspaces and panes will appear here automatically.</p><label>Office name<input autoFocus placeholder="The studio" value={name} onChange={e=>setName(e.target.value)} onKeyDown={e=>e.key==='Enter'&&create()}/></label><label>Herdr session<select value={session} onChange={e=>setSession(e.target.value)}><option value="">Choose a session…</option>{sessions.filter(s=>!worlds.some(w=>w.session===s.name)).map(s=><option key={s.name} value={s.name}>{s.name}</option>)}</select></label><button className="primary" disabled={!name.trim()||!session} onClick={create}>Open world <ChevronRight size={16}/></button></div></div>}
+ </main>
+}
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

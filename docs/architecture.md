@@ -1,6 +1,6 @@
 # Architecture boundaries
 
-Status: foundation principles, not an implemented architecture.
+Status: first implementation slice exists. See [ADR 0001](decisions/0001-runtime.md) for accepted process and storage choices.
 
 Little HQ needs to connect observed work state, durable user intent, agent reasoning, and a spatial interface without making the visual scene the sole source of truth.
 
@@ -12,7 +12,7 @@ Little HQ needs to connect observed work state, durable user intent, agent reaso
 - **Presentation:** spatial scene, overview, boards, and direct working surfaces reflect domain state.
 - **Persistence:** explicit user-owned runtime storage, with migrations, recovery, and retention defined before implementation.
 
-These are logical responsibilities, not a settled process topology, directory tree, or framework choice.
+The current process topology is a Rust loopback service that observes Herdr, with a React/Three.js presentation and a thin Tauri macOS window. Herdr owns workers. Little HQ's default data root is `~/littlehq`; JSON describes worlds and SQLite stores attention state. This is the implemented base, not the full domain model.
 
 ## Requirements
 
@@ -20,6 +20,6 @@ External edits must be observed even when they bypass Little HQ. Reconnection mu
 
 Markdown-backed task boards must preserve their established format and stable task IDs. The maintainer's development backlog is outside the application boundary.
 
-## Unsettled
+## Still unsettled
 
-Runtime and renderer, desktop shell, platform support, native bridges, Herdr adapter capabilities, event schema, storage paths, asset pipeline, and distribution remain open. Do not infer a decision from the tools included in the Nix shell. Record an ADR after investigation resolves a choice.
+Markdown board schema and edit semantics, assistant authority, Worklog intake, asset generation, update distribution, signed builds, embedded Chrome, and cross-platform support remain open or incomplete. Record an ADR when an investigation resolves a choice.

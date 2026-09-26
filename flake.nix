@@ -9,10 +9,23 @@
       forAllSystems = nixpkgs.lib.genAttrs systems;
     in {
       devShells = forAllSystems (system:
-        let pkgs = import nixpkgs { inherit system; };
+        let
+          pkgs = import nixpkgs { inherit system; };
+          herdr = pkgs.stdenvNoCC.mkDerivation {
+            pname = "herdr";
+            version = "0.8.2";
+            src = pkgs.fetchurl {
+              url = "https://github.com/herdrdev/herdr/releases/download/v0.8.2/herdr-macos-aarch64";
+              hash = "sha256-pdT01QTYswnJH4EQUFWTAPq6MSWEJfU8UIUvyW9q5XQ=";
+            };
+            dontUnpack = true;
+            installPhase = "install -Dm755 $src $out/bin/herdr";
+          };
         in {
           default = pkgs.mkShell {
-            packages = with pkgs; [ git gh curl jq ripgrep fd just python3 ];
+            packages = with pkgs; [ git gh curl jq ripgrep fd just python3 nodejs_24 pnpm rustc cargo pkg-config sqlite ]
+              ++ lib.optionals stdenv.hostPlatform.isDarwin [ libiconv ]
+              ++ lib.optional (system == "aarch64-darwin") herdr;
             shellHook = ''
               printf '%s\n' "Little HQ · foundation shell · see docs/development.md"
             '';

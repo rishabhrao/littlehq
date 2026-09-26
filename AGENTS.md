@@ -4,13 +4,13 @@ This is the canonical guide for every coding agent working on Little HQ. Read [d
 
 ## Current state
 
-Foundation only: no application stack, runtime schema, CLI, or integration has shipped. Do not mistake desired behaviour for existing functionality. Do not pick a framework, create a server, install a provider, or invent a production data layout merely to fill empty scaffolding. Architecture choices require evidence and a recorded decision.
+Implementation is underway; see docs/decisions/0001-runtime.md for the accepted runtime direction. A runnable prototype exists, but no application release has shipped. Do not mistake desired behaviour for existing functionality. New architecture choices require evidence and a recorded decision.
 
 ## Sources of truth
 
 - Product and engineering contracts: `docs/` in this repository.
 - Maintainer's private plans and development backlog: `~/notes/Projects/littlehq` on the maintainer's machine. If unavailable, ask for relevant context; never create a public substitute or copy the notes here.
-- User world data and in-world task backlogs: separate runtime storage, not this repository and not the maintainer's development backlog. Its location is not settled.
+- User world data and in-world task backlogs: `~/littlehq` by default, configurable with `LITTLEHQ_DATA_DIR`, separate from this repository and the maintainer's development backlog.
 - Keep current implementation, accepted requirements, proposals, and unknowns visibly distinct.
 
 ## Working rules
@@ -38,7 +38,7 @@ Foundation only: no application stack, runtime schema, CLI, or integration has s
 ## Git
 
 - Conventional Commits: `<type>(<scope>)?: <lowercase imperative subject>`, no trailing period.
-- Feature branches: `<type>/<short-kebab-description>`; no personal-name prefixes. Initial setup is on `main` by explicit instruction; do not infer a permanent direct-to-main workflow.
+- Feature branches: `<type>/<short-kebab-description>`; no personal-name prefixes. Work directly on `main` and push directly; the owner explicitly requested no pull requests.
 - Never force-push or rewrite published history. Correct mistakes with a new commit.
 - No attribution trailers or generated-by footers.
 - Stage named files only; never use blanket staging across unrelated changes.

@@ -2,33 +2,43 @@
 
 ## Environment
 
-The root `flake.nix` provides a general-purpose development shell for Apple Silicon and Intel macOS, and ARM64 and x86-64 Linux. This shell matrix is not a promise of application platform support.
+Use `nix develop` from the repository. On Apple Silicon macOS, the pinned shell supplies Node, pnpm, Rust, SQLite, Herdr 0.8.2, and general developer tools. Nix with flakes is the only system prerequisite. `.envrc` loads the flake for direnv users. Agent provider CLIs and their credentials remain the user's separate tools.
 
-Prerequisites: Nix with `nix-command` and `flakes` enabled. Use `nix develop` from the repository. Alternatively, install direnv, enable its shell hook, inspect `.envrc`, and run `direnv allow`. `.envrc` loads the flake and an optional ignored `.env`; `.env.example` contains no credentials.
+The current app targets macOS. The shell may evaluate on other systems, but that does not establish application support. `flake.lock`, `Cargo.lock`, `src-tauri/Cargo.lock`, and `pnpm-lock.yaml` pin build inputs.
 
-The shell supplies Git, GitHub CLI, curl, jq, ripgrep, fd, just, and Python. Existing machine-installed Herdr and agent CLIs remain separate prerequisites for future integrations. No agent or model is installed, started, or authenticated by shell entry.
+## Run
 
-`flake.lock` pins the Nix input. Updating it is an intentional dependency change. Creating the lock does not build or validate the app. Framework toolchains will be added when their architecture decisions are made.
-
-## Repository structure
-
-```text
-AGENTS.md              canonical coding-agent instructions
-README.md              entry point and honest implementation status
-flake.nix / flake.lock pinned foundation shell
-.envrc                 optional direnv integration
-.github/               review and issue templates
-docs/                  product principles and engineering contracts
+```sh
+nix develop
+cargo run -p littlehq-service
 ```
 
-There are no source modules, application build scripts, test suite, CI workflows, or release commands yet. Add those with the implementation they serve, rather than installing a speculative stack.
+In another Nix shell, run `pnpm dev`. The service serves built assets on `127.0.0.1:43170`; Vite serves development assets on `127.0.0.1:43171` and proxies API/WebSocket traffic to the service. Get the service's private link with `cargo run -p littlehq-service -- --print-url`. The token is stored in `~/littlehq/auth.token` with owner-only permissions. Do not post the link or token in issues or logs.
 
-## Verification policy
+To build the current unsigned macOS app:
 
-Do not run type checking, linting, formatting, compilation, or build verification unless explicitly requested or instructed by a specific applicable plan/spec/ticket. Documentation setup can be inspected for correct links, Git state, data boundaries, and file contents without compiling an application.
+```sh
+nix develop --command pnpm exec tauri build --debug --bundles app
+```
 
-When implementation exists, use focused behavioural checks on isolated synthetic data and report precisely what ran. Do not test by changing real user workspaces, recordings, browser settings, or personal boards. Long-running tools should remain visible in the user's chosen development environment.
+The prepare step builds the web UI and Rust service, then bundles both with the pinned Herdr CLI. The `.app` is at `src-tauri/target/debug/bundle/macos/Little HQ.app`. It starts the local service if needed. Closing the app leaves the service and Herdr sessions running. There is no service installer or update mechanism yet.
 
-## Documentation
+## Repository layout
 
-Update engineering contracts in the same change as implementation. Accepted decisions belong in `docs/decisions/`; private investigation notes and roadmaps stay outside this repo. The PR template requests outcomes, evidence, and material risks rather than a transcript of the work.
+```text
+apps/web/             React and Three.js office, xterm terminal surface
+crates/service/       Authenticated local HTTP/WebSocket service and durable state
+src-tauri/            Thin macOS window and bundled service resources
+scripts/              Bundle preparation
+docs/                 Product contracts and recorded architecture decisions
+```
+
+## Isolation and verification
+
+Development must use a named synthetic Herdr session and separate XDG config/state directories. Set `LITTLEHQ_HERDR_CONFIG`, `LITTLEHQ_HERDR_STATE`, and `LITTLEHQ_DATA_DIR` to test paths. Do not send test commands to personal sessions or write to personal Worklog or task files.
+
+The maintainer's active implementation plan explicitly authorizes `cargo test --workspace`, `pnpm build`, `cargo build -p littlehq-service`, and a Tauri debug app build for this slice. Do not add type checking, linting, or formatting passes without a specific applicable plan or request. Keep tests tied to concrete behavior and report what ran.
+
+## Data boundary
+
+Little HQ stores world JSON in `~/littlehq/worlds/<id>/world.json`, attention and observed agent states in `~/littlehq/state.sqlite`, and a local bearer token in `~/littlehq/auth.token`. The root can be changed via `LITTLEHQ_DATA_DIR`. The app never owns Herdr agent processes. Repository and private maintainer plans remain separate from runtime world data.

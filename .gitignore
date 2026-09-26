@@ -55,3 +55,7 @@ result-*
 *.sqlite3-*
 *.db
 *.db-*
+apps/web/dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/
