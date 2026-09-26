@@ -7,6 +7,7 @@ import {Terminal} from './Terminal';
 import {Board} from './Board';
 import {Worklog} from './Worklog';
 import {Assistant} from './Assistant';
+import {QuickUpdate} from './QuickUpdate';
 import './style.css';
 
 type Session={name:string;running:boolean};
@@ -21,6 +22,7 @@ function App(){
  const [lastObserved,setLastObserved]=useState<number|null>(null);
  const [attention,setAttention]=useState<Attention[]>([]);
  const [selected,setSelected]=useState<Pane|null>(null);
+ const [quickPane,setQuickPane]=useState<Pane|null>(null);
  const [boardOpen,setBoardOpen]=useState(false);
  const [worklogOpen,setWorklogOpen]=useState(false);
  const [assistantOpen,setAssistantOpen]=useState(false);
@@ -49,7 +51,7 @@ function App(){
   }finally{inFlight=false}};
   poll();const timer=setInterval(poll,2500);return()=>{active=false;clearInterval(timer)}
  },[worldId,connected]);
- const switchWorld=(id:string)=>{setSelected(null);setBoardOpen(false);setWorklogOpen(false);setAssistantOpen(false);setSnapshot(null);setSceneState('loading');setLastObserved(null);setAttention([]);setWorldId(id);localStorage.setItem(storageKey,id)};
+ const switchWorld=(id:string)=>{setSelected(null);setQuickPane(null);setBoardOpen(false);setWorklogOpen(false);setAssistantOpen(false);setSnapshot(null);setSceneState('loading');setLastObserved(null);setAttention([]);setWorldId(id);localStorage.setItem(storageKey,id)};
  const create=async()=>{if(!name.trim()||!session)return;try{const created=await api<World>('/worlds','POST',{name,session});setAdding(false);setName('');await refresh();switchWorld(created.id)}catch(e){setError((e as Error).message)}};
  const dnd=async()=>{if(!world)return;try{const changed=await api<World>(`/worlds/${world.id}/dnd`,'PATCH',{enabled:!world.dnd});setWorlds(list=>list.map(w=>w.id===changed.id?changed:w))}catch(e){setError((e as Error).message)}};
  const mark=async(item:Attention,state:'dismissed'|'resolved'|'pending')=>{if(!world)return;try{await api(`/worlds/${world.id}/attention/${item.id}`,'PATCH',{state});setAttention(items=>state==='resolved'?items.filter(x=>x.id!==item.id):items.map(x=>x.id===item.id?{...x,state}:x))}catch(e){setError((e as Error).message)}};
@@ -68,12 +70,13 @@ function App(){
     <div className="office-wrap"><div className="office-toolbar"><span className={'live-dot '+(sceneState==='disconnected'?'offline':'')}/> {sceneState==='live'?'LIVE WORLD':sceneState==='disconnected'?'HERDR DISCONNECTED':'CONNECTING'} <span className="toolbar-hint">{sceneState==='live'?'Drag to orbit · scroll to zoom · click a monitor to work':lastObserved?`Last observed ${new Date(lastObserved).toLocaleTimeString()}`:'Waiting for a Herdr snapshot'}</span></div>{snapshot&&sceneState==='live'?<Office world={world} snapshot={snapshot} onEnter={setSelected}/>:<div className="loading">{sceneState==='disconnected'?'The room is unavailable while Herdr reconnects. Your saved attention items remain at the door.':'Opening the office…'}</div>}
      <div className="scene-caption"><span><b>{sceneState==='live'?busy:'—'}</b> at work</span><span><b>{sceneState==='live'?ready:'—'}</b> finished</span><span><b>{waiting.length}</b> saved attention items</span></div>
     </div>
-    <aside className="sidebar"><div className="dashboard-card"><div className="section-title"><span>AT A GLANCE</span><Settings2 size={15}/></div><div className="metrics"><div><strong>{sceneState==='live'?workspaces.length:'—'}</strong><small>departments</small></div><div><strong>{sceneState==='live'?busy:'—'}</strong><small>working</small></div><div><strong>{waiting.length}</strong><small>saved alerts</small></div></div><div className="status-list">{workspaces.map(space=>{const members=panes.filter(p=>p.workspace_id===space.workspace_id);return <div key={space.workspace_id}><span>{space.label||space.workspace_id}</span><small>{members.filter(p=>p.agent_status==='working').length} active · {members.length} desks</small></div>})}</div></div>
+    <aside className="sidebar"><div className="dashboard-card"><div className="section-title"><span>AT A GLANCE</span><Settings2 size={15}/></div><div className="metrics"><div><strong>{sceneState==='live'?workspaces.length:'—'}</strong><small>departments</small></div><div><strong>{sceneState==='live'?busy:'—'}</strong><small>working</small></div><div><strong>{waiting.length}</strong><small>saved alerts</small></div></div><div className="status-list">{workspaces.map(space=>{const members=panes.filter(p=>p.workspace_id===space.workspace_id);return <div key={space.workspace_id}><span>{space.label||space.workspace_id}</span><small>{members.filter(p=>p.agent_status==='working').length} active · {members.length} desks</small><div className="agent-roster">{members.filter(p=>p.agent).map(p=><div className="agent-row" key={p.terminal_id}><button onClick={()=>setQuickPane(p)} title="Quick update">{p.agent} · {p.agent_status}</button><button onClick={()=>setSelected(p)}>Enter</button></div>)}</div></div>})}</div></div>
      <div className="dashboard-card queue"><div className="section-title"><span><Bell size={14}/> AT YOUR DOOR</span><em>{waiting.length}</em></div>{world.dnd&&<div className="dnd-note"><Coffee size={16}/> Your door is closed. They’ll wait here.</div>}{waiting.length===0?<div className="empty-queue">{sceneState==='live'?'No one needs you right now.':'No saved attention items.'}<small>{sceneState==='live'?'Your team will come by when a turn finishes or needs help.':'New events will appear after Herdr reconnects.'}</small></div>:waiting.map(item=><div className="attention" key={item.id}><span className={'attention-icon '+item.kind}>{item.kind==='blocked'?'!':'✓'}</span><div><strong>{item.title}</strong><small>{item.kind==='blocked'?'Needs a decision or input':'Ready to show you'}</small><div className="attention-actions"><button onClick={()=>enterFromAttention(item)}>Visit desk</button><button onClick={()=>mark(item,'dismissed')}>Later</button><button onClick={()=>mark(item,'resolved')} aria-label="Resolve"><Check size={14}/></button></div></div></div>)}{parked.length>0&&<div className="parked"><span>WAITING BY THE DOOR · {parked.length}</span>{parked.map(item=><button key={item.id} onClick={()=>mark(item,'pending')}>{item.title} <ChevronRight size={13}/></button>)}</div>}</div>
     </aside></div>:<div className="welcome"><div className="welcome-art">⌂</div><span className="eyebrow">A HOME FOR YOUR AGENT TEAM</span><h2>Watch the work come alive.</h2><p>Each Herdr session becomes an office. Workspaces become departments, and every pane gets a desk with a live monitor.</p><button className="primary" onClick={()=>setAdding(true)}><Plus size={17}/> Create your first world</button></div>}
    <footer className="app-footer">Little HQ observes your live Herdr session. Your work stays on your machine.</footer>
   </section>
   {selected&&world&&<Terminal world={world.id} pane={selected} onClose={()=>setSelected(null)}/>}
+  {quickPane&&world&&<QuickUpdate world={world.id} pane={snapshot?.panes.find(p=>p.terminal_id===quickPane.terminal_id)||quickPane} onClose={()=>setQuickPane(null)} onEnter={()=>{setSelected(quickPane);setQuickPane(null)}}/>}
   {boardOpen&&world&&<Board world={world.id} onClose={()=>setBoardOpen(false)}/>}
   {worklogOpen&&world&&<Worklog world={world.id} onClose={()=>setWorklogOpen(false)} onAssistant={()=>{setWorklogOpen(false);setAssistantOpen(true)}}/>}
   {assistantOpen&&<Assistant onClose={()=>setAssistantOpen(false)}/>}

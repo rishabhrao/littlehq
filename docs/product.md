@@ -15,6 +15,6 @@ The measure of success is whether supervising several concurrent goals requires 
 7. **Visible intelligence.** LLM work runs through local agent processes in Herdr panes, including assistant and world-design roles. Provider computation may use its vendor's network.
 8. **Private data stays deliberate.** Observation and publication are separate actions; recording access does not imply permission to redistribute it.
 
-## Foundation status
+## Implementation status
 
-Only the repository and documentation foundation exists. There is no committed runtime stack, rendering engine, platform support matrix, world-data schema, or shipping schedule. Detailed product planning is maintained privately.
+An early runnable macOS prototype now observes Herdr sessions, shows workspaces and panes in a Three.js office, enters real terminals, keeps an attention queue and Markdown boards, and supports a visible assistant and Worklog intake. Agent quick updates are explicit requests to idle or finished agents; their summaries are stored separately from observed Herdr state. Detailed product planning is maintained privately. The larger world, staffing, lifecycle, and distribution experience remain in progress.

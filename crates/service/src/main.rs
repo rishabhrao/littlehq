@@ -3,6 +3,7 @@ mod board;
 mod herdr;
 mod store;
 mod terminal;
+mod updates;
 mod worklog;
 use axum::{extract::{Path, Query, State, WebSocketUpgrade, Request}, http::{StatusCode, HeaderMap, HeaderValue, header}, middleware::{self, Next}, response::{IntoResponse, Response}, routing::{get,patch}, Json, Router};
 use clap::Parser;
@@ -21,7 +22,7 @@ struct Args {
     #[arg(long)] print_url:bool,
 }
 #[derive(Clone)]
-struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
+struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
 struct ApiError(anyhow::Error);
 impl<E:Into<anyhow::Error>> From<E> for ApiError {fn from(e:E)->Self{Self(e.into())}}
 impl IntoResponse for ApiError {fn into_response(self)->Response{(StatusCode::BAD_REQUEST,Json(json!({"error":self.0.to_string()}))).into_response()}}
@@ -36,7 +37,8 @@ async fn main()->anyhow::Result<()> {
     if args.print_url {println!("http://127.0.0.1:{}/#token={}",args.port,token);return Ok(())}
     let origin=format!("http://127.0.0.1:{}",args.port);
     let assistant=Arc::new(assistant::Assistant::new(&store)?);
-    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
+    let updates=Arc::new(updates::Updates::new(&store));
+    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/sessions",get(sessions))
@@ -50,6 +52,9 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/intakes/{intake}/tasks",axum::routing::post(add_intake_tasks))
         .route("/worlds/{id}/tasks/{task}",patch(move_task))
         .route("/worlds/{id}/terminal/{terminal}",get(terminal_ws))
+        .route("/worlds/{id}/panes/{pane}/updates",axum::routing::post(request_update))
+        .route("/worlds/{id}/panes/{pane}/updates/latest",get(latest_update))
+        .route("/worlds/{id}/updates/{update}",get(update_status))
         .route("/worklog/preview",axum::routing::post(worklog_preview))
         .route("/worklog/clip",axum::routing::post(worklog_clip))
         .route("/worklog/jobs/{id}",get(worklog_job))
@@ -162,6 +167,9 @@ async fn terminal_ws(State(app):State<App>,Path((id,terminal)):Path<(String,Stri
     if !snapshot["panes"].as_array().is_some_and(|p|p.iter().any(|p|p["terminal_id"]==terminal)) {return Err(anyhow::anyhow!("Terminal is no longer in this world").into())}
     Ok(ws.protocols(["littlehq"]).max_message_size(100000).on_upgrade(move|socket|terminal::bridge(socket,app.herdr,world.session,terminal,options.control)))
 }
+async fn request_update(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.request(&app.store,&app.herdr,&id,&pane).await?))}
+async fn latest_update(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<Option<updates::Update>>{Ok(Json(app.updates.latest(&app.store,&id,&pane)?))}
+async fn update_status(State(app):State<App>,Path((id,update)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.read(&app.store,&id,&update)?))}
 async fn observe_worlds(app:App){
     let mut interval=tokio::time::interval(Duration::from_secs(2));
     loop {interval.tick().await;if let Ok(worlds)=app.store.worlds(){let mut snapshots=Vec::new();for world in worlds{if let Ok(snapshot)=app.herdr.snapshot(&world.session).await{if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}snapshots.push((world.id,snapshot));}}let _=app.assistant.briefing(&app.store,&app.boards,&snapshots);}}

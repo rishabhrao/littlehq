@@ -1,6 +1,6 @@
 # Agent interface principles
 
-Status: requirements for future implementation; no Little HQ CLI or API exists yet.
+Status: first authenticated loopback HTTP/WebSocket API exists in the local service; this page remains the contract for its fuller agent-facing interface. There is no standalone Little HQ CLI yet.
 
 Agents should be able to inspect and operate supported product capabilities through a documented machine-readable interface. Human and agent interactions should share the same domain operations and permission rules.
 
@@ -14,5 +14,7 @@ Agents should be able to inspect and operate supported product capabilities thro
 - Safe handling of untrusted content and redacted diagnostic output.
 
 Little HQ LLM work runs through configured local Claude, Codex, or similar agents in Herdr panes. This includes assistant reasoning and dynamic world generation. Do not introduce an invisible model API client for convenience. Non-LLM observation, rendering, indexing, and state reconciliation should be deterministic where practical.
+
+The current quick-update API targets a verified agent pane in a world, requests a short answer only when Herdr reports it idle or done, and saves the agent's reply under that world's data directory. An owner can revisit the latest answer with its request time. It is an attributed interpretation, not an authoritative status replacement.
 
 Design the interface alongside real features; avoid empty commands or speculative compatibility layers. An eventual agent skill must document the actual implemented interface.
