@@ -16,6 +16,8 @@ The current process topology is a Rust loopback service that observes Herdr, wit
 
 The office polls Herdr snapshots and persisted attention independently. If a snapshot fails, the scene switches to an explicit disconnected state and shows the last observed time instead of presenting stale desks as live; queued attention remains readable when its local store is available.
 
+Each world JSON file now keeps a room entry for every observed Herdr workspace ID in first-seen order, plus an owner-edited goal label. Reordering in a Herdr snapshot does not reassign department positions. A room absent from the current snapshot keeps its saved identity and goal for a later return, while the live scene renders only currently observed workspaces. This is a first continuity layer; room archive/resume actions and richer staffing relationships are still pending.
+
 ## Requirements
 
 External edits must be observed even when they bypass Little HQ. Reconnection must reconcile missed events. Commands need stable targets, duplicate protection where appropriate, cancellation semantics, and evidence of completion. Data access and control permissions must be separately expressible.

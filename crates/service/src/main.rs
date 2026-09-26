@@ -45,6 +45,7 @@ async fn main()->anyhow::Result<()> {
         .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/dnd",patch(dnd))
+        .route("/worlds/{id}/rooms/{workspace}",patch(room_goal))
         .route("/worlds/{id}/attention",get(attention))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/board",get(board))
@@ -102,9 +103,12 @@ async fn create_world(State(app):State<App>,Json(input):Json<NewWorld>)->ApiResu
     if !list["sessions"].as_array().is_some_and(|s|s.iter().any(|s|s["name"]==input.session && s["running"]==true)) {return Err(anyhow::anyhow!("Choose a running Herdr session").into())}
     Ok(Json(app.store.create_world(&input.name,&input.session)?))
 }
-async fn snapshot(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(json!({"world":world,"snapshot":snapshot,"observed_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()})))}
+async fn snapshot(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;let world=app.store.reconcile_rooms(&id,&workspace_ids(&snapshot))?;Ok(Json(json!({"world":world,"snapshot":snapshot,"observed_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()})))}
+fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array().map(|spaces|spaces.iter().filter_map(|space|space["workspace_id"].as_str().map(str::to_owned)).collect()).unwrap_or_default()}
 #[derive(Deserialize)]struct Dnd{enabled:bool}
 async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)->ApiResult<World>{Ok(Json(app.store.dnd(&id,input.enabled)?))}
+#[derive(Deserialize)]struct RoomGoal{goal:String}
+async fn room_goal(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomGoal>)->ApiResult<World>{Ok(Json(app.store.room_goal(&id,&workspace,&input.goal)?))}
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 #[derive(Deserialize)]struct AttentionUpdate{state:String}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state)?;Ok(Json(json!({"ok":true})))}
@@ -172,6 +176,6 @@ async fn latest_update(State(app):State<App>,Path((id,pane)):Path<(String,String
 async fn update_status(State(app):State<App>,Path((id,update)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.read(&app.store,&id,&update)?))}
 async fn observe_worlds(app:App){
     let mut interval=tokio::time::interval(Duration::from_secs(2));
-    loop {interval.tick().await;if let Ok(worlds)=app.store.worlds(){let mut snapshots=Vec::new();for world in worlds{if let Ok(snapshot)=app.herdr.snapshot(&world.session).await{if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}snapshots.push((world.id,snapshot));}}let _=app.assistant.briefing(&app.store,&app.boards,&snapshots);}}
+    loop {interval.tick().await;if let Ok(worlds)=app.store.worlds(){let mut snapshots=Vec::new();for world in worlds{if let Ok(snapshot)=app.herdr.snapshot(&world.session).await{let _=app.store.reconcile_rooms(&world.id,&workspace_ids(&snapshot));if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}snapshots.push((world.id,snapshot));}}let _=app.assistant.briefing(&app.store,&app.boards,&snapshots);}}
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn exact_origins_and_tokens(){assert!(!origin_allowed("https://evil.example","http://127.0.0.1:43170"));assert!(!origin_allowed("http://127.0.0.1:43170.evil.example","http://127.0.0.1:43170"));assert!(constant_equal(b"abc",b"abc"));assert!(!constant_equal(b"abc",b"abd"));}}

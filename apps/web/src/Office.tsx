@@ -51,7 +51,7 @@ function Desk({world,pane,index,position,onEnter}:any){return <group position={p
  {pane.agent?<Worker status={pane.agent_status} index={index}/>:<Box position={[0,.94,.56]} size={[.36,.21,.27]} color="#637c7b"/>}
  <Text position={[0,.025,1.13]} rotation={[-Math.PI/2,0,0]} fontSize={.11} color="#627879" maxWidth={2}>{pane.label||pane.agent||pane.pane_id}</Text>
 </group>}
-function Room({world,workspace,panes,index,onEnter,position,depth}:any){
+function Room({world,workspace,goal,panes,index,onEnter,position,depth}:any){
  const width=6.8;
  return <group position={position}>
  <Box position={[0,-.05,0]} size={[width,.1,depth]} color={index%2?'#b9c5ba':'#bbc6c9'}/>
@@ -60,6 +60,7 @@ function Room({world,workspace,panes,index,onEnter,position,depth}:any){
  <Box position={[width/2,.45,0]} size={[.1,.9,depth]} color="#d0d9d1"/>
  <mesh position={[0,1.4,-depth/2]}><boxGeometry args={[width,1,.045]}/><meshPhysicalMaterial color="#c9e2d6" transparent opacity={.16} roughness={.1} depthWrite={false}/></mesh>
  <Text position={[-width/2+.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="left" fontSize={.2} color="#354e50">{workspace.label||`Department ${index+1}`}</Text>
+ {goal&&<Text position={[0,1.1,-depth/2+.15]} fontSize={.13} maxWidth={5} color="#365c4b">{goal}</Text>}
  <Text position={[width/2-.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="right" fontSize={.1} color="#607571">{panes.length} DESK{panes.length===1?'':'S'}</Text>
  {panes.map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter}/>)}
  {panes.length===0&&<Text position={[0,.1,0]} rotation={[-Math.PI/2,0,0]} fontSize={.18} color="#71847e">Room ready for work</Text>}
@@ -78,12 +79,12 @@ function CEO({dnd,position}: {dnd:boolean;position:[number,number,number]}){retu
  <Box position={[0,.42,-2]} size={[dnd?3:0.08,.84,.08]} color={dnd?'#b6ac85':'#526d63'}/>
  </group>}
 export function Office({world,snapshot,onEnter}: {world:World;snapshot:Snapshot;onEnter:(pane:Pane)=>void}){
- const rooms=snapshot.workspaces;
- const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(4.9,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes]);
+ const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
+ const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(6.6,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,goal:world.rooms.find(room=>room.workspace_id===workspace.workspace_id)?.goal||'',panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes,world.rooms]);
  const center=(layout.end-3)/2;const distance=Math.max(15,layout.end+10);
  return <Canvas shadows dpr={[1,1.7]} camera={{position:[distance*.65,distance*.7,center+distance*.95],fov:42}}><color attach="background" args={['#cbd4d0']}/><fog attach="fog" args={['#cbd4d0',45,100]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
  <Box position={[0,-.3,center+1.5]} size={[19,.4,Math.max(18,layout.end+10)]} color="#d5d5c8"/>
- {layout.items.map(({workspace,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter}/>)}
+ {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter}/>)}
  <CEO dnd={world.dnd} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }

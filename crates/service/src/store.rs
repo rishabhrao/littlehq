@@ -11,7 +11,11 @@ pub struct World {
     pub name: String,
     pub session: String,
     #[serde(default)] pub dnd: bool,
+    #[serde(default)] pub rooms: Vec<RoomProfile>,
 }
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct RoomProfile {pub workspace_id:String,pub goal:String}
 
 pub struct Store { pub root: PathBuf, db: Mutex<Connection>, worlds: Mutex<()> }
 
@@ -69,7 +73,7 @@ impl Store {
         anyhow::ensure!(!name.trim().is_empty() && name.len() <= 100, "World name must be 1–100 characters");
         anyhow::ensure!(!session.is_empty() && session.len() <= 100 && !session.starts_with('-') && session.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)), "Invalid session name");
         anyhow::ensure!(!self.worlds()?.iter().any(|w| w.session == session), "This session already has a world");
-        let world = World { id: Uuid::new_v4().to_string(), name: name.trim().into(), session: session.into(), dnd: false };
+        let world = World { id: Uuid::new_v4().to_string(), name: name.trim().into(), session: session.into(), dnd: false, rooms:Vec::new() };
         fs::create_dir_all(self.root.join("worlds").join(&world.id))?;
         self.save_world(&world)?;
         Ok(world)
@@ -84,6 +88,22 @@ impl Store {
         world.dnd = enabled;
         self.save_world(&world)?;
         Ok(world)
+    }
+    pub fn reconcile_rooms(&self,id:&str,workspace_ids:&[String])->Result<World>{
+        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;let mut changed=false;
+        for workspace_id in workspace_ids {
+            anyhow::ensure!(!workspace_id.is_empty()&&workspace_id.len()<=100,"Invalid Herdr workspace ID");
+            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new()});changed=true}
+        }
+        if changed{self.save_world(&world)?}
+        Ok(world)
+    }
+    pub fn room_goal(&self,id:&str,workspace_id:&str,goal:&str)->Result<World>{
+        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let goal=goal.trim();
+        anyhow::ensure!(goal.len()<=240&&!goal.contains(['\n','\r']),"Room goal must be one line of at most 240 characters");
+        let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
+        room.goal=goal.into();self.save_world(&world)?;Ok(world)
     }
     pub fn observe(&self, world: &str, agents: &[Value]) -> Result<()> {
         let mut db = self.db.lock().unwrap();
@@ -135,5 +155,15 @@ mod tests {
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
         assert!(store.create_world("Test","../personal").is_err());
         store.create_world("Test","lab").unwrap();assert!(store.create_world("Other","lab").is_err());
+    }
+    #[test] fn rooms_keep_identity_and_goal_when_snapshot_order_changes(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        store.reconcile_rooms(&world.id,&["w2".into(),"w1".into()]).unwrap();
+        store.room_goal(&world.id,"w2","Ship the office").unwrap();
+        let reordered=store.reconcile_rooms(&world.id,&["w1".into(),"w2".into(),"w3".into()]).unwrap();
+        assert_eq!(reordered.rooms.iter().map(|room|room.workspace_id.as_str()).collect::<Vec<_>>(),vec!["w2","w1","w3"]);
+        assert_eq!(reordered.rooms[0].goal,"Ship the office");
+        drop(store);
+        assert_eq!(Store::open(temp.path().into()).unwrap().world(&world.id).unwrap().rooms[0].goal,"Ship the office");
     }
 }

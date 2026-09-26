@@ -36,6 +36,7 @@ impl Assistant {
             if let Some(spaces)=snapshot["workspaces"].as_array(){for space in spaces{
                 let label=space["label"].as_str().unwrap_or("Workspace");let key=space["workspace_id"].as_str().unwrap_or("");
                 out.push_str(&format!("### {}\n",label.replace('\n'," ")));
+                if let Some(room)=world.rooms.iter().find(|room|room.workspace_id==key){if !room.goal.is_empty(){out.push_str(&format!("Goal: {}\n",room.goal))}}
                 if let Some(panes)=snapshot["panes"].as_array(){for pane in panes.iter().filter(|p|p["workspace_id"]==key){
                     out.push_str(&format!("- {} — {} — {} (pane {})\n",pane["agent"].as_str().unwrap_or("terminal"),pane["agent_status"].as_str().unwrap_or("unknown"),pane["terminal_title_stripped"].as_str().unwrap_or(""),pane["pane_id"].as_str().unwrap_or("")));
                 }}out.push('\n');
