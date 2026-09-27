@@ -26,7 +26,7 @@ struct Args {
 }
 #[derive(Subcommand)]enum CliCommand {
     /// Send an attributed attention item from a local Herdr agent pane.
-    Report {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] kind:String,#[arg(long)] title:String,#[arg(long)] summary:String,#[arg(long="option")] options:Vec<String>,#[arg(long)] report_id:Option<String>},
+    Report {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] kind:String,#[arg(long)] title:String,#[arg(long)] summary:String,#[arg(long="option")] options:Vec<String>,#[arg(long)] task:Option<String>,#[arg(long)] report_id:Option<String>},
     /// Hire a worker for a direct owner request, with a reusable request ID.
     Hire {#[arg(long)] world:String,#[arg(long)] request_id:String,#[arg(long)] workspace:Option<String>,#[arg(long)] continue_from:Option<String>,#[arg(long)] name:String,#[arg(long,default_value="codex")] kind:String,#[arg(long)] cwd:String,#[arg(long,default_value="")] goal:String,#[arg(long)] task:String},
     /// Send a planned Markdown task to an idle or finished agent pane.
@@ -55,9 +55,9 @@ async fn main()->anyhow::Result<()> {
     let herdr=herdr::Herdr {binary:herdr_binary,config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()};
     if let Some(command)=args.command {
         match command {
-            CliCommand::Report{world,pane,kind,title,summary,options,report_id}=>{
+            CliCommand::Report{world,pane,kind,title,summary,options,task,report_id}=>{
                 let report_id=report_id.unwrap_or_else(||uuid::Uuid::new_v4().to_string());
-                let result=verified_report(&store,&herdr,&world,&AttentionReport{report_id,pane,kind,title,summary,options}).await?;
+                let result=verified_report(&store,&herdr,&world,&AttentionReport{report_id,pane,kind,title,summary,options,task}).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
             CliCommand::Hire{world,request_id,workspace,continue_from,name,kind,cwd,goal,task}=>{
@@ -189,16 +189,22 @@ async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 async fn attention_history(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.recent_attention(&id,30)?)))}
 async fn attention_revisions(State(app):State<App>,Path((id,item)):Path<(String,String)>)->ApiResult<Value>{Ok(Json(json!(app.store.attention_revisions(&id,&item)?)))}
-#[derive(Deserialize)]struct AttentionReport{report_id:String,pane:String,kind:String,title:String,summary:String,#[serde(default)]options:Vec<String>}
+#[derive(Deserialize)]struct AttentionReport{report_id:String,pane:String,kind:String,title:String,summary:String,#[serde(default)]options:Vec<String>,#[serde(default)]task:Option<String>}
 async fn report_attention(State(app):State<App>,Path(id):Path<String>,Json(input):Json<AttentionReport>)->ApiResult<Value>{
     Ok(Json(verified_report(&app.store,&app.herdr,&id,&input).await?))
 }
 async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&AttentionReport)->anyhow::Result<Value>{
     let world=store.world(id)?;
+    if let Some(previous)=store.report_replay(id,&input.report_id)?{return Ok(previous)}
     let snapshot=herdr.snapshot(&world.session).await?;
     let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())).ok_or_else(||anyhow::anyhow!("Choose a live agent pane in this world"))?;
     let terminal=pane["terminal_id"].as_str().ok_or_else(||anyhow::anyhow!("Agent terminal missing"))?;
-    store.report_attention(id,terminal,&input.pane,&input.kind,&input.title,&input.summary,&input.options,&input.report_id)
+    if let Some(task_id)=input.task.as_deref(){
+        let board=board::Boards::new().board(store,id)?;
+        anyhow::ensure!(board.tasks.iter().any(|task|task.id==task_id&&task.state=="in_progress"),"Task must be In Progress in this world's board");
+        anyhow::ensure!(assignments::list(store,id)?.iter().any(|assignment|assignment.task_id==task_id&&assignment.pane_id==input.pane&&["submitted","recorded"].contains(&assignment.state.as_str())),"Task is not assigned to this pane");
+    }
+    store.report_attention(id,terminal,&input.pane,&input.kind,&input.title,&input.summary,&input.options,&input.report_id,input.task.as_deref())
 }
 #[derive(Deserialize)]struct AttentionUpdate{state:String,#[serde(default)]note:Option<String>}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}

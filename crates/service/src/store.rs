@@ -39,7 +39,7 @@ pub fn report_guide(store:&Store,world:&str,pane:&str)->Result<String>{
     let executable=std::env::current_exe()?;
     let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
     let executable=quote(&executable.to_string_lossy());let data_dir=quote(&store.root.to_string_lossy());let world=quote(world);let pane=quote(pane);
-    Ok(format!("When you need the owner to decide, unblock you, review a deliverable, or see important information, use Little HQ's local report command: {executable} --data-dir {data_dir} report --world {world} --pane {pane} --kind decision|blocked|review|fyi --title '<short title>' --summary '<specific reason or deliverable>' [--option '<suggested next step>'] [--report-id <UUID>]. Choose one kind (do not type the pipe-separated list literally). Use a fresh UUID for each distinct report and reuse that UUID on retries. The command saves an item in the owner's office; also explain it in this visible Herdr pane. Never include secrets or unnecessary private data in the report."))
+    Ok(format!("When you need the owner to decide, unblock you, review a deliverable, or see important information, use Little HQ's local report command: {executable} --data-dir {data_dir} report --world {world} --pane {pane} --kind decision|blocked|review|fyi --title '<short title>' --summary '<specific reason or deliverable>' [--option '<suggested next step>'] [--task '<assigned card ID>'] [--report-id <UUID>]. Choose one kind (do not type the pipe-separated list literally). Include --task when reporting on the card assigned to this pane. Use a fresh UUID for each distinct report and reuse that UUID on retries. The command saves an item in the owner's office; also explain it in this visible Herdr pane. Never include secrets or unnecessary private data in the report."))
 }
 
 fn next_attention_time(tx:&rusqlite::Transaction<'_>,world:&str,terminal:&str,kind:&str,now:i64)->Result<i64>{
@@ -66,12 +66,14 @@ impl Store {
             PRIMARY KEY(world, terminal));
           CREATE TABLE IF NOT EXISTS attention_details (
             attention_id TEXT PRIMARY KEY, world TEXT NOT NULL, report_key TEXT NOT NULL,
-            summary TEXT NOT NULL, options_json TEXT NOT NULL,
+            summary TEXT NOT NULL, options_json TEXT NOT NULL, task_id TEXT,
             UNIQUE(world, report_key));
           CREATE TABLE IF NOT EXISTS attention_resolutions (
             attention_id TEXT PRIMARY KEY, note TEXT NOT NULL, resolved_at INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS attention_resolution_revisions (
             id TEXT PRIMARY KEY, attention_id TEXT NOT NULL, note TEXT NOT NULL, recorded_at INTEGER NOT NULL);")?;
+        let has_task_id=db.prepare("PRAGMA table_info(attention_details)")?.query_map([],|row|row.get::<_,String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?.iter().any(|column|column=="task_id");
+        if !has_task_id{db.execute("ALTER TABLE attention_details ADD COLUMN task_id TEXT",[])?;}
         db.execute("INSERT OR IGNORE INTO attention_resolution_revisions(id,attention_id,note,recorded_at) SELECT 'initial:'||r.attention_id,r.attention_id,r.note,r.resolved_at FROM attention_resolutions r WHERE NOT EXISTS (SELECT 1 FROM attention_resolution_revisions h WHERE h.attention_id=r.attention_id)",[])?;
         Ok(Self { root, db: Mutex::new(db), worlds: Mutex::new(()) })
     }
@@ -208,15 +210,15 @@ impl Store {
     fn attention_rows(&self,world:&str,include_resolved:bool,limit:i64)->Result<Vec<Value>>{
         let db = self.db.lock().unwrap();
         let sql=if include_resolved {
-            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state='resolved' ORDER BY r.resolved_at DESC LIMIT ?"
+            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state='resolved' ORDER BY r.resolved_at DESC LIMIT ?"
         }else{
-            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created LIMIT ?"
+            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created LIMIT ?"
         };
         let mut statement=db.prepare(sql)?;
-        let rows = statement.query_map(params![world,limit], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?)))?;
-        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options,"resolution":resolution,"resolved_at":resolved_at}))}).collect()
+        let rows = statement.query_map(params![world,limit], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?,r.get::<_,Option<String>>(11)?)))?;
+        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id}))}).collect()
     }
-    pub fn report_attention(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str)->Result<Value>{
+    pub fn report_attention(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str,task_id:Option<&str>)->Result<Value>{
         self.world(world)?;
         Uuid::parse_str(report_key).context("Invalid report ID")?;
         anyhow::ensure!(["decision","blocked","review","fyi"].contains(&kind),"Invalid attention kind");
@@ -233,9 +235,15 @@ impl Store {
         let reused=existing.is_some();let id=existing.unwrap_or_else(||Uuid::new_v4().to_string());
         if !reused{let created=next_attention_time(&tx,world,terminal,kind,now)?;tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)",params![id,world,terminal,pane,title,kind,created])?;}
         else{tx.execute("UPDATE attention SET pane=?,title=?,kind=?,state='pending' WHERE id=?",params![pane,title,kind,id])?;}
-        tx.execute("INSERT INTO attention_details(attention_id,world,report_key,summary,options_json) VALUES(?,?,?,?,?)",params![id,world,report_key,summary,serde_json::to_string(options)?])?;
+        tx.execute("INSERT INTO attention_details(attention_id,world,report_key,summary,options_json,task_id) VALUES(?,?,?,?,?,?)",params![id,world,report_key,summary,serde_json::to_string(options)?,task_id])?;
         tx.commit()?;
         Ok(json!({"id":id,"duplicate":false}))
+    }
+    pub fn report_replay(&self,world:&str,report_key:&str)->Result<Option<Value>>{
+        Uuid::parse_str(report_key).context("Invalid report ID")?;
+        let db=self.db.lock().unwrap();
+        let id=db.query_row("SELECT attention_id FROM attention_details WHERE world=? AND report_key=?",params![world,report_key],|row|row.get::<_,String>(0)).optional()?;
+        Ok(id.map(|id|json!({"id":id,"duplicate":true})))
     }
     pub fn attention_state(&self, world: &str, id: &str, state: &str, note:Option<&str>) -> Result<()> {
         anyhow::ensure!(["pending","dismissed","resolved"].contains(&state), "Invalid attention state");
@@ -352,15 +360,24 @@ mod tests {
         store.observe(&world.id,&[json!({"terminal_id":"term1","pane_id":"w1:p1","agent_status":"blocked","agent":"codex"})]).unwrap();
         let before=store.attention(&world.id).unwrap();assert_eq!(before.len(),1);
         let key=Uuid::new_v4().to_string();
-        let first=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a database","Postgres or SQLite?",&["Postgres".into(),"SQLite".into()],&key).unwrap();
-        let again=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a database","Postgres or SQLite?",&[],&key).unwrap();
+        let first=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a database","Postgres or SQLite?",&["Postgres".into(),"SQLite".into()],&key,None).unwrap();
+        let again=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a database","Postgres or SQLite?",&[],&key,None).unwrap();
         assert_eq!(first["id"],before[0]["id"]);assert_eq!(again["duplicate"],true);
         let queue=store.attention(&world.id).unwrap();assert_eq!(queue.len(),1);
         assert_eq!(queue[0]["kind"],"decision");assert_eq!(queue[0]["options"][1],"SQLite");
     }
+    #[test] fn structured_report_preserves_explicit_task_after_reopen(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        let key=Uuid::new_v4().to_string();
+        let report=store.report_attention(&world.id,"term1","w1:p1","review","Review task","A deliverable is ready",&[],&key,Some("a1b2")).unwrap();
+        drop(store);
+        let restored=Store::open(temp.path().into()).unwrap();
+        assert_eq!(restored.attention(&world.id).unwrap()[0]["task_id"],"a1b2");
+        assert_eq!(restored.report_replay(&world.id,&key).unwrap().unwrap()["id"],report["id"]);
+    }
     #[test] fn resolved_attention_retains_outcome_for_history(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
-        let key=Uuid::new_v4().to_string();let report=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a release window","Two times are possible",&["Ship now".into(),"Wait until morning".into()],&key).unwrap();
+        let key=Uuid::new_v4().to_string();let report=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a release window","Two times are possible",&["Ship now".into(),"Wait until morning".into()],&key,None).unwrap();
         store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Wait until morning")).unwrap();
         assert!(store.attention(&world.id).unwrap().is_empty());
         let history=store.recent_attention(&world.id,20).unwrap();assert_eq!(history[0]["resolution"],"Wait until morning");assert_eq!(history[0]["state"],"resolved");
@@ -371,7 +388,7 @@ mod tests {
     }
     #[test] fn rapid_reports_from_one_pane_keep_distinct_ordered_items(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
-        for number in 0..20{store.report_attention(&world.id,"term1","w1:p1","fyi",&format!("Report {number}"),"Progress report",&[],&Uuid::new_v4().to_string()).unwrap();}
+        for number in 0..20{store.report_attention(&world.id,"term1","w1:p1","fyi",&format!("Report {number}"),"Progress report",&[],&Uuid::new_v4().to_string(),None).unwrap();}
         let queue=store.attention(&world.id).unwrap();assert_eq!(queue.len(),20);
         let mut timestamps=queue.iter().map(|item|item["created"].as_i64().unwrap()).collect::<Vec<_>>();timestamps.sort_unstable();timestamps.dedup();assert_eq!(timestamps.len(),20);
     }

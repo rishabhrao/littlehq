@@ -102,7 +102,7 @@ function App(){
  const continueArchivedRoom=(room:World['rooms'][number])=>{if(sceneState!=='live'||!room.handover)return;setHireRequestId(crypto.randomUUID());setHireWorkspace('');setHireContinueFrom(room.workspace_id);setHireGoal(room.goal.trim().slice(0,100)||'Continue archived work');setHireTask('Inspect the current project, verify what is already done, and continue the archived goal from the owner handover.');setHireName('');setHireCwd('');setError('');setArchiveOpen(false);setHiring(true)};
  const mark=async(item:Attention,state:'dismissed'|'resolved'|'pending',note?:string)=>{if(!world)return;try{await api(`/worlds/${world.id}/attention/${item.id}`,'PATCH',{state,note});setAttention(items=>state==='resolved'?items.filter(x=>x.id!==item.id):items.map(x=>x.id===item.id?{...x,state}:x))}catch(e){setError((e as Error).message)}};
  const attentionPane=(item:Attention)=>snapshot?.panes.find(p=>p.terminal_id===item.terminal);
- const taskForAttention=(item:Attention)=>taskLinks.find(task=>task.pane===item.pane&&task.assigned_at<=item.created);
+ const taskForAttention=(item:Attention)=>item.task_id?taskLinks.find(task=>task.id===item.task_id):taskLinks.find(task=>task.pane===item.pane&&task.assigned_at<=item.created);
  const openTask=(task:TaskLink)=>{setBoardFocusTask(task.id);setAttentionDetail(null);setBoardOpen(true)};
  const openAttention=(item:Attention)=>{setResolutionNote(item.resolution||'');setAttentionDetail(item)};
  const enterFromAttention=(item:Attention)=>{const pane=attentionPane(item);if(pane)setSelected(pane);else setError('That terminal is no longer open in Herdr.')};

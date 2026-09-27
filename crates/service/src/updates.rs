@@ -45,7 +45,7 @@ impl Updates {
             anyhow::ensure!(!answer.summary.trim().is_empty()&&answer.summary.len()<=4000&&answer.next.len()<=2000&&answer.blockers.len()<=20&&answer.blockers.iter().all(|s|s.len()<=500),"Agent update is invalid");
             if answer.needs_owner||!answer.blockers.is_empty(){
                 let kind=if answer.blockers.is_empty(){"review"}else{"blocked"};
-                store.report_attention(world,&request.terminal,&request.pane,kind,"Quick update needs your attention",&answer.summary,&[],id)?;
+                store.report_attention(world,&request.terminal,&request.pane,kind,"Quick update needs your attention",&answer.summary,&[],id,None)?;
             }
             return Ok(Update{id:id.into(),pane:request.pane,created_at:request.created_at,state:"ready".into(),summary:Some(answer.summary),blockers:answer.blockers,next:Some(answer.next),needs_owner:Some(answer.needs_owner),error:None})
         }
