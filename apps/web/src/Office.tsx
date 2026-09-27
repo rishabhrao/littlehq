@@ -90,7 +90,7 @@ function Room({world,workspace,goal,panes,index,onEnter,onOpen,position,depth,aw
  <Plant position={[width/2-.4,0,-depth/2+.5]}/>
  </group>
 }
-function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onBoard}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;onBoard:()=>void}){
+function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;onDashboard:()=>void}){
  const working=snapshot.panes.filter(p=>p.agent_status==='working').length;
  const finished=snapshot.panes.filter(p=>p.agent_status==='done').length;
  const pending=attention.filter(item=>item.state==='pending');
@@ -114,7 +114,7 @@ function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onBoa
  <Box position={[0,1.22,-.12]} size={[1.75,.63,.08]} color="#22333a"/><Box position={[0,1.22,-.065]} size={[1.64,.51,.02]} color="#314e4f"/>
  <Text position={[0,1.23,-.044]} fontSize={.105} color="#c3dfc6">{sleeping?'AWAY · NAPPING':dnd?'FOCUS TIME':'LITTLE HQ'}</Text>
  <Box position={[2.05,.92,-1.88]} size={[2.9,1.85,.12]} color="#dae3db"/>
- <group position={[2.05,1.17,-1.75]} onClick={event=>{event.stopPropagation();onBoard()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
+ <group position={[2.05,1.17,-1.75]} onClick={event=>{event.stopPropagation();onDashboard()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
   <Box position={[0,0,0]} size={[2.65,1.55,.09]} color="#1e3133"/>
   <Box position={[0,0,.052]} size={[2.48,1.38,.012]} color="#173e38"/>
   <Text position={[-1.08,.53,.066]} anchorX="left" fontSize={.11} color="#a6d7b5">LIVE OFFICE</Text>
@@ -147,7 +147,7 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
   <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,onEnter,onWorkspace,onAttention,onBoard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;assistantConnected:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onBoard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
+export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,onEnter,onWorkspace,onAttention,onDashboard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;assistantConnected:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].filter(space=>!world.rooms.find(room=>room.workspace_id===space.workspace_id)?.archived_at).sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
  const archivedCount=world.rooms.filter(room=>room.archived_at).length;
  const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(6.6,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,goal:world.rooms.find(room=>room.workspace_id===workspace.workspace_id)?.goal||'',panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes,world.rooms]);
@@ -163,6 +163,6 @@ export function Office({world,snapshot,attention,history,boardCounts,assistantCo
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
  {assistantConnected&&<AssistantFigure position={[-2.25,0,layout.end+1.8]} onOpen={onAssistant}/>}
- <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onBoard={onBoard} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
+ <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }

@@ -1,0 +1,53 @@
+import {useEffect} from 'react';
+import {Attention,Snapshot,World} from './api';
+
+type Props={
+ world:World;
+ snapshot:Snapshot|null;
+ live:boolean;
+ observedAt:number|null;
+ attention:Attention[];
+ history:Attention[];
+ boardCounts:{planned:number;active:number}|null;
+ onRoom:(workspace:string)=>void;
+ onAttention:(item:Attention)=>void;
+ onBoard:()=>void;
+ onClose:()=>void;
+};
+
+const priority=(kind:string)=>({blocked:0,decision:1,review:2,done:3,fyi:4} as Record<string,number>)[kind]??5;
+const kindName=(kind:string)=>({blocked:'Blocked',decision:'Decision',review:'Review',done:'Finished',fyi:'FYI'} as Record<string,string>)[kind]||'Update';
+
+export function Dashboard({world,snapshot,live,observedAt,attention,history,boardCounts,onRoom,onAttention,onBoard,onClose}:Props){
+ useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose]);
+ const rooms=world.rooms.filter(room=>!room.archived_at);
+ const unregistered=live?snapshot?.workspaces.filter(space=>!world.rooms.some(room=>room.workspace_id===space.workspace_id))||[]:[];
+ const waiting=attention.filter(item=>item.state==='pending').sort((a,b)=>priority(a.kind)-priority(b.kind)||a.created-b.created);
+ const recent=history.filter(item=>item.kind==='done').slice(0,4);
+ const workers=live?snapshot?.panes.filter(pane=>pane.agent)||[]:[];
+ const working=workers.filter(pane=>pane.agent_status==='working').length;
+ const ready=workers.filter(pane=>pane.agent_status==='idle'||pane.agent_status==='done').length;
+ return <div className="modal-shade" onMouseDown={event=>event.target===event.currentTarget&&onClose()}>
+  <section className="modal office-dashboard" role="dialog" aria-modal="true" aria-label="Office dashboard">
+   <button className="modal-close" aria-label="Close dashboard" onClick={onClose}>×</button>
+   <span className="eyebrow">CEO OFFICE TV</span><h2>Office dashboard</h2>
+   <p>{world.name} · {live?'Live Herdr view':`Herdr unavailable — saved goals and attention remain visible${observedAt?`; room names last observed ${new Date(observedAt).toLocaleString()}`:''}`}</p>
+   <div className="dashboard-overview">
+    <div><strong>{live?working:'—'}</strong><span>working</span></div>
+    <div><strong>{live?ready:'—'}</strong><span>ready</span></div>
+    <div><strong>{waiting.length}</strong><span>at your door</span></div>
+    <button onClick={onBoard}><strong>{boardCounts?boardCounts.planned:'—'}</strong><span>planned tasks · open board</span></button>
+   </div>
+   <div className="dashboard-columns">
+    <div><h3>Departments</h3>{rooms.length===0&&unregistered.length===0?<p>No departments yet. Hire an agent to start a goal.</p>:<div className="dashboard-list">
+     {[...rooms.map(room=>({id:room.workspace_id,goal:room.goal})),...unregistered.map(space=>({id:space.workspace_id,goal:''}))].map(room=>{
+      const space=snapshot?.workspaces.find(item=>item.workspace_id===room.id);
+      const panes=live?snapshot?.panes.filter(pane=>pane.workspace_id===room.id&&pane.agent)||[]:[];
+      return <button key={room.id} disabled={!live||!space} onClick={()=>onRoom(room.id)}><strong>{space?.label||room.id}</strong><small>{room.goal||'Goal not set'} · {live?`${panes.length} agent${panes.length===1?'':'s'}`:'last saved goal'}</small></button>
+     })}</div>}</div>
+    <div><h3>Needs you</h3>{waiting.length===0?<p>No unresolved requests are waiting.</p>:<div className="dashboard-list">{waiting.slice(0,8).map(item=><button key={item.id} onClick={()=>onAttention(item)}><strong>{kindName(item.kind)} · {item.title}</strong><small>{item.summary||'Open for details and the agent’s work.'}</small></button>)}</div>}{waiting.length>8&&<small className="dashboard-extra">{waiting.length-8} more in the attention queue</small>}</div>
+   </div>
+   {recent.length>0&&<div className="dashboard-recent"><h3>Recently finished</h3><div className="dashboard-list">{recent.map(item=><button key={item.id} onClick={()=>onAttention(item)}><strong>{item.title}</strong><small>{item.summary||item.resolution||'Open the finished report.'}</small></button>)}</div></div>}
+  </section>
+ </div>
+}

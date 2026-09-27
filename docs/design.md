@@ -5,6 +5,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 ## Interaction
 
 - Make the current goal, actual activity, and next useful action readable.
+- The CEO TV and direct Dashboard button open the same navigable overview: department goals and live agent counts, prioritized unresolved requests, Markdown board counts, and recent completions. Saved goals, attention, and timestamped last-known room names remain readable when Herdr is disconnected; live navigation is disabled then.
 - Support a glance, an expanded summary, and the underlying work surface without losing context.
 - Preserve stable room locations and identities. Do not surprise users by rearranging their environment during navigation.
 - Pair spatial actions with direct selection and keyboard equivalents. Maintain clear focus and a reliable exit from embedded surfaces.
