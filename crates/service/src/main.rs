@@ -62,6 +62,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/dnd",patch(dnd))
         .route("/worlds/{id}/rooms/{workspace}",patch(room_goal))
+        .route("/worlds/{id}/rooms/{workspace}/archive",patch(room_archive))
         .route("/worlds/{id}/staff",axum::routing::post(hire_agent))
         .route("/worlds/{id}/attention",get(attention))
         .route("/worlds/{id}/attention/history",get(attention_history))
@@ -134,6 +135,8 @@ fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array()
 async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)->ApiResult<World>{Ok(Json(app.store.dnd(&id,input.enabled)?))}
 #[derive(Deserialize)]struct RoomGoal{goal:String}
 async fn room_goal(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomGoal>)->ApiResult<World>{Ok(Json(app.store.room_goal(&id,&workspace,&input.goal)?))}
+#[derive(Deserialize)]struct ArchiveRoom{archived:bool}
+async fn room_archive(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<ArchiveRoom>)->ApiResult<World>{let _guard=app.agent_action_lock.lock().await;Ok(Json(app.store.room_archive(&id,&workspace,input.archived)?))}
 async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.agent_action_lock.lock().await;Ok(Json(staff::hire(&app.store,&app.herdr,&id,input).await?))}
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 async fn attention_history(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.recent_attention(&id,30)?)))}

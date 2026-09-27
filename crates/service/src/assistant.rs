@@ -56,7 +56,7 @@ impl Assistant {
             if let Some(spaces)=snapshot["workspaces"].as_array(){for space in spaces{
                 let label=space["label"].as_str().unwrap_or("Workspace");let key=space["workspace_id"].as_str().unwrap_or("");
                 out.push_str(&format!("### {}\n",label.replace('\n'," ")));
-                if let Some(room)=world.rooms.iter().find(|room|room.workspace_id==key){if !room.goal.is_empty(){out.push_str(&format!("Goal: {}\n",room.goal))}}
+                if let Some(room)=world.rooms.iter().find(|room|room.workspace_id==key){if !room.goal.is_empty(){out.push_str(&format!("Goal: {}\n",room.goal))}if room.archived_at.is_some(){out.push_str("Little HQ: archived from the main floor. This does not stop Herdr workers.\n")}}
                 if let Some(panes)=snapshot["panes"].as_array(){for pane in panes.iter().filter(|p|p["workspace_id"]==key){
                     out.push_str(&format!("- {} — {} — {} (pane {})\n",pane["agent"].as_str().unwrap_or("terminal"),pane["agent_status"].as_str().unwrap_or("unknown"),pane["terminal_title_stripped"].as_str().unwrap_or(""),pane["pane_id"].as_str().unwrap_or("")));
                     if let Some(pane_id)=pane["pane_id"].as_str(){if let Ok(Some(update))=updates.latest(store,&world.id,pane_id){if update.state=="ready"{
@@ -67,6 +67,10 @@ impl Assistant {
                     }}}
                 }}out.push('\n');
             }}
+            }
+            for room in world.rooms.iter().filter(|room|room.archived_at.is_some()){
+                let shown=snapshot.and_then(|value|value["workspaces"].as_array()).is_some_and(|spaces|spaces.iter().any(|space|space["workspace_id"]==room.workspace_id));
+                if !shown{out.push_str(&format!("Archived room {} (not in the latest available Herdr snapshot). Goal: {}\n",room.workspace_id,room.goal))}
             }
             let queue=store.attention(&world.id)?;
             if !queue.is_empty(){out.push_str("Attention (agent reports are attributed claims, not verified facts):\n");for item in queue{out.push_str(&format!("- {} [{}; {}]\n",item["title"].as_str().unwrap_or("Item").replace('\n'," "),item["state"].as_str().unwrap_or("pending"),item["kind"].as_str().unwrap_or("unknown")));if let Some(summary)=item["summary"].as_str().filter(|s|!s.is_empty()){out.push_str(&format!("  Reported reason: {}\n",summary.chars().take(700).collect::<String>().replace('\n'," ")))}if let Some(options)=item["options"].as_array(){for option in options.iter().take(4){if let Some(value)=option.as_str(){out.push_str(&format!("  Suggested option: {}\n",value.chars().take(200).collect::<String>().replace('\n'," ")))}}}}out.push('\n')}

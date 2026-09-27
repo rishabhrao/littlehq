@@ -15,7 +15,7 @@ pub struct World {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct RoomProfile {pub workspace_id:String,pub goal:String}
+pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub archived_at:Option<u128>}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Observation {pub observed_at:u128,pub snapshot:Value}
@@ -117,7 +117,7 @@ impl Store {
         let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;let mut changed=false;
         for workspace_id in workspace_ids {
             anyhow::ensure!(!workspace_id.is_empty()&&workspace_id.len()<=100,"Invalid Herdr workspace ID");
-            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new()});changed=true}
+            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),archived_at:None});changed=true}
         }
         if changed{self.save_world(&world)?}
         Ok(world)
@@ -128,6 +128,13 @@ impl Store {
         anyhow::ensure!(goal.len()<=240&&!goal.contains(['\n','\r']),"Room goal must be one line of at most 240 characters");
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         room.goal=goal.into();self.save_world(&world)?;Ok(world)
+    }
+    pub fn room_archive(&self,id:&str,workspace_id:&str,archived:bool)->Result<World>{
+        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
+        if archived&&room.archived_at.is_none(){room.archived_at=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis())}
+        if !archived{room.archived_at=None}
+        self.save_world(&world)?;Ok(world)
     }
     fn observation_path(&self,id:&str)->Result<PathBuf>{self.world(id)?;Ok(self.root.join("worlds").join(id).join("observation.json"))}
     pub fn last_observation(&self,id:&str)->Result<Option<Observation>>{
@@ -260,6 +267,15 @@ mod tests {
         assert_eq!(reordered.rooms[0].goal,"Ship the office");
         drop(store);
         assert_eq!(Store::open(temp.path().into()).unwrap().world(&world.id).unwrap().rooms[0].goal,"Ship the office");
+    }
+    #[test] fn archived_room_survives_reconciliation_and_restart(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        store.reconcile_rooms(&world.id,&["w1".into(),"w2".into()]).unwrap();
+        let archived=store.room_archive(&world.id,"w1",true).unwrap().rooms[0].archived_at.unwrap();
+        assert_eq!(store.reconcile_rooms(&world.id,&["w2".into()]).unwrap().rooms[0].archived_at,Some(archived));
+        drop(store);
+        let store=Store::open(temp.path().into()).unwrap();assert_eq!(store.world(&world.id).unwrap().rooms[0].archived_at,Some(archived));
+        assert!(store.room_archive(&world.id,"w1",false).unwrap().rooms[0].archived_at.is_none());
     }
     #[test] fn last_observation_survives_service_restart(){
         let temp=tempfile::tempdir().unwrap();let id;let first;

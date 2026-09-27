@@ -65,6 +65,7 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     let new_room=input.workspace.as_deref().is_none_or(str::is_empty);
     if let Some(existing)=input.workspace.as_deref().filter(|id|!id.is_empty()) {
         anyhow::ensure!(snapshot["workspaces"].as_array().is_some_and(|spaces|spaces.iter().any(|space|space["workspace_id"]==existing)),"Workspace is not in this Herdr session");
+        anyhow::ensure!(!world.rooms.iter().any(|room|room.workspace_id==existing&&room.archived_at.is_some()),"Restore this department to the office before hiring into it");
     }else{
         anyhow::ensure!(!input.goal.trim().is_empty()&&input.goal.trim().len()<=100,"New department goal must be 1–100 characters");
     }
