@@ -25,7 +25,7 @@ For browser development, run `cargo run -p littlehq-service` and `pnpm dev` in s
 
 Worklog is optional. Install its CLI separately and leave its existing library and app in place; Little HQ looks for `~/.local/bin/worklog` or `worklog` on `PATH`, with `LITTLEHQ_WORKLOG` as an override. The Worklog view can send a selected transcript and up to six timestamped screenshots to the Assistant room for review. The Assistant room binds an existing Herdr agent pane; all assistant reasoning occurs there.
 
-The debug app is for local development. It has been exercised with isolated synthetic Herdr/Worklog data; real-session terminal control, permission-gated Chrome mirroring, signed distribution, and clean-machine onboarding still need validation. Closing Little HQ leaves Herdr workers running.
+The owner can present a reviewed local text or image deliverable on the CEO TV during the current office visit. The debug app is for local development. It has been exercised with isolated synthetic Herdr/Worklog data; real-session terminal control, permission-gated Chrome mirroring, signed distribution, and clean-machine onboarding still need validation. Closing Little HQ leaves Herdr workers running.
 
 For a safe sample office without a Herdr session, follow the [synthetic demo steps](docs/development.md#run). Its simulated panes never launch real workers.
 
