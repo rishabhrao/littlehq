@@ -15,10 +15,11 @@ const statusWords:Record<string,string>={working:'WORKING',idle:'ON A BREAK',don
 const kindWords:Record<string,string>={decision:'DECISION',blocked:'BLOCKED',review:'REVIEW',fyi:'FYI',done:'FINISHED'};
 const views:Record<AppearanceStyle['view'],string>={city:'canary_wharf_2k.hdr',mountains:'fouriesburg_mountain_lookout_2_2k.hdr',coast:'illovo_beach_balcony_2k.hdr'};
 const moods:Record<AppearanceStyle['palette'],{wall:string;ceiling:string;light:string;sun:number;ambient:number;exposure:number;sky:number;lamp:number}>={
- sage:{wall:'#ffffff',ceiling:'#e3e2da',light:'#fff1d9',sun:1.65,ambient:.54,exposure:1.08,sky:.42,lamp:5},
- sunset:{wall:'#f6e3d2',ceiling:'#eadbcc',light:'#ffd9b0',sun:1.35,ambient:.5,exposure:1.12,sky:.5,lamp:6},
- midnight:{wall:'#c3ccd4',ceiling:'#a9b2b8',light:'#ffe2b8',sun:.35,ambient:.3,exposure:.95,sky:.18,lamp:9},
+ sage:{wall:'#f7f5ef',ceiling:'#d9d7cf',light:'#fff1d9',sun:1.65,ambient:.46,exposure:1.02,sky:.42,lamp:2.6},
+ sunset:{wall:'#f6e3d2',ceiling:'#e0d1c1',light:'#ffd9b0',sun:1.35,ambient:.44,exposure:1.06,sky:.5,lamp:3},
+ midnight:{wall:'#c3ccd4',ceiling:'#a2abb1',light:'#ffe2b8',sun:.35,ambient:.26,exposure:.95,sky:.18,lamp:4.5},
 };
+const viewTurn:Record<string,number>={city:Math.PI*.55,mountains:0,coast:Math.PI};
 type Action={id:string;label:string;run:()=>void};
 type Focus={position:THREE.Vector3;target:THREE.Vector3;then:()=>void};
 
@@ -56,7 +57,10 @@ function Model({name,position,rotation=[0,0,0],scale=1,center=false}:{name:strin
 }
 // Emissive ceiling fixture; real light comes from a small pool that follows the camera (see LightPool).
 function Fixture({position}:{position:[number,number,number]}){
- return <mesh position={position} rotation={[Math.PI/2,0,0]}><circleGeometry args={[.16,24]}/><meshBasicMaterial color="#fff3dc" side={THREE.DoubleSide}/></mesh>;
+ return <group position={position}>
+  <mesh position={[0,-.01,0]}><boxGeometry args={[1.25,.04,.2]}/><meshStandardMaterial color="#2a2d2c" metalness={.6} roughness={.4}/></mesh>
+  <mesh position={[0,-.035,0]} rotation={[Math.PI/2,0,0]}><planeGeometry args={[1.15,.12]}/><meshBasicMaterial color="#fff6e6" side={THREE.DoubleSide} toneMapped={false}/></mesh>
+ </group>;
 }
 function LightPool({fixtures,color,intensity}:{fixtures:THREE.Vector3[];color:string;intensity:number}){
  const lights=useRef<(THREE.PointLight|null)[]>([]);const sun=useRef<THREE.DirectionalLight>(null);const last=useRef(-1);
@@ -64,10 +68,10 @@ function LightPool({fixtures,color,intensity}:{fixtures:THREE.Vector3[];color:st
  useFrame(({clock})=>{
   if(clock.elapsedTime-last.current<.35)return;last.current=clock.elapsedTime;
   const nearest=[...fixtures].sort((a,b)=>a.distanceToSquared(camera.position)-b.distanceToSquared(camera.position));
-  lights.current.forEach((light,index)=>{if(!light)return;const fixture=nearest[index];if(fixture){light.position.set(fixture.x,fixture.y-.2,fixture.z);light.intensity=intensity}else light.intensity=0});
+  lights.current.forEach((light,index)=>{if(!light)return;const fixture=nearest[index];if(fixture){light.position.set(fixture.x,fixture.y-.75,fixture.z);light.intensity=intensity}else light.intensity=0});
   if(sun.current){const x=Math.round(camera.position.x/4)*4,z=Math.round(camera.position.z/4)*4;sun.current.position.set(x-7,11,z+5);sun.current.target.position.set(x,0,z);sun.current.target.updateMatrixWorld()}
  });
- return <>{Array.from({length:6},(_,index)=><pointLight key={index} ref={light=>{lights.current[index]=light}} intensity={0} distance={7} decay={2} color={color}/>)}
+ return <>{Array.from({length:6},(_,index)=><pointLight key={index} ref={light=>{lights.current[index]=light}} intensity={0} distance={9} decay={1.6} color={color}/>)}
   <directionalLight ref={sun} position={[-7,11,5]} intensity={1.65} color="#fff2dc" castShadow shadow-mapSize={[2048,2048]} shadow-bias={-.0005} shadow-camera-left={-15} shadow-camera-right={15} shadow-camera-top={15} shadow-camera-bottom={-15}/></>;
 }
 function Glass({position,size}:{position:[number,number,number];size:[number,number,number]}){
@@ -144,6 +148,7 @@ function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,o
  return <group>
   <Block position={[x,-.09,z]} size={[6.2,.18,depth]} material={floor}/><Block position={[x,3.47,z]} size={[6.2,.16,depth]} color={ceiling}/>
   <OuterWall room={room} wall={wall}/>
+  <mesh position={[x+side*.3,.006,z]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[4.4,depth-1.2]}/><meshStandardMaterial color={['#4d5552','#5b5047','#46505a','#55503f'][room.index%4]} roughness={.98}/></mesh>
   <Block position={[x,1.75,z-depth/2+.07]} size={[6.2,3.5,.14]} material={wall}/><Block position={[x,1.75,z+depth/2-.07]} size={[6.2,3.5,.14]} material={wall}/>
   {[-1,1].map(sign=><group key={sign}><Glass position={[inner,1.67,z+sign*(.94+panel/2)]} size={[.045,3.12,panel]}/></group>)}
   <Block position={[inner,3.37,z]} size={[.09,.21,depth]} color="#9c8a6a" metalness={.45}/><Block position={[inner,.09,z]} size={[.09,.16,depth]} color="#9c8a6a" metalness={.45}/>
@@ -242,6 +247,9 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   {[-3.4,3.4].map(x=><group key={x}><Glass position={[x,1.7,0]} size={[3.9,3.32,.055]}/><Block position={[x,3.39,0]} size={[4,.12,.14]} color="#76664e" metalness={.42}/><Block position={[x,.08,0]} size={[4,.13,.14]} color="#76664e" metalness={.42}/></group>)}
   <Block position={[-1.22,1.7,0]} size={[.09,3.38,.15]} color={brass} metalness={.6}/><Block position={[1.22,1.7,0]} size={[.09,3.38,.15]} color={brass} metalness={.6}/>
   {away&&<group position={[0,2.62,-.1]} rotation={[0,Math.PI,0]}><Block position={[0,0,0]} size={[1.5,.28,.03]} color={world.away_mode==='sleep'?'#324252':'#7a3b2c'}/><Text position={[0,0,.02]} fontSize={.1} color="#f6ead6">{away}</Text></group>}
+  <mesh position={[0,.006,3.7]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[5.2,3.6]}/><meshStandardMaterial color="#6c5a4a" roughness={.97}/></mesh>
+  <mesh position={[0,.008,3.7]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[4.9,3.3]}/><meshStandardMaterial color="#8e7b66" roughness={.98}/></mesh>
+  <mesh position={[-3.55,.006,6.9]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[3.2,2.4]}/><meshStandardMaterial color="#3f4a47" roughness={.98}/></mesh>
   <RoundedBox args={[3.55,.16,1.25]} radius={.06} smoothness={4} position={[0,.79,3.1]} castShadow receiveShadow material={wood}/>
   <Block position={[-1.48,.37,3.04]} size={[.09,.7,1.0]} color="#20282a" metalness={.7}/><Block position={[1.48,.37,3.04]} size={[.09,.7,1]} color="#20282a" metalness={.7}/>
   <Block position={[0,.43,2.72]} size={[2.75,.55,.1]} material={wood}/>
@@ -392,13 +400,14 @@ function Scene({props,layout,actions,live,focus,reducedMotion,onNear,onLock,onRo
   return rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({room,pane,index}))).filter(({pane})=>pane.agent).map(({room,pane,index})=>{const visit=away.get(pane.terminal_id);const seat=seatFor(room,index);return {pane,place:visit?.place||{...seat,pose:props.stale?'still' as const:poseForStatus(pane.agent_status)},visit}});
  },[rooms,pending,parked,props.stale]);
  return <>
-  <color attach="background" args={['#c4c8c4']}/><Environment files={`${asset}/${views[props.appearance.view]||views.city}`} background backgroundIntensity={mood.sky} environmentIntensity={mood.sky+.06}/>
+  <color attach="background" args={['#c4c8c4']}/><Environment files={`${asset}/${views[props.appearance.view]||views.city}`} background backgroundIntensity={mood.sky} environmentIntensity={mood.sky+.06} backgroundRotation={[0,viewTurn[props.appearance.view]||0,0]} environmentRotation={[0,viewTurn[props.appearance.view]||0,0]}/>
   <ambientLight intensity={mood.ambient}/><hemisphereLight args={['#dce8ee','#756d5f',.55]}/>
   <LightPool fixtures={fixtures} color={mood.light} intensity={mood.lamp}/>
   {fixtures.map((fixture,index)=><Fixture key={index} position={[fixture.x,fixture.y+.08,fixture.z]}/>)}
   <CEO props={props} pending={pending.length} working={working} wall={wall} wood={wood} floor={floor} ceiling={mood.ceiling} lush={lush}/>
   <Block position={[0,-.09,hallEnd/2]} size={[3.2,.18,-hallEnd]} material={floor}/><Block position={[0,3.48,hallEnd/2]} size={[3.32,.15,-hallEnd]} color={mood.ceiling}/>
   {hallWalls.map(segment=><Block key={`${segment.side}:${segment.from}`} position={[segment.side*1.66,1.75,(segment.from+segment.to)/2]} size={[.12,3.5,segment.from-segment.to]} material={wall}/>)}
+  <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
   <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
   {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
