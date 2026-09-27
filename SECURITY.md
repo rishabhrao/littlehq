@@ -20,3 +20,7 @@ There is currently no published response-time or supported-version commitment.
 - Define retention, export, deletion, and recovery rules alongside any persisted user data.
 
 Threat modelling and concrete permissions remain part of each integration. The controls above describe the current prototype, not a security certification.
+
+## Local data protections (checked 2026-09-28)
+
+The service forces the data root to mode 700 and writes the token, SQLite database, world files, receipts, authority file and decision ledger with mode 600. HTTP and WebSocket endpoints require the bearer token and reject foreign origins. Worklog recordings are read through the Worklog CLI and never copied wholesale; only owner-selected excerpts and references are stored. The assistant's standing permissions can be revoked at any time (see ADR 0010).

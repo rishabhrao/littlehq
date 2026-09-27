@@ -42,3 +42,16 @@ Everything lives under the data root (`~/littlehq`, or `LITTLEHQ_DATA_DIR`), own
 - The decision ledger skips damaged lines when read. Deleting it loses history only.
 - Verified on 2026-09-28 in the synthetic demo: repeating a report ID produced one item, and restarting the service on the same data root kept attention, snapshot and ledger intact.
 - `[eng-call]` A versioned data-root manifest and an export/import command would make moving an office to another machine explicit; not implemented.
+
+## Changes made outside Little HQ
+
+Little HQ assumes the owner and agents also work directly in Herdr, Markdown files and Worklog, and reconciles rather than owns:
+
+- **Herdr** is polled for a fresh snapshot every few seconds while the page is visible; new, moved, renamed or closed workspaces and panes simply appear or disappear on the next observation. Saved department profiles are keyed by workspace ID, so reordering or renaming in Herdr never moves or renames a department's saved goal or order.
+- **Boards** are re-read from disk on every view and before every write; a write checks the file still matches what was read and refuses with a conflict message instead of overwriting an external edit. Duplicate card IDs are reported, not repaired silently.
+- **World files** edited or damaged by hand are detected on load and reported with a restore path (see above).
+- **Worklog** is read through its CLI on demand; Little HQ keeps only its own review receipts and never writes to the library.
+
+## Model execution boundary
+
+Every piece of Little HQ reasoning (assistant, architect, Worklog specialist, quick updates, workers) runs in a visible local agent process in a Herdr pane. Little HQ delivers prompts through Herdr and receives structured results only through its local CLI commands (`report`, `appearance-propose`) or the observed pane; it never calls a model API itself. A locally launched provider CLI may still talk to its vendor.
