@@ -138,6 +138,23 @@ impl Boards {
         if next!=*previous{save_if_unchanged(target,previous,&next)?}
         parse(&next).into_iter().find(|task|task.id==id).context("Updated task could not be read")
     }
+    pub fn append_note(&self,store:&Store,world:&str,id:&str,note:&str)->Result<Task>{
+        let _guard=self.lock.lock().unwrap();let _file=Self::lock_file(store,world)?;
+        let note=note.trim();
+        anyhow::ensure!(!note.is_empty()&&note.len()<=2000,"Context must be between 1 and 2,000 bytes");
+        anyhow::ensure!(id.len()==4&&id.chars().all(|c|c.is_ascii_alphanumeric()),"Invalid task ID");
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let active=Self::read(&path,&Self::template(store,world)?)?;let completed=Self::read(&archive,Self::archive_template())?;
+        ensure_unique_ids(&parse(&active).into_iter().chain(parse(&completed)).collect::<Vec<_>>())?;
+        let (target,previous)=if parse(&active).iter().any(|task|task.id==id){(&path,&active)}else if parse(&completed).iter().any(|task|task.id==id){(&archive,&completed)}else{anyhow::bail!("Task not found")};
+        let (_,block,_)=extract_block(previous,id)?;
+        let context=note.replace("\r\n","\n").replace('\r',"\n").lines().map(|line|format!("  {line}\n")).collect::<String>();
+        let updated=format!("{}\n  Owner context · {}\n{}",block.trim_end_matches('\n'),chrono::Local::now().format("%Y-%m-%d"),context);
+        let next=previous.replacen(&block,&updated,1);
+        anyhow::ensure!(next!=*previous,"Task block could not be updated");
+        save_if_unchanged(target,previous,&next)?;
+        parse(&next).into_iter().find(|task|task.id==id).context("Updated task could not be read")
+    }
     pub fn link_source(&self,store:&Store,world:&str,id:&str,source:&str,labels:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         let _file=Self::lock_file(store,world)?;
@@ -344,6 +361,17 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         assert!(saved.notes.contains("Explain the handoff."));assert!(saved.notes.contains("- [ ] Keep this checklist in the task."));
         assert_eq!(board.tasks.len(),1);
         assert!(fs::read_to_string(board.path).unwrap().contains("  - [ ] Keep this checklist in the task."));
+    }
+    #[test]fn appended_context_keeps_existing_evidence_and_archived_card(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let task=boards.add_with_details(&store,&world.id,"Review launch","Source: [Worklog intake #1](../../assistant/intakes/example/source.md)",Some("hqrt"),None).unwrap();
+        let updated=boards.append_note(&store,&world.id,&task.id,"Make the acceptance criteria clear.\n- [ ] Keep the source link.").unwrap();
+        assert!(updated.notes.contains("Source: [Worklog intake #1]"));assert!(updated.notes.contains("Owner context"));
+        assert!(updated.notes.contains("- [ ] Keep the source link."));assert_eq!(boards.board(&store,&world.id).unwrap().tasks.len(),1);
+        boards.move_task(&store,&world.id,&task.id,"completed").unwrap();
+        let archived=boards.append_note(&store,&world.id,&task.id,"Checked after review.").unwrap();
+        assert_eq!(archived.state,"completed");assert!(archived.notes.contains("Checked after review."));
+        assert!(archived.notes.contains("Source: [Worklog intake #1]"));
     }
     #[test]fn groups_and_priorities_follow_markdown_without_duplicate_tasks(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
