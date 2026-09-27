@@ -62,7 +62,7 @@ impl Assistant {
         let registered=store.worlds_report()?;
         if !registered.warnings.is_empty(){
             out.push_str("## World files needing owner repair\n\nThese offices could not be read; do not assume their workers or tasks are gone.\n\n");
-            for warning in &registered.warnings{out.push_str(&format!("- {warning}\n"))}
+            for warning in &registered.warnings{out.push_str(&format!("- {}: {}{}\n",warning.path,warning.error,if warning.backup.is_some(){" (saved backup available for owner review)"}else{""}))}
             out.push('\n');
         }
         for world in registered.worlds {

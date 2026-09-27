@@ -92,6 +92,7 @@ async fn main()->anyhow::Result<()> {
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/worlds/warnings",get(world_warnings))
+        .route("/worlds/{id}/restore-backup",axum::routing::post(restore_world_backup))
         .route("/sessions",get(sessions))
         .route("/desktop/chrome",axum::routing::post(open_chrome))
         .route("/sessions/{name}/snapshot",get(session_snapshot))
@@ -181,7 +182,8 @@ async fn stop_service(State(app):State<App>)->ApiResult<Value>{
 fn origin_allowed(value:&str,own:&str)->bool {value==own || value=="http://127.0.0.1:43171"}
 fn constant_equal(a:&[u8],b:&[u8])->bool{if a.len()!=b.len(){return false}a.iter().zip(b).fold(0u8,|v,(a,b)|v|(a^b))==0}
 async fn worlds(State(app):State<App>)->ApiResult<Vec<World>>{Ok(Json(app.store.worlds()?))}
-async fn world_warnings(State(app):State<App>)->ApiResult<Vec<String>>{Ok(Json(app.store.worlds_report()?.warnings))}
+async fn world_warnings(State(app):State<App>)->ApiResult<Vec<store::WorldFileWarning>>{Ok(Json(app.store.worlds_report()?.warnings))}
+async fn restore_world_backup(State(app):State<App>,Path(id):Path<String>,Json(reviewed):Json<World>)->ApiResult<World>{Ok(Json(app.store.restore_world_backup(&id,&reviewed)?))}
 async fn sessions(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.herdr.json(None,&["session","list","--json"]).await?))}
 async fn open_chrome()->ApiResult<Value>{
     if std::env::var("LITTLEHQ_DEMO").as_deref()==Ok("1") {return Err(anyhow::anyhow!("Chrome handoff is unavailable in the synthetic demo").into())}

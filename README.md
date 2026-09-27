@@ -31,7 +31,7 @@ For a safe sample office without a Herdr session, follow the [synthetic demo ste
 
 ## Data and documentation
 
-Runtime data lives in `~/littlehq` by default and can be moved with `LITTLEHQ_DATA_DIR`. It contains a private token, readable world JSON files, and SQLite attention state. Maintainer planning and private backlogs live outside this repository. A user's in-world task boards are separate from the development backlog for Little HQ itself.
+Runtime data lives in `~/littlehq` by default and can be moved with `LITTLEHQ_DATA_DIR`. It contains a private token, readable world JSON files with local recovery copies, and SQLite attention state. Maintainer planning and private backlogs live outside this repository. A user's in-world task boards are separate from the development backlog for Little HQ itself.
 
 ## Licence
 

@@ -17,7 +17,10 @@ pub struct World {
 }
 
 #[derive(Serialize)]
-pub struct WorldListing {pub worlds:Vec<World>,pub warnings:Vec<String>}
+pub struct WorldListing {pub worlds:Vec<World>,pub warnings:Vec<WorldFileWarning>}
+
+#[derive(Serialize)]
+pub struct WorldFileWarning {pub id:String,pub path:String,pub error:String,pub backup:Option<World>}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub role:Option<String>,#[serde(default)]pub archived_at:Option<u128>,#[serde(default)]pub handover:String,#[serde(default)]pub handover_updated_at:Option<u128>,#[serde(default)]pub continued_from:Option<String>,#[serde(default)]pub lead_pane:Option<String>}
@@ -93,7 +96,23 @@ impl Store {
         if !has_artifacts{db.execute("ALTER TABLE attention_details ADD COLUMN artifacts_json TEXT NOT NULL DEFAULT '[]'",[])?;}
         db.execute("CREATE INDEX IF NOT EXISTS attention_details_world_task ON attention_details(world,task_id)",[])?;
         db.execute("INSERT OR IGNORE INTO attention_resolution_revisions(id,attention_id,note,recorded_at) SELECT 'initial:'||r.attention_id,r.attention_id,r.note,r.resolved_at FROM attention_resolutions r WHERE NOT EXISTS (SELECT 1 FROM attention_resolution_revisions h WHERE h.attention_id=r.attention_id)",[])?;
-        Ok(Self { root, db: Mutex::new(db), worlds: Mutex::new(()) })
+        let store=Self { root, db: Mutex::new(db), worlds: Mutex::new(()) };
+        store.seed_world_backups();
+        Ok(store)
+    }
+    fn seed_world_backups(&self){
+        let Ok(_guard)=self.lock_worlds() else{return};
+        let Ok(entries)=fs::read_dir(self.root.join("worlds")) else{return};
+        for entry in entries.flatten(){
+            if !entry.file_type().is_ok_and(|kind|kind.is_dir()){continue}
+            let id=entry.file_name().to_string_lossy().to_string();
+            if !Uuid::parse_str(&id).is_ok_and(|uuid|uuid.to_string()==id){continue}
+            let path=entry.path().join("world.json");let backup=entry.path().join("world.backup.json");
+            if backup.exists(){continue}
+            let Ok(bytes)=fs::read(&path) else{continue};
+            let Ok(world)=serde_json::from_slice::<World>(&bytes) else{continue};
+            if world.id==id{if let Err(error)=private_write(&backup,&bytes){eprintln!("Could not seed world backup {}: {error}",backup.display())}}
+        }
     }
     pub fn token(&self) -> Result<String> {
         let path = self.root.join("auth.token");
@@ -105,21 +124,22 @@ impl Store {
     pub fn worlds_report(&self) -> Result<WorldListing> {
         let mut worlds: Vec<World> = Vec::new();let mut warnings=Vec::new();
         for entry in fs::read_dir(self.root.join("worlds"))? {
-            let entry=entry?;if !entry.file_type()?.is_dir(){continue}let path=entry.path().join("world.json");
+            let entry=entry?;if !entry.file_type()?.is_dir(){continue}let id=entry.file_name().to_string_lossy().to_string();let path=entry.path().join("world.json");
+            let warning=|error:String|WorldFileWarning{id:id.clone(),path:path.display().to_string(),error,backup:self.read_world_backup(&id).ok()};
             if !path.is_file(){
-                if Uuid::parse_str(&entry.file_name().to_string_lossy()).is_ok(){
-                    warnings.push(format!("World file is missing: {}",path.display()));
+                if Uuid::parse_str(&id).is_ok(){
+                    warnings.push(warning("World file is missing".into()));
                 }
                 continue
             }
             match fs::read(&path).and_then(|bytes|serde_json::from_slice::<World>(&bytes).map_err(std::io::Error::other)){
-                Ok(world) if entry.file_name().to_string_lossy()==world.id&&Uuid::parse_str(&world.id).is_ok_and(|id|id.to_string()==world.id)=>worlds.push(world),
-                Ok(_)=>warnings.push(format!("World ID does not match its directory: {}",path.display())),
-                Err(error)=>warnings.push(format!("Could not read world file {}: {error}",path.display())),
+                Ok(world) if id==world.id&&Uuid::parse_str(&world.id).is_ok_and(|id|id.to_string()==world.id)=>worlds.push(world),
+                Ok(_)=>warnings.push(warning("World ID does not match its directory".into())),
+                Err(error)=>warnings.push(warning(format!("Could not read world file: {error}"))),
             }
         }
         worlds.sort_by(|a,b| a.name.cmp(&b.name));
-        warnings.sort();
+        warnings.sort_by(|a,b|a.path.cmp(&b.path));
         Ok(WorldListing{worlds,warnings})
     }
     pub fn worlds(&self) -> Result<Vec<World>> {
@@ -147,7 +167,36 @@ impl Store {
     }
     fn save_world(&self, world: &World) -> Result<()> {
         let path = self.root.join("worlds").join(&world.id).join("world.json");
-        private_write(&path, &serde_json::to_vec_pretty(world)?)
+        let next=serde_json::to_vec_pretty(world)?;
+        let previous=if path.exists(){
+            let bytes=fs::read(&path)?;
+            let saved:World=serde_json::from_slice(&bytes).with_context(||format!("Invalid world file: {}",path.display()))?;
+            anyhow::ensure!(saved.id==world.id,"World ID does not match its directory: {}",path.display());
+            bytes
+        }else{next.clone()};
+        private_write(&path.with_file_name("world.backup.json"),&previous)?;
+        private_write(&path,&next)
+    }
+    fn read_world_backup(&self,id:&str)->Result<World>{
+        anyhow::ensure!(Uuid::parse_str(id).is_ok_and(|uuid|uuid.to_string()==id),"Invalid world ID");
+        let path=self.root.join("worlds").join(id).join("world.backup.json");
+        let backup:World=serde_json::from_slice(&fs::read(&path)?)?;
+        anyhow::ensure!(backup.id==id,"Backup world ID does not match its directory");
+        Ok(backup)
+    }
+    pub fn restore_world_backup(&self,id:&str,expected:&World)->Result<World>{
+        let _guard=self.lock_worlds()?;
+        let backup=self.read_world_backup(id)?;
+        anyhow::ensure!(serde_json::to_value(&backup)?==serde_json::to_value(expected)?,"Saved world backup changed; review it again before restoring");
+        let path=self.root.join("worlds").join(id).join("world.json");
+        anyhow::ensure!(self.world(id).is_err(),"World file is readable; recovery is only available for damaged files");
+        if path.exists(){
+            let damaged=fs::read(&path)?;
+            let retained=path.with_file_name(format!("world.damaged.{}.json",Uuid::new_v4()));
+            private_write(&retained,&damaged)?;
+        }
+        private_write(&path,&serde_json::to_vec_pretty(&backup)?)?;
+        Ok(backup)
     }
     pub fn dnd(&self, id: &str, enabled: bool, mode: Option<&str>) -> Result<World> {
         let _guard = self.lock_worlds()?;
@@ -480,7 +529,8 @@ mod tests {
         let original=fs::read(&path).unwrap();fs::write(&path,b"{broken JSON").unwrap();
         let listing=store.worlds_report().unwrap();
         assert_eq!(listing.worlds.len(),1);assert_eq!(listing.worlds[0].id,healthy.id);
-        assert_eq!(listing.warnings.len(),1);assert!(listing.warnings[0].contains(&damaged.id));
+        assert_eq!(listing.warnings.len(),1);assert!(listing.warnings[0].path.contains(&damaged.id));
+        assert_eq!(listing.warnings[0].backup.as_ref().unwrap().id,damaged.id);
         assert!(store.world(&damaged.id).err().unwrap().to_string().contains("Invalid world file"));
         assert!(store.create_world("Another","three").is_err());
         assert_eq!(fs::read(&path).unwrap(),b"{broken JSON");
@@ -489,7 +539,42 @@ mod tests {
         fs::remove_file(&path).unwrap();
         let listing=store.worlds_report().unwrap();
         assert_eq!(listing.worlds.len(),1);
-        assert!(listing.warnings[0].contains("World file is missing"));
+        assert!(listing.warnings[0].error.contains("World file is missing"));
+        let reviewed=listing.warnings[0].backup.as_ref().unwrap();
+        let restored=store.restore_world_backup(&damaged.id,reviewed).unwrap();
+        assert_eq!(restored.id,damaged.id);
+        assert!(store.worlds_report().unwrap().warnings.is_empty());
+        assert!(store.restore_world_backup(&damaged.id,reviewed).is_err());
+    }
+    #[test] fn restore_keeps_damaged_bytes_and_uses_last_saved_world(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Office","session").unwrap();
+        store.dnd(&world.id,true,Some("door")).unwrap();
+        let dir=temp.path().join("worlds").join(&world.id);
+        fs::write(dir.join("world.json"),b"{damaged").unwrap();
+        let reviewed=store.worlds_report().unwrap().warnings.remove(0).backup.unwrap();
+        let restored=store.restore_world_backup(&world.id,&reviewed).unwrap();
+        assert!(!restored.dnd);
+        assert!(fs::read_dir(&dir).unwrap().filter_map(|entry|entry.ok()).any(|entry|entry.file_name().to_string_lossy().starts_with("world.damaged.")&&fs::read(entry.path()).unwrap()==b"{damaged"));
+    }
+    #[test] fn existing_world_without_backup_gets_a_saved_copy_on_open(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Office","session").unwrap();
+        let backup=temp.path().join("worlds").join(&world.id).join("world.backup.json");
+        fs::remove_file(&backup).unwrap();drop(store);
+        let reopened=Store::open(temp.path().into()).unwrap();
+        assert_eq!(reopened.read_world_backup(&world.id).unwrap().name,"Office");
+    }
+    #[test] fn changed_backup_requires_a_fresh_owner_review(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Office","session").unwrap();
+        let dir=temp.path().join("worlds").join(&world.id);
+        fs::write(dir.join("world.json"),b"{damaged").unwrap();
+        let reviewed=store.worlds_report().unwrap().warnings.remove(0).backup.unwrap();
+        let mut changed=reviewed.clone();changed.name="New saved name".into();
+        fs::write(dir.join("world.backup.json"),serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert!(store.restore_world_backup(&world.id,&reviewed).is_err());
+        assert_eq!(fs::read(dir.join("world.json")).unwrap(),b"{damaged");
     }
     #[test] fn separate_store_instances_serialize_world_edits(){
         use std::{sync::mpsc,thread,time::Duration};
