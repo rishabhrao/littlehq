@@ -37,7 +37,7 @@ export function layoutOffice(world:World,snapshot:Snapshot,appearance:Appearance
   const profile=world.rooms.find(room=>room.workspace_id===workspace.workspace_id);
   return {workspace,panes,deskPanes,centerX:side*ROOM_X,centerZ,depth,side,goal:profile?.goal||'',lead:profile?.lead_pane||null,role:profile?.role||null,index};
  });
- const hallEnd=Math.min(-9,Math.min(next['-1'],next['1'])-1.2);
+ const hallEnd=Math.min(-10,Math.min(next['-1'],next['1'])-2.6);
  const hallWalls:WallSegment[]=[];
  for(const side of [-1,1] as const){
   let cursor=0;

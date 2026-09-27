@@ -2,6 +2,10 @@
 set -euo pipefail
 
 if [[ "${1:-}" == "--session" ]]; then shift 2; fi
+if [[ -n "${LITTLEHQ_DEMO_OFFLINE:-}" && -e "$LITTLEHQ_DEMO_OFFLINE" ]]; then
+  printf 'Synthetic demo provider: simulated Herdr outage.\n' >&2
+  exit 1
+fi
 
 case "${1:-} ${2:-} ${3:-}" in
   "session list --json")

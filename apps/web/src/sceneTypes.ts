@@ -8,6 +8,9 @@ export type ActiveTaskLink={id:string;title:string;pane:string;assigned_at:numbe
 export type OfficeProps={
  world:World;
  snapshot:Snapshot;
+ stale?:boolean;
+ lastObserved?:number|null;
+ archivedCount?:number;
  attention:Attention[];
  history:Attention[];
  boardCounts:{planned:number;active:number;warnings:number}|null;

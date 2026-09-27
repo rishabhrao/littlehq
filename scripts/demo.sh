@@ -25,6 +25,7 @@ data_dir=$(mktemp -d "${LITTLEHQ_DEMO_TMP_ROOT:-/tmp}/littlehq-demo.XXXXXX")
 provider="$project_dir/scripts/demo-herdr.sh"
 export LITTLEHQ_HERDR="$provider"
 export LITTLEHQ_DEMO=1
+export LITTLEHQ_DEMO_OFFLINE="$data_dir/herdr-offline"
 export LITTLEHQ_WORKLOG="$project_dir/scripts/demo-worklog.sh"
 export LITTLEHQ_WORKLOG_HOME="$data_dir/worklog"
 
