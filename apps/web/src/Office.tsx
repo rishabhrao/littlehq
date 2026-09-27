@@ -90,7 +90,7 @@ function Room({world,workspace,goal,panes,index,onEnter,onOpen,position,depth,aw
  <Plant position={[width/2-.4,0,-depth/2+.5]}/>
  </group>
 }
-function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;onDashboard:()=>void}){
+function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;onDashboard:()=>void}){
  const working=snapshot.panes.filter(p=>p.agent_status==='working').length;
  const finished=snapshot.panes.filter(p=>p.agent_status==='done').length;
  const pending=attention.filter(item=>item.state==='pending');
@@ -120,7 +120,7 @@ function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDas
   <Text position={[-1.08,.53,.066]} anchorX="left" fontSize={.11} color="#a6d7b5">LIVE OFFICE</Text>
   <Text position={[-1.08,.24,.066]} anchorX="left" fontSize={.14} color="#ecf7e9">{working} WORKING   {finished} READY</Text>
   <Text position={[-1.08,-.04,.066]} anchorX="left" fontSize={.11} color={pending.length?'#f3c39c':'#c4d8c4'}>{pending.length} AT DOOR · {decisions} DECISIONS · {blockers} BLOCKED</Text>
-  <Text position={[-1.08,-.29,.066]} anchorX="left" fontSize={.105} color="#a6d7b5">{boardCounts?`${boardCounts.planned} PLANNED   ${boardCounts.active} ACTIVE`:'BOARD UNAVAILABLE'}</Text>
+  <Text position={[-1.08,-.29,.066]} anchorX="left" fontSize={.105} color={boardCounts?.warnings?'#f3c39c':'#a6d7b5'}>{boardCounts?boardCounts.warnings?`${boardCounts.warnings} BOARD WARNING${boardCounts.warnings===1?'':'S'} · OPEN BOARD`:`${boardCounts.planned} PLANNED   ${boardCounts.active} ACTIVE`:'BOARD UNAVAILABLE'}</Text>
   <Text position={[-1.08,-.52,.066]} anchorX="left" fontSize={.095} maxWidth={2.13} color={pending.length?'#d1e2d6':'#a2bfae'}>{pending[0]?`${pending[0].kind.toUpperCase()} · ${pending[0].title}`.slice(0,58):recentCompletion?`RECENTLY CLOSED · ${recentCompletion.title}`.slice(0,58):'No one is waiting'}</Text>
  </group>
  <Lamp position={[-1.2,.85,0]}/><Plant position={[2.8,0,1.2]}/><Plant position={[-2.8,0,-1.3]}/>
@@ -147,7 +147,7 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
   <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,onEnter,onWorkspace,onAttention,onDashboard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;assistantConnected:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
+export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,onEnter,onWorkspace,onAttention,onDashboard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;assistantConnected:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].filter(space=>!world.rooms.find(room=>room.workspace_id===space.workspace_id)?.archived_at).sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
  const archivedCount=world.rooms.filter(room=>room.archived_at).length;
  const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(6.6,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,goal:world.rooms.find(room=>room.workspace_id===workspace.workspace_id)?.goal||'',panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes,world.rooms]);

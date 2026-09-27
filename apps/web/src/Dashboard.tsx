@@ -8,7 +8,7 @@ type Props={
  observedAt:number|null;
  attention:Attention[];
  history:Attention[];
- boardCounts:{planned:number;active:number}|null;
+ boardCounts:{planned:number;active:number;warnings:number}|null;
  onRoom:(workspace:string)=>void;
  onAttention:(item:Attention)=>void;
  onBoard:()=>void;
@@ -41,7 +41,7 @@ export function Dashboard({world,snapshot,live,observedAt,attention,history,boar
     <div><strong>{live?working:'—'}</strong><span>working</span></div>
     <div><strong>{live?ready:'—'}</strong><span>ready</span></div>
     <div><strong>{waiting.length}</strong><span>at your door</span></div>
-    <button onClick={onBoard}><strong>{boardCounts?boardCounts.planned:'—'}</strong><span>planned tasks · open board</span></button>
+    <button onClick={onBoard}><strong>{boardCounts?boardCounts.warnings||boardCounts.planned:'—'}</strong><span>{boardCounts?.warnings?`board warning${boardCounts.warnings===1?'':'s'} · open board`:'planned tasks · open board'}</span></button>
    </div>
    <div className="dashboard-columns">
     <div><h3>Departments</h3>{rooms.length===0&&unregistered.length===0?<p>No departments yet. Hire an agent to start a goal.</p>:<div className="dashboard-list">
