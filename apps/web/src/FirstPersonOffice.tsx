@@ -7,6 +7,7 @@ import {decodeFrame,terminalSocket,token,type AppearanceStyle,type Attention,typ
 import type {OfficeProps} from './sceneTypes';
 import {INNER_X,OUTER_X,attentionVisits,deskPoint,deskAngle,deskZ,doorSlot,entranceSlot,layoutOffice,livePreviewSet,seatFor,walkable,zoneAt,type OfficeLayout,type RoomLayout} from './officeLayout';
 import {Person,personModel,poseForStatus,preloadPeople,type Place} from './people';
+import {OfficeSound} from './officeSound';
 
 const asset='/assets/fpv';
 const brass='#b29462';
@@ -464,7 +465,7 @@ function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
   <Text position={[0,-.06,0]} fontSize={.056} maxWidth={1.15} color="#f1ece2">{item.title.slice(0,44)}</Text>
  </group>;
 }
-function Scene({props,layout,actions,live,focus,reducedMotion,follow,perf,onPerf,onNear,onLock,onRoom,onDesk}:{props:OfficeProps;follow:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
+function Scene({props,layout,actions,live,focus,reducedMotion,follow,sound,perf,onPerf,onNear,onLock,onRoom,onDesk}:{props:OfficeProps;follow:boolean;sound:OfficeSound|null;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
  const mood=moods[props.appearance.palette]||moods.sage;const lush=props.appearance.greenery==='lush';
  const floor=useSurface('wood_floor',[3.2,2.4],.38,'#ffffff');const wall=useSurface('plastered_wall_02',[2,1],.84,mood.wall);const wood=useSurface('walnut_veneer',[2.1,2.1],.4,'#ffffff');
  const {rooms,hallEnd,hallWalls}=layout;
@@ -496,10 +497,17 @@ function Scene({props,layout,actions,live,focus,reducedMotion,follow,perf,onPerf
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={personModel(pane.terminal_id)} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:'standing'}} route={route} reducedMotion={reducedMotion} action="assistant" onClick={props.onAssistant} labelY={2.0} label={<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
+  {sound&&!props.stale&&<SoundListener sound={sound} layout={layout}/>}
   <WalkRig layout={layout} actions={actions} active={props.previewActive} focus={focus} reducedMotion={reducedMotion} storageKey={`littlehq.fpv.camera.${props.world.id}`} onNear={onNear} onLock={onLock} onRoom={onRoom}/>
  </>;
 }
 preloadPeople();
+function SoundListener({sound,layout}:{sound:OfficeSound;layout:OfficeLayout}){
+ const {camera}=useThree();const last=useRef(0);
+ const sources=useMemo(()=>layout.rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({pane,seat:seatFor(room,index)}))).filter(({pane})=>pane.agent_status==='working').map(({seat})=>({x:seat.x,z:seat.z})),[layout]);
+ useFrame(({clock})=>{if(clock.elapsedTime-last.current<.25)return;last.current=clock.elapsedTime;sound.update(camera.position.x,camera.position.z,sources)});
+ return null;
+}
 function PerfProbe({onSample}:{onSample:(sample:string)=>void}){
  const {gl}=useThree();const frames=useRef(0);const start=useRef(performance.now());const worst=useRef(0);const last=useRef(performance.now());
  useFrame(()=>{const now=performance.now();worst.current=Math.max(worst.current,now-last.current);last.current=now;frames.current++;
@@ -512,11 +520,15 @@ export function FirstPersonOffice(props:OfficeProps){
  const canvas=useRef<HTMLDivElement>(null);const focus=useRef<Focus|null>(null);
  const [tour,setTour]=useState<{index:number;caption:string}|null>(null);
  const [follow,setFollow]=useState(false);
+ const [soundOn,setSoundOn]=useState(()=>localStorage.getItem('littlehq.fpv.sound')==='on');const soundRef=useRef(new OfficeSound());
  const [welcome,setWelcome]=useState(()=>localStorage.getItem('littlehq.fpv.welcomed')!=='1');
  const closeWelcome=()=>{localStorage.setItem('littlehq.fpv.welcomed','1');setWelcome(false)};
  const [perf,setPerf]=useState(false);const [perfSample,setPerfSample]=useState('');
  useEffect(()=>{const toggle=(event:KeyboardEvent)=>{if(event.key==='`'&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))setPerf(value=>!value)};document.addEventListener('keydown',toggle);return()=>document.removeEventListener('keydown',toggle)},[]);
  const reducedMotion=useReducedMotion();const visible=usePageVisible();
+ useEffect(()=>{const sound=soundRef.current;if(soundOn&&props.previewActive&&visible)sound.start();else sound.stop();return()=>sound.stop()},[soundOn,props.previewActive,visible]);
+ const toggleSound=useCallback(()=>setSoundOn(value=>{localStorage.setItem('littlehq.fpv.sound',value?'off':'on');return !value}),[]);
+ useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.key.toLowerCase()==='m'&&!event.metaKey&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))toggleSound()};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[toggleSound]);
  const layout=useMemo(()=>layoutOffice(props.world,props.snapshot,props.appearance),[props.world,props.snapshot,props.appearance]);
  const live=useMemo(()=>livePreviewSet(layout,room,props.previewActive&&visible&&!props.stale),[layout,room,props.previewActive,visible]);
  const onDesk=useCallback((target:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>{
@@ -562,7 +574,7 @@ export function FirstPersonOffice(props:OfficeProps){
  const mood=moods[props.appearance.palette]||moods.sage;
  const pending=props.attention.filter(item=>item.state==='pending').length;
  return <div className="fpv-scene" ref={canvas}>
-  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
+  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
   {welcome&&<div className="fpv-welcome" role="dialog" aria-label="Welcome to your office"><span>WELCOME TO YOUR OFFICE</span><p>Every person here is an agent Herdr reports in this session; their pose is their observed state. Workers who need you wait at your door.</p><ul><li><kbd>W A S D</kbd> walk · <kbd>Shift</kbd> faster · drag or <b>Click to look</b></li><li><kbd>E</kbd> or click: use what the crosshair names</li><li><kbd>1–9</kbd> jump to a department · <kbd>H</kbd> your desk · <kbd>T</kbd> tour</li><li><kbd>⌘K</kbd> Jump anywhere without walking</li></ul><button onClick={closeWelcome}>Start</button></div>}
@@ -572,6 +584,6 @@ export function FirstPersonOffice(props:OfficeProps){
   <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions">{props.assistantConnected&&<button onClick={()=>setFollow(value=>!value)}>{follow?'Assistant: wait here':'Assistant: follow me'}</button>}<button onClick={()=>setTour(current=>current?null:{index:0,caption:''})}>{tour?'Stop tour':'Tour'} <kbd>T</kbd></button><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
   <div className="fpv-reticle" aria-hidden="true">+</div>
   {near&&<button className="fpv-interact" onClick={near.run}><kbd>E</kbd> {near.label}</button>}
-  <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{layout.rooms.length} departments · {props.snapshot.panes.length} desks · {pending} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><span>Esc release mouse</span></div></div>
+  <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{layout.rooms.length} departments · {props.snapshot.panes.length} desks · {pending} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><button onClick={toggleSound}>{soundOn?'Sound on':'Sound off'} · M</button><span>Esc release mouse</span></div></div>
  </div>;
 }
