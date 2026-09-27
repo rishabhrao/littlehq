@@ -16,6 +16,8 @@ Bind the service to loopback and authenticate every API/stream request. Validate
 
 First verify against an isolated Herdr configuration/session and a synthetic data root. Demonstrate ANSI display, keyboard input, resize, control release, reconnect, and continued worker execution when the client disconnects. Verify real rendering in the browser and then in the Tauri shell before claiming desktop support.
 
+An isolated protocol fixture has demonstrated browser-to-service ANSI display, keyboard input, resize, release, and reconnect. It did not run the Herdr CLI or a worker, so controller ownership, worker continuity, and packaged-window keyboard behavior remain to be verified against an isolated real Herdr session.
+
 ## Consequences
 
 Terminal support no longer depends on a visible Ghostty window. Raw terminal graphics extensions and exact workspace-wide UI remain separate capabilities to verify. Chrome capture is a later native integration, not solved by this terminal protocol. No direct model API client is introduced.
