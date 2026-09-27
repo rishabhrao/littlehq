@@ -74,7 +74,7 @@ function DeskMonitor({position,title,tone,children,onOpen}:{position:[number,num
 }
 function WorkDesk({world,room,pane,index,task,previewActive,onEnter,onGlance}:{world:string;room:RoomLayout;pane:Pane;index:number;task:string|null;previewActive:boolean;onEnter:(pane:Pane)=>void;onGlance:(pane:Pane)=>void}){
  const angle=room.side===-1?Math.PI/2:-Math.PI/2;
- const zOffset=(index-1.5)*1.62;
+ const zOffset=(index-(Math.min(room.panes.length,3)-1)/2)*2.55;
  return <group position={[room.centerX,0,room.centerZ+zOffset]} rotation={[0,angle,0]}>
   <RoundedBox args={[2.15,.095,.86]} radius={.035} smoothness={4} position={[0,.76,0]} castShadow receiveShadow><meshStandardMaterial color="#5e3e2d" roughness={.36}/></RoundedBox>
   <Block position={[-.88,.38,-.28]} size={[.065,.72,.07]} color="#232a2c" metalness={.7}/><Block position={[.88,.38,-.28]} size={[.065,.72,.07]} color="#232a2c" metalness={.7}/>
@@ -101,8 +101,8 @@ function Department({room,world,taskLinks,previewActive,onEnter,onGlance,onWorks
   <Block position={[inner,3.37,z]} size={[.09,.21,7.67]} color="#9c8a6a" metalness={.45}/><Block position={[inner,.09,z]} size={[.09,.16,7.67]} color="#9c8a6a" metalness={.45}/>
   <Block position={[inner,1.73,z-.94]} size={[.08,3.3,.055]} color="#8c7b60" metalness={.48}/><Block position={[inner,1.73,z+.94]} size={[.08,3.3,.055]} color="#8c7b60" metalness={.48}/>
   <Text position={[inner-side*.08,2.75,z]} rotation={[0,side===-1?Math.PI/2:-Math.PI/2,0]} fontSize={.19} maxWidth={1.65} color="#302e2b" onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}}>{workspace.label||'DEPARTMENT'}</Text>
-  {panes.slice(0,4).map((pane,index)=><WorkDesk key={pane.terminal_id} world={world} room={room} pane={pane} index={index} task={linked(pane)} previewActive={previewActive&&index<2} onEnter={onEnter} onGlance={onGlance}/>)}
-  {panes.length>4&&<Text position={[x,2.8,z+3.72]} fontSize={.15} color="#384947" onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}}>+ {panes.length-4} desks in department view</Text>}
+  {panes.slice(0,3).map((pane,index)=><WorkDesk key={pane.terminal_id} world={world} room={room} pane={pane} index={index} task={linked(pane)} previewActive={previewActive&&index<2} onEnter={onEnter} onGlance={onGlance}/>)}
+  {panes.length>3&&<Text position={[x,2.8,z+3.72]} fontSize={.15} color="#384947" onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}}>+ {panes.length-3} desks in department view</Text>}
   {!panes.length&&<Text position={[x,1.4,z]} fontSize={.18} color="#75887e">Room ready for work</Text>}
   <Spot position={[x,3.37,z-2.4]}/><Spot position={[x,3.37,z+2.4]}/>
  </group>;
@@ -223,7 +223,7 @@ export function FirstPersonOffice(props:OfficeProps){
   ];
   if(props.assistantConnected)list.push({id:'assistant',label:'Talk to assistant',position:new THREE.Vector3(3.65,1.2,6.3),run:props.onAssistant});
   const first=props.attention.find(item=>item.state==='pending');if(first)list.push({id:'attention',label:`Review: ${first.title}`,position:new THREE.Vector3(0,1.3,.12),run:()=>props.onAttention(first)});
-  for(const room of rooms){list.push({id:`room:${room.workspace.workspace_id}`,label:`Open ${room.workspace.label||'department'} workspaces`,position:new THREE.Vector3(room.side*1.6,1.6,room.centerZ),run:()=>props.onWorkspace(room.workspace.workspace_id)});room.panes.slice(0,4).forEach((pane,index)=>{const z=room.centerZ+(index-1.5)*1.62;list.push({id:`status:${pane.pane_id}`,label:`Glance at ${pane.agent||pane.label||'terminal'}`,position:new THREE.Vector3(room.centerX+room.side*.25,1.25,z-room.side*.55),run:()=>props.onGlance(pane)});list.push({id:`terminal:${pane.pane_id}`,label:`Enter ${pane.agent||pane.label||'terminal'} live pane`,position:new THREE.Vector3(room.centerX+room.side*.25,1.25,z+room.side*.55),run:()=>props.onEnter(pane)})})}
+  for(const room of rooms){list.push({id:`room:${room.workspace.workspace_id}`,label:`Open ${room.workspace.label||'department'} workspaces`,position:new THREE.Vector3(room.side*1.6,1.6,room.centerZ),run:()=>props.onWorkspace(room.workspace.workspace_id)});room.panes.slice(0,3).forEach((pane,index)=>{const z=room.centerZ+(index-(Math.min(room.panes.length,3)-1)/2)*2.55;list.push({id:`status:${pane.pane_id}`,label:`Glance at ${pane.agent||pane.label||'terminal'}`,position:new THREE.Vector3(room.centerX+room.side*.25,1.25,z-room.side*.55),run:()=>props.onGlance(pane)});list.push({id:`terminal:${pane.pane_id}`,label:`Enter ${pane.agent||pane.label||'terminal'} live pane`,position:new THREE.Vector3(room.centerX+room.side*.25,1.25,z+room.side*.55),run:()=>props.onEnter(pane)})})}
   return list;
  },[rooms,props.attention,props.assistantConnected,props.onDashboard,props.onBoard,props.onAssistant,props.onAttention,props.onWorkspace,props.onGlance,props.onEnter]);
  const requestLook=()=>{const element=canvas.current?.querySelector('canvas');if(!element?.requestPointerLock){setLookFallback(true);return}try{Promise.resolve(element.requestPointerLock()).catch(()=>setLookFallback(true))}catch{setLookFallback(true)}};
