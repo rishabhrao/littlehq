@@ -269,7 +269,7 @@ fn parse(source:&str)->Vec<Task>{
         if line.starts_with("# 🗂"){break}
         if let Some((key,_))=SECTIONS.iter().find(|(_,heading)|line.trim()==*heading){section=key}
         else if line.starts_with("- [")&&line.len()>=6&&line.as_bytes()[4]==b']'{
-            let state=match &line[3..4]{"x"|"X"=>"completed","/"=>"in_progress",_=>section};
+            let state=match &line[3..4]{"x"|"X"=>"completed","/"=>"in_progress","-"=>"cancelled",_=>section};
             tasks.push(Task{id:extract_id(line).unwrap_or_default(),title:title_without_fields(&line[6..]),state:state.into(),notes:String::new(),group:extract_group(line),priority:extract_priority(line)});
         }else if let Some(task)=tasks.last_mut(){
             if task.id.is_empty(){if let Some(id)=extract_id(line){task.id=id;task.group=extract_group(line);task.priority=extract_priority(line);continue}}
@@ -412,5 +412,14 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         let task=boards.add(&store,&world.id,"Review evidence").unwrap();boards.move_task(&store,&world.id,&task.id,"completed").unwrap();
         assert!(boards.move_task_if_state(&store,&world.id,&task.id,"planned","in_progress").is_err());
         assert_eq!(boards.board(&store,&world.id).unwrap().tasks[0].state,"completed");
+    }
+    #[test]fn cancelled_external_card_is_not_reported_as_completed(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        boards.board(&store,&world.id).unwrap();
+        let archive=Boards::archive_path(&store,&world.id).unwrap();
+        fs::write(&archive,"# Completed work\n\n## Completed\n\n- [-] Dropped integration\n  🗂 hqrt ➕ 2026-09-27 ❌ 2026-09-27 🔗 a1b2\n").unwrap();
+        let board=boards.board(&store,&world.id).unwrap();
+        assert_eq!(board.tasks.len(),1);assert_eq!(board.tasks[0].state,"cancelled");
+        assert!(board.warnings.is_empty());
     }
 }
