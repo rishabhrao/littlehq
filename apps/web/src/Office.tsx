@@ -23,12 +23,18 @@ function Worker({status,index}: {status:string;index:number}){
   {status==='done'&&<Text position={[0,1.65,0]} fontSize={.16} color="#edba80">READY</Text>}
  </group>
 }
-function Messenger({position,label,parked,onVisit}:{position:[number,number,number];label:string;parked:boolean;onVisit:()=>void}){
+function Messenger({position,label,item,parked,onVisit}:{position:[number,number,number];label:string;item:Attention;parked:boolean;onVisit:()=>void}){
+ const marker=({decision:'DECISION',blocked:'BLOCKED',review:'REVIEW',fyi:'FYI',done:'FINISHED'} as Record<string,string>)[item.kind]||'UPDATE';
+ const paper=({decision:'#fff1dc',blocked:'#ffebe5',review:'#e7f3f8',fyi:'#edf0fc',done:'#e9f5e9'} as Record<string,string>)[item.kind]||'#f5f1e7';
  return <group position={position} onClick={e=>{e.stopPropagation();onVisit()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
   <mesh position={[0,.27,0]} castShadow><cylinderGeometry args={[.18,.2,.5,12]}/><meshStandardMaterial color={parked?'#72929d':'#d4965f'}/></mesh>
   <mesh position={[0,.75,0]} castShadow><capsuleGeometry args={[.19,.3,4,12]}/><meshStandardMaterial color={parked?'#6d8c96':'#b67a53'}/></mesh>
   <mesh position={[0,1.14,0]} castShadow><sphereGeometry args={[.2,16,12]}/><meshStandardMaterial color="#d7ad8c"/></mesh>
-  <Text position={[0,1.65,0]} fontSize={.16} maxWidth={1.7} color={parked?'#476d75':'#865330'}>{parked?'WAITING':'NEEDS YOU'}</Text>
+  <Box position={[-.24,.77,.18]} size={[.11,.35,.1]} color="#d7ad8c"/><Box position={[.24,.77,.18]} size={[.11,.35,.1]} color="#d7ad8c"/>
+  <Box position={[0,.79,.29]} size={[1,.65,.07]} color="#795c47"/><Box position={[0,.8,.34]} size={[.91,.55,.015]} color={paper}/>
+  <Text position={[0,1,.355]} fontSize={.105} color="#395448">{marker}</Text>
+  <Text position={[0,.76,.355]} fontSize={.078} maxWidth={.78} color="#395448" textAlign="center">{item.title.slice(0,54)}</Text>
+  <Text position={[0,1.65,0]} fontSize={.16} maxWidth={1.7} color={parked?'#476d75':'#865330'}>{parked?'WAITING':'AT YOUR DOOR'}</Text>
   <Text position={[0,1.46,0]} fontSize={.11} maxWidth={1.8} color="#3f5754">{label.slice(0,18)}</Text>
  </group>
 }
@@ -99,8 +105,8 @@ export function Office({world,snapshot,attention,onEnter,onAttention}: {world:Wo
  return <Canvas shadows dpr={[1,1.7]} camera={{position:[distance*.65,distance*.7,center+distance*.95],fov:42}}><color attach="background" args={['#cbd4d0']}/><fog attach="fog" args={['#cbd4d0',45,100]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
  <Box position={[0,-.3,center+1.5]} size={[19,.4,Math.max(18,layout.end+10)]} color="#d5d5c8"/>
  {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter} away={away}/>)}
- {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} position={[(i%4-1.5)*.8,0,layout.end+.55-Math.floor(i/4)*.8]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
- {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);if(!room)return null;const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} position={[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
+ {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} item={item} position={[(i%4-1.5)*1.35,0,layout.end+.55-Math.floor(i/4)*1.1]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
+ {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);if(!room)return null;const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <CEO dnd={world.dnd} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
