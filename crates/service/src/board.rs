@@ -94,6 +94,22 @@ impl Boards {
         let next=format!("{}\n- {} 🗂 {}\n",previous.trim_end(),group.name,group.id);
         save_if_unchanged(&path,&previous,&next)?;Ok(group)
     }
+    pub fn set_metadata(&self,store:&Store,world:&str,id:&str,group:&str,priority:Option<&str>)->Result<Task>{
+        let _guard=self.lock.lock().unwrap();let _file=Self::lock_file(store,world)?;
+        anyhow::ensure!(id.len()==4&&id.chars().all(|c|c.is_ascii_alphanumeric()),"Invalid task ID");
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let active=Self::read(&path,&Self::template(store,world)?)?;let completed=Self::read(&archive,Self::archive_template())?;
+        let tasks:Vec<Task>=parse(&active).into_iter().chain(parse(&completed)).collect();ensure_unique_ids(&tasks)?;
+        let groups=parse_groups(&active);ensure_unique_groups(&groups,&tasks)?;
+        anyhow::ensure!(groups.iter().any(|entry|entry.id==group),"Choose a registered board group");
+        let marker=priority.map(priority_marker).transpose()?;
+        let (target,previous)=if parse(&active).iter().any(|task|task.id==id){(&path,&active)}else if parse(&completed).iter().any(|task|task.id==id){(&archive,&completed)}else{anyhow::bail!("Task not found")};
+        let (_,block,_)=extract_block(previous,id)?;
+        let updated=rewrite_fields(&block,id,group,marker)?;
+        let next=previous.replacen(&block,&updated,1);
+        if next!=*previous {save_if_unchanged(target,previous,&next)?}
+        parse(&next).into_iter().find(|task|task.id==id).context("Updated task could not be read")
+    }
     pub fn link_source(&self,store:&Store,world:&str,id:&str,source:&str,labels:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         let _file=Self::lock_file(store,world)?;
@@ -186,6 +202,26 @@ fn title_without_fields(line:&str)->String{
     let start=[" 🗂 "," 🧱 "," 🔀 "," 👤 "," 🔺"," ⏫"," 🔼"," 🔽"," ➕ "," 🛫 "," ⏳ "," 📅 "," ✅ "," ❌ "," 🔗 "].iter().filter_map(|marker|line.find(marker)).min().unwrap_or(line.len());
     line[..start].trim_end().into()
 }
+fn rewrite_fields(block:&str,id:&str,group:&str,priority:Option<&str>)->Result<String>{
+    let mut lines:Vec<String>=block.split_inclusive('\n').map(str::to_owned).collect();
+    let line=lines.iter_mut().find(|line|extract_id(line).as_deref()==Some(id)).context("Task metadata line missing")?;
+    let newline=if line.ends_with('\n'){"\n"}else{""};
+    let mut field=line.trim_end_matches('\n').to_owned();
+    for marker in ["🔺","⏫","🔼","🔽"] {field=field.replace(&format!(" {marker}"),"")}
+    if let Some(start)=field.find("🗂 ") {
+        let value_start=start+"🗂 ".len();let value_end=field[value_start..].find(char::is_whitespace).map(|offset|value_start+offset).unwrap_or(field.len());
+        field.replace_range(value_start..value_end,group);
+    }else if field.starts_with("- [") {
+        let at=title_without_fields(&field[6..]).len()+6;
+        field.insert_str(at,&format!(" 🗂 {group}"));
+    }else {field.insert_str(2,&format!("🗂 {group} "))}
+    if let Some(marker)=priority {
+        let start=field.find("🗂 ").context("Task group field missing")?+"🗂 ".len();
+        let end=field[start..].find(char::is_whitespace).map(|offset|start+offset).unwrap_or(field.len());
+        field.insert_str(end,&format!(" {marker}"));
+    }
+    *line=format!("{field}{newline}");Ok(lines.concat())
+}
 fn parse(source:&str)->Vec<Task>{
     let mut section="planned";let mut tasks:Vec<Task>=Vec::new();
     for line in source.lines(){
@@ -244,6 +280,10 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         let saved=board.tasks.iter().find(|entry|entry.id==task.id).unwrap();
         assert_eq!(saved.group.as_deref(),Some(group.id.as_str()));assert_eq!(saved.priority.as_deref(),Some("high"));
         let archive=fs::read_to_string(board.archive_path).unwrap();assert!(archive.contains(&format!("🗂 {} ⏫",group.id)));
+        let changed=boards.set_metadata(&store,&world.id,&task.id,"hqrt",Some("urgent")).unwrap();
+        assert_eq!(changed.group.as_deref(),Some("hqrt"));assert_eq!(changed.priority.as_deref(),Some("urgent"));
+        assert!(boards.set_metadata(&store,&world.id,&task.id,"missing",None).is_err());
+        assert_eq!(boards.board(&store,&world.id).unwrap().tasks.iter().filter(|entry|entry.id==task.id).count(),1);
     }
     #[test]fn one_line_metadata_keeps_title_and_moves_by_stable_id(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
@@ -252,6 +292,9 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         let task=boards.board(&store,&world.id).unwrap().tasks.remove(0);
         assert_eq!(task.title,"Inspect contract");assert_eq!(task.group.as_deref(),Some("hqrt"));assert_eq!(task.priority.as_deref(),Some("urgent"));
         let moved=boards.move_task(&store,&world.id,"abcd","in_progress").unwrap();assert_eq!(moved.title,"Inspect contract");
+        let updated=boards.set_metadata(&store,&world.id,"abcd","hqrt",Some("low")).unwrap();
+        assert_eq!(updated.priority.as_deref(),Some("low"));assert_eq!(updated.title,"Inspect contract");
+        assert!(fs::read_to_string(path).unwrap().contains("Inspect contract 🗂 hqrt 🔽 ➕"));
     }
     #[test]fn move_keeps_notes_and_archives_without_loss(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();

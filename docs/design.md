@@ -6,7 +6,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 
 - Make the current goal, actual activity, and next useful action readable.
 - The CEO TV and direct Dashboard button open the same navigable overview: department goals and live agent counts, prioritized unresolved requests, Markdown board counts, and recent completions. Saved goals, attention, and timestamped last-known room names remain readable when Herdr is disconnected; live navigation is disabled then.
-- The task pinboard can filter the same Markdown cards by topic and priority. A topic is a task grouping in the board register, separate from a live Herdr department; filtering never creates a duplicate task.
+- The task pinboard can filter and edit the same Markdown cards by topic and priority. A topic is a task grouping in the board register, separate from a live Herdr department; filtering or changing metadata never creates a duplicate task.
 - Support a glance, an expanded summary, and the underlying work surface without losing context.
 - Preserve stable room locations and identities. Do not surprise users by rearranging their environment during navigation.
 - Pair spatial actions with direct selection and keyboard equivalents. Maintain clear focus and a reliable exit from embedded surfaces.
