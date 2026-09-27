@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, sync::Mutex};
@@ -49,7 +49,11 @@ impl Store {
             UNIQUE(world, terminal, kind, created));
           CREATE TABLE IF NOT EXISTS observed (
             world TEXT NOT NULL, terminal TEXT NOT NULL, status TEXT NOT NULL,
-            PRIMARY KEY(world, terminal));")?;
+            PRIMARY KEY(world, terminal));
+          CREATE TABLE IF NOT EXISTS attention_details (
+            attention_id TEXT PRIMARY KEY, world TEXT NOT NULL, report_key TEXT NOT NULL,
+            summary TEXT NOT NULL, options_json TEXT NOT NULL,
+            UNIQUE(world, report_key));")?;
         Ok(Self { root, db: Mutex::new(db), worlds: Mutex::new(()) })
     }
     pub fn token(&self) -> Result<String> {
@@ -144,9 +148,30 @@ impl Store {
     }
     pub fn attention(&self, world: &str) -> Result<Vec<Value>> {
         let db = self.db.lock().unwrap();
-        let mut statement = db.prepare("SELECT id,terminal,pane,title,kind,state,created FROM attention WHERE world=? AND state!='resolved' ORDER BY CASE kind WHEN 'blocked' THEN 0 ELSE 1 END,created")?;
-        let rows = statement.query_map([world], |r| Ok(json!({"id":r.get::<_,String>(0)?,"terminal":r.get::<_,String>(1)?,"pane":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?,"kind":r.get::<_,String>(4)?,"state":r.get::<_,String>(5)?,"created":r.get::<_,i64>(6)?})))?;
-        Ok(rows.collect::<Result<Vec<_>,_>>()?)
+        let mut statement = db.prepare("SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created")?;
+        let rows = statement.query_map([world], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?)))?;
+        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options}))}).collect()
+    }
+    pub fn report_attention(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str)->Result<Value>{
+        self.world(world)?;
+        Uuid::parse_str(report_key).context("Invalid report ID")?;
+        anyhow::ensure!(["decision","blocked","review","fyi"].contains(&kind),"Invalid attention kind");
+        anyhow::ensure!(!title.trim().is_empty()&&title.len()<=200&&!title.contains(['\n','\r']),"Title must be one line of at most 200 characters");
+        anyhow::ensure!(!summary.trim().is_empty()&&summary.len()<=4000,"Summary must be 1–4,000 characters");
+        anyhow::ensure!(options.len()<=4&&options.iter().all(|value|!value.trim().is_empty()&&value.len()<=500),"Provide at most four concise options");
+        let mut db=self.db.lock().unwrap();let tx=db.transaction()?;
+        if let Some(id)=tx.query_row("SELECT attention_id FROM attention_details WHERE world=? AND report_key=?",params![world,report_key],|r|r.get::<_,String>(0)).optional()? {
+            tx.commit()?;return Ok(json!({"id":id,"duplicate":true}))
+        }
+        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+        let automatic=if ["blocked","decision"].contains(&kind){"blocked"}else{"done"};
+        let existing:Option<String>=tx.query_row("SELECT a.id FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND a.terminal=? AND a.kind=? AND a.state!='resolved' AND a.created>? AND d.attention_id IS NULL ORDER BY a.created DESC LIMIT 1",params![world,terminal,automatic,now-300_000],|r|r.get(0)).optional()?;
+        let reused=existing.is_some();let id=existing.unwrap_or_else(||Uuid::new_v4().to_string());
+        if !reused{tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)",params![id,world,terminal,pane,title,kind,now])?;}
+        else{tx.execute("UPDATE attention SET pane=?,title=?,kind=?,state='pending' WHERE id=?",params![pane,title,kind,id])?;}
+        tx.execute("INSERT INTO attention_details(attention_id,world,report_key,summary,options_json) VALUES(?,?,?,?,?)",params![id,world,report_key,summary,serde_json::to_string(options)?])?;
+        tx.commit()?;
+        Ok(json!({"id":id,"duplicate":false}))
     }
     pub fn attention_state(&self, world: &str, id: &str, state: &str) -> Result<()> {
         anyhow::ensure!(["pending","dismissed","resolved"].contains(&state), "Invalid attention state");
@@ -193,5 +218,16 @@ mod tests {
         let store=Store::open(temp.path().into()).unwrap();
         let restored=store.last_observation(&id).unwrap().unwrap();
         assert_eq!(restored.snapshot,first.snapshot);
+    }
+    #[test] fn structured_report_enriches_automatic_alert_once(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        store.observe(&world.id,&[json!({"terminal_id":"term1","pane_id":"w1:p1","agent_status":"blocked","agent":"codex"})]).unwrap();
+        let before=store.attention(&world.id).unwrap();assert_eq!(before.len(),1);
+        let key=Uuid::new_v4().to_string();
+        let first=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a database","Postgres or SQLite?",&["Postgres".into(),"SQLite".into()],&key).unwrap();
+        let again=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a database","Postgres or SQLite?",&[],&key).unwrap();
+        assert_eq!(first["id"],before[0]["id"]);assert_eq!(again["duplicate"],true);
+        let queue=store.attention(&world.id).unwrap();assert_eq!(queue.len(),1);
+        assert_eq!(queue[0]["kind"],"decision");assert_eq!(queue[0]["options"][1],"SQLite");
     }
 }

@@ -63,7 +63,7 @@ impl Assistant {
             }}
             }
             let queue=store.attention(&world.id)?;
-            if !queue.is_empty(){out.push_str("Attention:\n");for item in queue{out.push_str(&format!("- {} [{}]\n",item["title"].as_str().unwrap_or("Item"),item["state"].as_str().unwrap_or("pending")))}out.push('\n')}
+            if !queue.is_empty(){out.push_str("Attention (agent reports are attributed claims, not verified facts):\n");for item in queue{out.push_str(&format!("- {} [{}; {}]\n",item["title"].as_str().unwrap_or("Item").replace('\n'," "),item["state"].as_str().unwrap_or("pending"),item["kind"].as_str().unwrap_or("unknown")));if let Some(summary)=item["summary"].as_str().filter(|s|!s.is_empty()){out.push_str(&format!("  Reported reason: {}\n",summary.chars().take(700).collect::<String>().replace('\n'," ")))}if let Some(options)=item["options"].as_array(){for option in options.iter().take(4){if let Some(value)=option.as_str(){out.push_str(&format!("  Suggested option: {}\n",value.chars().take(200).collect::<String>().replace('\n'," ")))}}}}out.push('\n')}
             if let Ok(board)=boards.board(store,&world.id){if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{out.push_str(&format!("- {} [{}] #{}\n",task.title.replace('\n'," "),task.state,task.id))}out.push('\n')}}
         }
         let path=self.root.join("briefing.md");

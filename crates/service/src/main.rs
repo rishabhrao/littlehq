@@ -50,6 +50,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/rooms/{workspace}",patch(room_goal))
         .route("/worlds/{id}/staff",axum::routing::post(hire_agent))
         .route("/worlds/{id}/attention",get(attention))
+        .route("/worlds/{id}/attention/reports",axum::routing::post(report_attention))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/tasks",axum::routing::post(add_task))
@@ -116,6 +117,14 @@ async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)-
 async fn room_goal(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomGoal>)->ApiResult<World>{Ok(Json(app.store.room_goal(&id,&workspace,&input.goal)?))}
 async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.agent_action_lock.lock().await;Ok(Json(staff::hire(&app.store,&app.herdr,&id,input).await?))}
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
+#[derive(Deserialize)]struct AttentionReport{report_id:String,pane:String,kind:String,title:String,summary:String,#[serde(default)]options:Vec<String>}
+async fn report_attention(State(app):State<App>,Path(id):Path<String>,Json(input):Json<AttentionReport>)->ApiResult<Value>{
+    let world=app.store.world(&id)?;
+    let snapshot=app.herdr.snapshot(&world.session).await?;
+    let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())).ok_or_else(||anyhow::anyhow!("Choose a live agent pane in this world"))?;
+    let terminal=pane["terminal_id"].as_str().ok_or_else(||anyhow::anyhow!("Agent terminal missing"))?;
+    Ok(Json(app.store.report_attention(&id,terminal,&input.pane,&input.kind,&input.title,&input.summary,&input.options,&input.report_id)?))
+}
 #[derive(Deserialize)]struct AttentionUpdate{state:String}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state)?;Ok(Json(json!({"ok":true})))}
 async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Board>{Ok(Json(app.boards.board(&app.store,&id)?))}
