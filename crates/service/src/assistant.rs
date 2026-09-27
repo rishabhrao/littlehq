@@ -15,6 +15,10 @@ use uuid::Uuid;
 #[derive(Serialize)]pub struct RecentIntake {pub id:String,pub state:String,pub created_at:u128,pub summary:Option<String>,pub actionable_count:Option<usize>}
 pub fn draft_source(intake:&str,draft:Uuid)->String {format!("Source: [Worklog intake](../../assistant/intakes/{intake}/source.md) · Draft: {draft}")}
 fn title_words(title:&str)->HashSet<String>{title.split(|c:char|!c.is_alphanumeric()).map(str::to_lowercase).filter(|w|w.len()>2&&!matches!(w.as_str(),"the"|"and"|"for"|"with"|"from"|"task"|"work")).collect()}
+fn transcript_glance(source:&str)->Option<String>{
+    let transcript=source.split_once("## Transcript")?.1.split("## Screen evidence").next()?;
+    transcript.lines().map(|line|line.split_whitespace().collect::<Vec<_>>().join(" ")).find(|line|!line.is_empty()).map(|line|line.chars().take(100).collect())
+}
 pub struct Assistant {root:PathBuf,lock:Mutex<()>}
 impl Assistant {
     pub fn new(store:&Store)->Result<Self>{let root=store.root.join("assistant");fs::create_dir_all(root.join("intakes"))?;Ok(Self{root,lock:Mutex::new(())})}
@@ -228,9 +232,12 @@ impl Assistant {
             found.push(RecentIntake{id,state:state.into(),created_at,summary:None,actionable_count:None});
         }
         found.sort_by(|a,b|b.created_at.cmp(&a.created_at));found.truncate(20);
-        for item in &mut found{if item.state=="ready"{
+        for item in &mut found{
+            let source=self.root.join("intakes").join(&item.id).join("source.md");
+            if source.metadata().is_ok_and(|metadata|metadata.len()<=200_000){item.summary=fs::read_to_string(source).ok().and_then(|text|transcript_glance(&text));}
+            if item.state=="ready"{
             match self.intake(&item.id){
-                Ok(intake)=>{item.summary=intake.actionables.first().map(|action|action.title.clone());item.actionable_count=Some(intake.actionables.len());},
+                Ok(intake)=>{item.summary=intake.actionables.first().map(|action|action.title.clone()).or(item.summary.take());item.actionable_count=Some(intake.actionables.len());},
                 Err(_)=>item.state="invalid".into(),
             }
         }}
@@ -315,19 +322,22 @@ mod tests {
         let (first,second)=tokio::join!(assistant.request_actionables(&herdr,&id,"from","to","Discussed shipping",&screenshots,None),assistant.request_actionables(&herdr,&id,"from","to","Discussed shipping",&screenshots,None));
         assert_eq!(first.unwrap().state,"waiting");assert_eq!(second.unwrap().state,"waiting");
         assert_eq!(fs::read_to_string(&calls).unwrap(),"prompt\n");
+        assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==id).unwrap().summary.as_deref(),Some("Discussed shipping"));
         assert!(assistant.request_actionables(&herdr,&id,"from","to","Different",&screenshots,None).await.is_err());
         fs::write(&fake,format!("#!/bin/sh\nprintf 'prompt\\n' >> '{}'\nexit 1\n",calls.display())).unwrap();
         let uncertain=Uuid::new_v4().to_string();
         assert_eq!(assistant.request_actionables(&herdr,&uncertain,"from","to","Another discussion",&screenshots,None).await.unwrap().state,"uncertain");
         assert_eq!(assistant.request_actionables(&herdr,&uncertain,"from","to","Another discussion",&screenshots,None).await.unwrap().state,"uncertain");
         assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==uncertain).unwrap().state,"uncertain");
+        assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==uncertain).unwrap().summary.as_deref(),Some("Another discussion"));
         assert_eq!(fs::read_to_string(&calls).unwrap(),"prompt\nprompt\n");
         fs::write(assistant.root.join("intakes").join(&uncertain).join("actionables.json"),r#"{"actionables":[{"number":1,"title":"Follow up","details":"Context"}]}"#).unwrap();
         assert_eq!(assistant.intake(&uncertain).unwrap().state,"ready");
         let recent=assistant.recent_intakes().unwrap();let row=recent.iter().find(|intake|intake.id==uncertain).unwrap();
         assert_eq!(row.state,"ready");assert_eq!(row.summary.as_deref(),Some("Follow up"));assert_eq!(row.actionable_count,Some(1));
         fs::write(assistant.root.join("intakes").join(&uncertain).join("actionables.json"),"not json").unwrap();
-        assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==uncertain).unwrap().state,"invalid");
+        let invalid=assistant.recent_intakes().unwrap().into_iter().find(|intake|intake.id==uncertain).unwrap();
+        assert_eq!(invalid.state,"invalid");assert_eq!(invalid.summary.as_deref(),Some("Another discussion"));
     }
     #[test]
     fn owner_memory_survives_restart_and_rejects_stale_save(){
