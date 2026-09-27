@@ -9,6 +9,7 @@ mod updates;
 mod worklog;
 use axum::{extract::{Path, Query, State, WebSocketUpgrade, Request}, http::{StatusCode, HeaderMap, HeaderValue, header}, middleware::{self, Next}, response::{IntoResponse, Response}, routing::{get,patch}, Json, Router};
 use clap::{Parser,Subcommand};
+use futures_util::{stream,StreamExt};
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::{io::Read,path::{Path as FilePath,PathBuf}, sync::Arc, time::Duration};
@@ -367,6 +368,25 @@ async fn latest_room_update(State(app):State<App>,Path((id,workspace)):Path<(Str
 async fn update_status(State(app):State<App>,Path((id,update)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.read(&app.store,&id,&update)?))}
 async fn observe_worlds(app:App){
     let mut interval=tokio::time::interval(Duration::from_secs(2));
-    loop {interval.tick().await;if let Ok(worlds)=app.store.worlds(){let mut snapshots=Vec::new();for world in worlds{if let Ok(snapshot)=app.herdr.snapshot(&world.session).await{let _=app.store.reconcile_rooms(&world.id,&workspace_ids(&snapshot));let _=app.store.save_observation(&world.id,&snapshot);if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}snapshots.push((world.id,snapshot));}}let _=app.assistant.briefing(&app.store,&app.boards,&snapshots);}}
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        interval.tick().await;
+        if let Ok(worlds)=app.store.worlds(){
+            let mut snapshots=Vec::new();
+            let mut pending=stream::iter(worlds.into_iter().map(|world|{
+                let herdr=app.herdr.clone();
+                async move {let result=herdr.snapshot(&world.session).await;(world,result)}
+            })).buffer_unordered(4);
+            while let Some((world,result))=pending.next().await {
+                if let Ok(snapshot)=result {
+                    let _=app.store.reconcile_rooms(&world.id,&workspace_ids(&snapshot));
+                    let _=app.store.save_observation(&world.id,&snapshot);
+                    if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}
+                    snapshots.push((world.id,snapshot));
+                }
+            }
+            let _=app.assistant.briefing(&app.store,&app.boards,&snapshots);
+        }
+    }
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn exact_origins_and_tokens(){assert!(!origin_allowed("https://evil.example","http://127.0.0.1:43170"));assert!(!origin_allowed("http://127.0.0.1:43170.evil.example","http://127.0.0.1:43170"));assert!(constant_equal(b"abc",b"abc"));assert!(!constant_equal(b"abc",b"abd"));}}
