@@ -128,7 +128,17 @@ function ArchiveLift({count,position,onOpen}:{count:number;position:[number,numb
   <Text position={[0,.75,-.37]} fontSize={.2} color="#3d5b51">{count} ROOM{count===1?'':'S'}</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,onEnter,onAttention,onBoard,onArchive}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;onEnter:(pane:Pane)=>void;onAttention:(item:Attention)=>void;onBoard:()=>void;onArchive:()=>void}){
+function AssistantFigure({position,onOpen}:{position:[number,number,number];onOpen:()=>void}){
+ return <group position={position} onClick={event=>{event.stopPropagation();onOpen()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
+  <Box position={[0,.47,0]} size={[.5,.72,.31]} color="#456e67"/>
+  <mesh position={[0,1.02,0]} castShadow><sphereGeometry args={[.23,16,12]}/><meshStandardMaterial color="#bd9275"/></mesh>
+  <mesh position={[0,1.14,-.025]} castShadow><sphereGeometry args={[.23,16,12,0,Math.PI*2,0,Math.PI/2]}/><meshStandardMaterial color="#353d3b"/></mesh>
+  <Box position={[-.34,.48,0]} size={[.15,.5,.16]} color="#456e67"/><Box position={[.34,.48,0]} size={[.15,.5,.16]} color="#456e67"/>
+  <Box position={[-.13,.1,0]} size={[.16,.42,.19]} color="#394a4c"/><Box position={[.13,.1,0]} size={[.16,.42,.19]} color="#394a4c"/>
+  <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
+ </group>
+}
+export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,onEnter,onAttention,onBoard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number}|null;assistantConnected:boolean;onEnter:(pane:Pane)=>void;onAttention:(item:Attention)=>void;onBoard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].filter(space=>!world.rooms.find(room=>room.workspace_id===space.workspace_id)?.archived_at).sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
  const archivedCount=world.rooms.filter(room=>room.archived_at).length;
  const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(6.6,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,goal:world.rooms.find(room=>room.workspace_id===workspace.workspace_id)?.goal||'',panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes,world.rooms]);
@@ -143,6 +153,7 @@ export function Office({world,snapshot,attention,history,boardCounts,onEnter,onA
  {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} item={item} position={[(i%4-1.5)*1.35,0,layout.end+.55-Math.floor(i/4)*1.1]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
+ {assistantConnected&&<AssistantFigure position={[-2.25,0,layout.end+1.8]} onOpen={onAssistant}/>}
  <CEO dnd={world.dnd} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onBoard={onBoard} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
