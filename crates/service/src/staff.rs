@@ -1,11 +1,13 @@
-use crate::{herdr::Herdr,store::Store};
+use crate::{herdr::Herdr,store::{private_write,Store}};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::Value;
-use std::{path::PathBuf,time::Duration};
+use std::{fs,path::PathBuf,time::Duration};
+use uuid::Uuid;
 
-#[derive(Deserialize)]
+#[derive(Clone,Deserialize,Serialize,PartialEq)]
 pub struct HireInput {
+    pub request_id: String,
     pub workspace: Option<String>,
     pub name: String,
     pub kind: String,
@@ -22,12 +24,35 @@ pub struct HireResult {
     pub task_submitted: bool,
 }
 
+#[derive(Deserialize,Serialize)]
+struct Receipt {
+    input:HireInput,
+    state:String,
+    workspace_id:Option<String>,
+    pane_id:Option<String>,
+}
+
+fn receipt_path(store:&Store,world:&str,request_id:&str)->Result<PathBuf>{
+    Uuid::parse_str(request_id).context("Invalid hire request ID")?;
+    Ok(store.root.join("worlds").join(world).join("hires").join(format!("{request_id}.json")))
+}
+fn save(path:&PathBuf,receipt:&Receipt)->Result<()>{private_write(path,&serde_json::to_vec_pretty(receipt)?)}
+
 fn created_id<'a>(value:&'a Value,entity:&str,key:&str)->Result<&'a str>{
     value["result"][entity][key].as_str().with_context(||format!("Herdr did not return the new {entity} {key}"))
 }
 
 pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Result<HireResult>{
     let world=store.world(world_id)?;
+    let path=receipt_path(store,world_id,&input.request_id)?;
+    if path.exists(){
+        let previous:Receipt=serde_json::from_slice(&fs::read(&path)?)?;
+        anyhow::ensure!(previous.input==input,"Hire request ID belongs to different details");
+        if previous.state=="prompt_submitted" {
+            return Ok(HireResult{workspace_id:previous.workspace_id.context("Hire receipt missing workspace")?,pane_id:previous.pane_id.context("Hire receipt missing pane")?,agent:input.name,task_submitted:true})
+        }
+        anyhow::bail!("Hire request may have changed Herdr (state: {}{}). Inspect the session before starting another request",previous.state,previous.pane_id.map(|pane|format!(", pane: {pane}")).unwrap_or_default())
+    }
     anyhow::ensure!(input.name.len()<=32&&input.name.chars().next().is_some_and(|c|c.is_ascii_lowercase())&&input.name.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c=='_'||c=='-'),"Agent name must be 1–32 lowercase letters, digits, hyphens or underscores, starting with a letter");
     anyhow::ensure!(["codex","claude"].contains(&input.kind.as_str()),"Choose Codex or Claude");
     anyhow::ensure!(!input.task.trim().is_empty()&&input.task.len()<=20_000,"Task must be 1–20,000 characters");
@@ -37,25 +62,61 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     let cwd=cwd.to_str().context("Working directory must be UTF-8")?;
     let snapshot=herdr.snapshot(&world.session).await?;
     anyhow::ensure!(!snapshot["agents"].as_array().is_some_and(|agents|agents.iter().any(|agent|agent["name"]==input.name)),"Agent name is already in use");
-
     let new_room=input.workspace.as_deref().is_none_or(str::is_empty);
-    let (workspace_id,pane_id)=if let Some(existing)=input.workspace.as_deref().filter(|id|!id.is_empty()) {
+    if let Some(existing)=input.workspace.as_deref().filter(|id|!id.is_empty()) {
         anyhow::ensure!(snapshot["workspaces"].as_array().is_some_and(|spaces|spaces.iter().any(|space|space["workspace_id"]==existing)),"Workspace is not in this Herdr session");
+    }else{
+        anyhow::ensure!(!input.goal.trim().is_empty()&&input.goal.trim().len()<=100,"New department goal must be 1–100 characters");
+    }
+    let dir=path.parent().unwrap();fs::create_dir_all(dir)?;
+    for entry in fs::read_dir(dir)? {
+        let file=entry?.path();
+        if file.extension().is_some_and(|extension|extension=="json") {
+            let previous:Receipt=serde_json::from_slice(&fs::read(file)?)?;
+            anyhow::ensure!(previous.state=="prompt_submitted"||previous.input.name!=input.name,"A previous hire for this agent may have changed Herdr; inspect it before starting another request");
+        }
+    }
+    let mut receipt=Receipt{input:input.clone(),state:"preparing".into(),workspace_id:None,pane_id:None};
+    save(&path,&receipt)?;
+
+    let (workspace_id,pane_id)=if let Some(existing)=input.workspace.as_deref().filter(|id|!id.is_empty()) {
         let result=herdr.json(Some(&world.session),&["tab","create","--workspace",&existing,"--cwd",cwd,"--label",&input.name,"--no-focus"]).await?;
         (existing.to_owned(),created_id(&result,"root_pane","pane_id")?.to_owned())
     }else{
         let label=input.goal.trim();
-        anyhow::ensure!(!label.is_empty()&&label.len()<=100,"New department goal must be 1–100 characters");
         let result=herdr.json(Some(&world.session),&["workspace","create","--cwd",cwd,"--label",label,"--no-focus"]).await?;
         (created_id(&result,"workspace","workspace_id")?.to_owned(),created_id(&result,"root_pane","pane_id")?.to_owned())
     };
+    receipt.workspace_id=Some(workspace_id.clone());receipt.pane_id=Some(pane_id.clone());receipt.state="layout_created".into();save(&path,&receipt)?;
     store.reconcile_rooms(world_id,&[workspace_id.clone()])?;
     if new_room {store.room_goal(world_id,&workspace_id,&input.goal)?;}
     herdr.json_timeout(Some(&world.session),&["agent","start",&input.name,"--kind",&input.kind,"--pane",&pane_id],Duration::from_secs(90)).await
         .with_context(||format!("Workspace {workspace_id}, pane {pane_id} were created, but the agent did not start; inspect the shell pane before retrying"))?;
+    receipt.state="agent_started".into();save(&path,&receipt)?;
     let goal=store.world(world_id)?.rooms.into_iter().find(|room|room.workspace_id==workspace_id).map(|room|room.goal).unwrap_or_default();
     let prompt=if goal.is_empty(){input.task.clone()}else{format!("Department goal: {goal}\n\nFirst task:\n{}",input.task.trim())};
     herdr.json(Some(&world.session),&["agent","prompt",&input.name,&prompt]).await
         .with_context(||format!("Agent {} started in pane {pane_id}, but the task was not submitted; visit the pane to continue",input.name))?;
+    receipt.state="prompt_submitted".into();save(&path,&receipt)?;
     Ok(HireResult{workspace_id,pane_id,agent:input.name,task_submitted:true})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn completed_hire_replay_does_not_call_herdr(){
+        let temp=tempfile::tempdir().unwrap();
+        let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Test","lab").unwrap();
+        let input=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,name:"engineer".into(),kind:"codex".into(),cwd:"/tmp".into(),goal:"Test goal".into(),task:"Test task".into()};
+        let path=receipt_path(&store,&world.id,&input.request_id).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        save(&path,&Receipt{input:input.clone(),state:"prompt_submitted".into(),workspace_id:Some("w2".into()),pane_id:Some("w2:p1".into())}).unwrap();
+        let missing_herdr=Herdr{binary:"/nonexistent-herdr".into(),config:None,state:None};
+        let result=hire(&store,&missing_herdr,&world.id,input.clone()).await.unwrap();
+        assert_eq!(result.pane_id,"w2:p1");
+        let mut changed=input;changed.task="Different task".into();
+        assert!(hire(&store,&missing_herdr,&world.id,changed).await.is_err());
+    }
 }

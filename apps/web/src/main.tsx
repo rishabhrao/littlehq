@@ -32,6 +32,7 @@ function App(){
  const [adding,setAdding]=useState(false);
  const [hiring,setHiring]=useState(false);
  const [hireBusy,setHireBusy]=useState(false);
+ const [hireRequestId,setHireRequestId]=useState(()=>crypto.randomUUID());
  const [hireWorkspace,setHireWorkspace]=useState('');
  const [hireName,setHireName]=useState('');
  const [hireKind,setHireKind]=useState('codex');
@@ -61,9 +62,9 @@ function App(){
   }finally{inFlight=false}};
   poll();const timer=setInterval(poll,2500);return()=>{active=false;clearInterval(timer)}
  },[worldId,connected]);
- const switchWorld=(id:string)=>{setSelected(null);setQuickPane(null);setEditingRoom(null);setHiring(false);setBoardOpen(false);setWorklogOpen(false);setAssistantOpen(false);setSnapshot(null);setSceneState('loading');setLastObserved(null);setAttention([]);setWorldId(id);localStorage.setItem(storageKey,id)};
+ const switchWorld=(id:string)=>{setSelected(null);setQuickPane(null);setEditingRoom(null);setHiring(false);setHireRequestId(crypto.randomUUID());setBoardOpen(false);setWorklogOpen(false);setAssistantOpen(false);setSnapshot(null);setSceneState('loading');setLastObserved(null);setAttention([]);setWorldId(id);localStorage.setItem(storageKey,id)};
  const create=async()=>{if(!name.trim()||!session)return;try{const created=await api<World>('/worlds','POST',{name,session});setAdding(false);setName('');await refresh();switchWorld(created.id)}catch(e){setError((e as Error).message)}};
- const hire=async()=>{if(!world)return;setHireBusy(true);setError('');try{await api(`/worlds/${world.id}/staff`,'POST',{workspace:hireWorkspace||null,name:hireName,kind:hireKind,cwd:hireCwd,goal:hireGoal,task:hireTask});setHiring(false);setHireName('');setHireGoal('');setHireTask('')}catch(e){setError((e as Error).message)}finally{setHireBusy(false)}};
+ const hire=async()=>{if(!world)return;setHireBusy(true);setError('');try{await api(`/worlds/${world.id}/staff`,'POST',{request_id:hireRequestId,workspace:hireWorkspace||null,name:hireName,kind:hireKind,cwd:hireCwd,goal:hireGoal,task:hireTask});setHiring(false);setHireRequestId(crypto.randomUUID());setHireName('');setHireGoal('');setHireTask('')}catch(e){setError((e as Error).message)}finally{setHireBusy(false)}};
  const dnd=async()=>{if(!world)return;try{const changed=await api<World>(`/worlds/${world.id}/dnd`,'PATCH',{enabled:!world.dnd});setWorlds(list=>list.map(w=>w.id===changed.id?changed:w))}catch(e){setError((e as Error).message)}};
  const saveRoomGoal=async()=>{if(!world||!editingRoom)return;try{const changed=await api<World>(`/worlds/${world.id}/rooms/${encodeURIComponent(editingRoom)}`,'PATCH',{goal:roomGoal});setWorlds(list=>list.map(w=>w.id===changed.id?changed:w));setEditingRoom(null)}catch(e){setError((e as Error).message)}};
  const mark=async(item:Attention,state:'dismissed'|'resolved'|'pending')=>{if(!world)return;try{await api(`/worlds/${world.id}/attention/${item.id}`,'PATCH',{state});setAttention(items=>state==='resolved'?items.filter(x=>x.id!==item.id):items.map(x=>x.id===item.id?{...x,state}:x))}catch(e){setError((e as Error).message)}};
