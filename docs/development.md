@@ -29,6 +29,8 @@ For a direct owner request, a configured assistant can use the bundled `hire` co
 
 The assistant can also assign a planned card on direct request with `littlehq-service --data-dir <root> assign --world <world-id> --task <card-id> --pane <pane-id>`. This uses the same receipt as the board UI; inspect a submitted or uncertain result before trying another task. See [ADR 0005](decisions/0005-assistant-assignment.md).
 
+The CEO dashboard's **Open real Chrome** button makes an authenticated, owner-clicked macOS handoff to the existing Google Chrome app. It does not mirror Chrome or read tabs; see [ADR 0007](decisions/0007-chrome-handoff.md). Do not use personal Chrome as an integration-test fixture.
+
 ## Repository layout
 
 ```text

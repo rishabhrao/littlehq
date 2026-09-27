@@ -5,7 +5,7 @@ A living office for your AI agents.
 Little HQ is a spatial workspace where you can see what your Herdr agents are doing, notice who needs you, and step into their real terminals. Each Herdr session is a world, each workspace is a department, and each pane gets a desk.
 Department identity and goal labels are saved in the world’s local JSON file, so a workspace keeps its place when Herdr changes the order of its workspaces.
 
-**Status: early runnable prototype.** The live office, authenticated local service, macOS shell, individual and tiled department terminal entry, agent quick updates, basic attention queue, and Markdown task board work. Worklog intake, direct agent hiring, and an optional Herdr-pane assistant have first usable flows. Richer office design, autonomous staffing, and broader lifecycle handling are in progress. There is no public release yet.
+**Status: early runnable macOS prototype.** The Three.js office observes existing Herdr sessions, preserves room goals, and opens individual panes or a tiled department view. A local attention queue brings agent reports to the CEO door; the TV dashboard, DND door and nap mode, return briefing, and archive floor provide direct ways to review work. Per-world Markdown boards support topics, priorities, renaming, assignment, and owner-accepted completion. An optional visible assistant reads a local briefing and can hire or assign workers when directly asked. Worklog intake can turn a selected transcript and screenshots into reviewable task proposals. Chrome has an external handoff from the TV; live mirroring is still a separate investigation. There is no public release yet.
 
 ## Start here
 
@@ -24,6 +24,8 @@ Install Nix with flakes enabled, then run `nix develop`. The shell supplies Node
 For browser development, run `cargo run -p littlehq-service` and `pnpm dev` in separate Nix shells. Run `cargo run -p littlehq-service -- --print-url` to get a private launch link for `http://127.0.0.1:43170`; Vite uses port `43171`. The service discovers running Herdr sessions and never launches or stops their workers.
 
 Worklog is optional. Install its CLI separately and leave its existing library and app in place; Little HQ looks for `~/.local/bin/worklog` or `worklog` on `PATH`, with `LITTLEHQ_WORKLOG` as an override. The Worklog view can send a selected transcript and up to six timestamped screenshots to the Assistant room for review. The Assistant room binds an existing Herdr agent pane; all assistant reasoning occurs there.
+
+The debug app is for local development. It has been exercised with isolated synthetic Herdr/Worklog data; real-session terminal control, permission-gated Chrome mirroring, signed distribution, and clean-machine onboarding still need validation. Closing Little HQ leaves Herdr workers running.
 
 ## Data and documentation
 

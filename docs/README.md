@@ -1,6 +1,6 @@
 # Documentation
 
-These documents describe Little HQ's foundation and accepted engineering principles. They do not claim the application or its integrations exist yet.
+These documents describe the runnable macOS prototype, its boundaries, and the product still being built. Implemented behavior and future ideas are labelled separately.
 
 | Document | Purpose |
 | --- | --- |
@@ -12,4 +12,4 @@ These documents describe Little HQ's foundation and accepted engineering princip
 | [Data boundaries](data-boundaries.md) | Source, private planning, and user runtime separation |
 | [Decisions](decisions/README.md) | How accepted architectural decisions are recorded |
 
-Private roadmaps, exploratory ideas, feature inventories, and the maintainer's development backlog live outside this checkout. Add concrete implementation documentation as the application is built. Keep aspirations labelled as such.
+Private roadmaps, exploratory ideas, feature inventories, and the maintainer's development backlog live outside this checkout. Keep aspirations labelled as such, and update implementation contracts alongside code.
