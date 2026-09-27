@@ -99,3 +99,4 @@
 
 .fpv-loading{position:absolute;inset:0;display:grid;place-items:center;z-index:4;background:radial-gradient(circle at 50% 45%,#1d2826,#0d1413);color:#e8dfcc;font:600 13px Manrope;letter-spacing:.14em;pointer-events:none}.fpv-loading span{display:block;margin-top:10px;width:220px;height:2px;background:#ffffff1f}.fpv-loading i{display:block;height:100%;background:#d7bf8f;transition:width .3s}
 .fpv-stale{position:absolute;top:84px;left:50%;transform:translateX(-50%);z-index:3;background:#3b2a1ee6;border:1px solid #e0a47a88;color:#f7e5d2;padding:9px 16px;border-radius:5px;font-size:12px;pointer-events:none}
+.fpv-perf{position:absolute;top:84px;right:34px;z-index:3;background:#0d1413d9;color:#bfe3c9;font:11px Menlo,monospace;padding:7px 10px;border-radius:4px;pointer-events:none}
