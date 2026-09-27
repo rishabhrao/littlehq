@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{fs, path::{Path, PathBuf}, sync::Mutex};
+use std::{fs, path::{Path, PathBuf}, sync::{Mutex,MutexGuard}};
 use uuid::Uuid;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -53,6 +53,13 @@ fn next_attention_time(tx:&rusqlite::Transaction<'_>,world:&str,terminal:&str,ki
 }
 
 impl Store {
+    fn lock_worlds(&self)->Result<(MutexGuard<'_,()>,fs::File)>{
+        use std::os::unix::fs::OpenOptionsExt;
+        let guard=self.worlds.lock().unwrap();
+        let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600).open(self.root.join("worlds").join(".lock"))?;
+        file.lock()?;
+        Ok((guard,file))
+    }
     pub fn open(root: PathBuf) -> Result<Self> {
         use std::os::unix::fs::PermissionsExt;
         fs::create_dir_all(root.join("worlds"))?;
@@ -105,7 +112,7 @@ impl Store {
         self.worlds()?.into_iter().find(|w| w.id == id).context("World not found")
     }
     pub fn create_world(&self, name: &str, session: &str) -> Result<World> {
-        let _guard = self.worlds.lock().unwrap();
+        let _guard = self.lock_worlds()?;
         anyhow::ensure!(!name.trim().is_empty() && name.len() <= 100, "World name must be 1–100 characters");
         anyhow::ensure!(!session.is_empty() && session.len() <= 100 && !session.starts_with('-') && session.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)), "Invalid session name");
         anyhow::ensure!(!self.worlds()?.iter().any(|w| w.session == session), "This session already has a world");
@@ -119,7 +126,7 @@ impl Store {
         private_write(&path, &serde_json::to_vec_pretty(world)?)
     }
     pub fn dnd(&self, id: &str, enabled: bool, mode: Option<&str>) -> Result<World> {
-        let _guard = self.worlds.lock().unwrap();
+        let _guard = self.lock_worlds()?;
         let mut world = self.world(id)?;
         if enabled {anyhow::ensure!(mode.is_none_or(|value|["door","sleep"].contains(&value)),"Invalid away mode")}
         if enabled && !world.dnd {world.dnd_since=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis())}
@@ -129,7 +136,7 @@ impl Store {
         Ok(world)
     }
     pub fn reconcile_rooms(&self,id:&str,workspace_ids:&[String])->Result<World>{
-        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;let mut changed=false;
+        let _guard=self.lock_worlds()?;let mut world=self.world(id)?;let mut changed=false;
         for workspace_id in workspace_ids {
             anyhow::ensure!(!workspace_id.is_empty()&&workspace_id.len()<=100,"Invalid Herdr workspace ID");
             if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),role:None,archived_at:None,handover:String::new(),handover_updated_at:None,continued_from:None,lead_pane:None});changed=true}
@@ -138,14 +145,14 @@ impl Store {
         Ok(world)
     }
     pub fn room_goal(&self,id:&str,workspace_id:&str,goal:&str)->Result<World>{
-        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
         let goal=goal.trim();
         anyhow::ensure!(goal.len()<=240&&!goal.contains(['\n','\r']),"Room goal must be one line of at most 240 characters");
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         room.goal=goal.into();self.save_world(&world)?;Ok(world)
     }
     pub fn room_role(&self,id:&str,workspace_id:&str,role:&str)->Result<World>{
-        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
         anyhow::ensure!(role=="architect","Unsupported department role");
         anyhow::ensure!(!world.rooms.iter().any(|room|room.role.as_deref()==Some(role)&&room.workspace_id!=workspace_id&&room.archived_at.is_none()),"This world already has an active architect department");
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
@@ -153,13 +160,13 @@ impl Store {
         room.role=Some(role.into());self.save_world(&world)?;Ok(world)
     }
     pub fn room_lead(&self,id:&str,workspace_id:&str,pane:Option<&str>)->Result<World>{
-        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
         anyhow::ensure!(pane.is_none_or(|value|!value.is_empty()&&value.len()<=100),"Invalid point-person pane");
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         room.lead_pane=pane.map(str::to_owned);self.save_world(&world)?;Ok(world)
     }
     pub fn room_archive(&self,id:&str,workspace_id:&str,archived:bool)->Result<World>{
-        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
         if !archived&&world.rooms.iter().any(|room|room.workspace_id==workspace_id&&room.role.as_deref()==Some("architect")){
             anyhow::ensure!(!world.rooms.iter().any(|room|room.workspace_id!=workspace_id&&room.role.as_deref()==Some("architect")&&room.archived_at.is_none()),"This world already has an active architect department");
         }
@@ -169,7 +176,7 @@ impl Store {
         self.save_world(&world)?;Ok(world)
     }
     pub fn room_handover(&self,id:&str,workspace_id:&str,handover:&str)->Result<World>{
-        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
         let handover=handover.trim();
         anyhow::ensure!(handover.len()<=10_000,"Handover must be at most 10,000 bytes");
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
@@ -181,7 +188,7 @@ impl Store {
         Ok(world)
     }
     pub fn room_continuation(&self,id:&str,new_workspace:&str,source_workspace:&str)->Result<World>{
-        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
         anyhow::ensure!(new_workspace!=source_workspace,"A department cannot continue itself");
         let source=world.rooms.iter().find(|room|room.workspace_id==source_workspace).context("Archived source department not found")?;
         anyhow::ensure!(source.archived_at.is_some()&&!source.handover.trim().is_empty(),"Source department needs an archived handover");
@@ -441,6 +448,22 @@ mod tests {
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
         assert!(store.create_world("Test","../personal").is_err());
         store.create_world("Test","lab").unwrap();assert!(store.create_world("Other","lab").is_err());
+    }
+    #[test] fn separate_store_instances_serialize_world_edits(){
+        use std::{sync::mpsc,thread,time::Duration};
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Studio","lab").unwrap();
+        store.reconcile_rooms(&world.id,&["w1".into()]).unwrap();
+        let other=Store::open(temp.path().into()).unwrap();
+        let guard=store.lock_worlds().unwrap();
+        let (started_tx,started_rx)=mpsc::channel();let (done_tx,done_rx)=mpsc::channel();
+        let id=world.id.clone();
+        let worker=thread::spawn(move||{started_tx.send(()).unwrap();done_tx.send(other.room_goal(&id,"w1","Ship the office")).unwrap()});
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err(),"Second store wrote while the world lock was held");
+        drop(guard);
+        assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap().rooms[0].goal,"Ship the office");
+        worker.join().unwrap();
     }
     #[test] fn dnd_keeps_away_start_for_return_briefing(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
