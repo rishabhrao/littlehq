@@ -5,8 +5,9 @@ use std::{fs,path::PathBuf,sync::Mutex};
 use uuid::Uuid;
 
 const SECTIONS:[(&str,&str);3]=[("in_progress","## In Progress"),("planned","## Planned"),("completed","## Completed")];
-#[derive(Serialize)]pub struct Task {pub id:String,pub title:String,pub state:String,pub notes:String}
-#[derive(Serialize)]pub struct Board {pub path:String,pub archive_path:String,pub tasks:Vec<Task>}
+#[derive(Serialize)]pub struct Task {pub id:String,pub title:String,pub state:String,pub notes:String,pub group:Option<String>,pub priority:Option<String>}
+#[derive(Clone,Serialize)]pub struct Group {pub id:String,pub name:String}
+#[derive(Serialize)]pub struct Board {pub path:String,pub archive_path:String,pub tasks:Vec<Task>,pub groups:Vec<Group>}
 pub struct Boards {lock:Mutex<()>}
 impl Boards {
     pub fn new()->Self{Self{lock:Mutex::new(())}}
@@ -35,12 +36,20 @@ impl Boards {
         let mut tasks=parse(&active);
         tasks.extend(parse(&completed));
         ensure_unique_ids(&tasks)?;
-        Ok(Board{path:path.to_string_lossy().into_owned(),archive_path:archive.to_string_lossy().into_owned(),tasks})
+        let groups=parse_groups(&active);
+        ensure_unique_groups(&groups,&tasks)?;
+        Ok(Board{path:path.to_string_lossy().into_owned(),archive_path:archive.to_string_lossy().into_owned(),tasks,groups})
     }
     pub fn add(&self,store:&Store,world:&str,title:&str)->Result<Task>{
         self.add_with_notes(store,world,title,"",None)
     }
     pub fn add_with_notes(&self,store:&Store,world:&str,title:&str,notes:&str,source_key:Option<&str>)->Result<Task>{
+        self.add_task(store,world,title,notes,source_key,None,None)
+    }
+    pub fn add_with_metadata(&self,store:&Store,world:&str,title:&str,group:Option<&str>,priority:Option<&str>)->Result<Task>{
+        self.add_task(store,world,title,"",None,group,priority)
+    }
+    fn add_task(&self,store:&Store,world:&str,title:&str,notes:&str,source_key:Option<&str>,group:Option<&str>,priority:Option<&str>)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         let _file=Self::lock_file(store,world)?;
         let title=title.trim();
@@ -51,20 +60,39 @@ impl Boards {
         let archived=Self::read(&archive,Self::archive_template())?;
         let existing:Vec<Task>=parse(&previous).into_iter().chain(parse(&archived)).collect();
         ensure_unique_ids(&existing)?;
+        let groups=parse_groups(&previous);ensure_unique_groups(&groups,&existing)?;
+        let group=group.unwrap_or("hqrt");
+        anyhow::ensure!(groups.iter().any(|entry|entry.id==group),"Choose a registered board group");
+        let priority_marker=priority.map(priority_marker).transpose()?;
         if let Some(source_key)=source_key {
             if let Some(task)=existing.iter().find(|t|t.notes.lines().find(|line|!line.trim().is_empty()).is_some_and(|line|line.trim()==source_key)) {
-                return Ok(Task{id:task.id.clone(),title:task.title.clone(),state:task.state.clone(),notes:task.notes.clone()})
+                return Ok(Task{id:task.id.clone(),title:task.title.clone(),state:task.state.clone(),notes:task.notes.clone(),group:task.group.clone(),priority:task.priority.clone()})
             }
         }
-        let used:std::collections::HashSet<String>=existing.into_iter().map(|t|t.id).collect();
-        const ALPHABET:&[u8]=b"abcdefghijkmnpqrstuvwxyz23456789";
-        let id=(0..32).map(|_|{let raw=Uuid::new_v4().into_bytes();(0..4).map(|i|ALPHABET[(raw[i] as usize)%ALPHABET.len()] as char).collect::<String>()}).find(|id|id!="hqrt"&&!used.contains(id)).context("Could not allocate a task ID")?;
+        let used:std::collections::HashSet<String>=existing.into_iter().map(|t|t.id).chain(groups.iter().map(|g|g.id.clone())).collect();
+        let id=allocate_id(&used)?;
         let date=chrono::Local::now().format("%Y-%m-%d");
         let body=if notes.trim().is_empty(){String::new()}else{format!("\n{}\n",notes.trim().replace("\r\n","\n").lines().map(|line|format!("  {line}")).collect::<Vec<_>>().join("\n"))};
-        let block=format!("- [ ] {title}\n  🗂 hqrt ➕ {date} 🔗 {id}\n{body}\n");
+        let priority_field=priority_marker.map(|marker|format!(" {marker}")).unwrap_or_default();
+        let block=format!("- [ ] {title}\n  🗂 {group}{priority_field} ➕ {date} 🔗 {id}\n{body}\n");
         let mut next=previous.clone();insert_at_section(&mut next,"planned",&block)?;
         save_if_unchanged(&path,&previous,&next)?;
-        Ok(Task{id,title:title.into(),state:"planned".into(),notes:notes.into()})
+        Ok(Task{id,title:title.into(),state:"planned".into(),notes:notes.into(),group:Some(group.into()),priority:priority.map(str::to_owned)})
+    }
+    pub fn add_group(&self,store:&Store,world:&str,name:&str)->Result<Group>{
+        let _guard=self.lock.lock().unwrap();let _file=Self::lock_file(store,world)?;
+        let name=name.trim();anyhow::ensure!(!name.is_empty()&&name.len()<=60&&!name.contains(['\n','\r','🗂']),"Group name must be one line of at most 60 characters");
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let previous=Self::read(&path,&Self::template(store,world)?)?;
+        let archived=Self::read(&archive,Self::archive_template())?;
+        let tasks:Vec<Task>=parse(&previous).into_iter().chain(parse(&archived)).collect();ensure_unique_ids(&tasks)?;
+        let groups=parse_groups(&previous);ensure_unique_groups(&groups,&tasks)?;
+        if let Some(existing)=groups.iter().find(|group|group.name.eq_ignore_ascii_case(name)){return Ok(existing.clone())}
+        anyhow::ensure!(previous.lines().any(|line|line.trim()=="# 🗂"),"Board group register is missing");
+        let used:std::collections::HashSet<String>=tasks.into_iter().map(|t|t.id).chain(groups.into_iter().map(|g|g.id)).collect();
+        let group=Group{id:allocate_id(&used)?,name:name.into()};
+        let next=format!("{}\n- {} 🗂 {}\n",previous.trim_end(),group.name,group.id);
+        save_if_unchanged(&path,&previous,&next)?;Ok(group)
     }
     pub fn link_source(&self,store:&Store,world:&str,id:&str,source:&str,labels:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
@@ -125,8 +153,26 @@ impl Boards {
             save_if_unchanged(target_path,target,&destination)?;
             save_if_unchanged(source_path,source,&removed)?;
         }
-        Ok(Task{id:id.into(),title,state:state.into(),notes:String::new()})
+        parse(&fs::read_to_string(target_path)?).into_iter().find(|task|task.id==id).with_context(||format!("Moved task {title} could not be read"))
     }
+}
+fn allocate_id(used:&std::collections::HashSet<String>)->Result<String>{
+    const ALPHABET:&[u8]=b"abcdefghijkmnpqrstuvwxyz23456789";
+    (0..32).map(|_|{let raw=Uuid::new_v4().into_bytes();(0..4).map(|i|ALPHABET[(raw[i] as usize)%ALPHABET.len()] as char).collect::<String>()}).find(|id|!used.contains(id)).context("Could not allocate a board ID")
+}
+fn priority_marker(priority:&str)->Result<&'static str>{match priority{"urgent"=>Ok("🔺"),"high"=>Ok("⏫"),"medium"=>Ok("🔼"),"low"=>Ok("🔽"),_=>anyhow::bail!("Invalid task priority")}}
+fn parse_groups(source:&str)->Vec<Group>{
+    let Some((_,register))=source.split_once("\n# 🗂") else{return Vec::new()};
+    register.lines().filter_map(|line|{
+        let (name,id)=line.strip_prefix("- ")?.rsplit_once(" 🗂 ")?;
+        let id=id.trim();if id.len()!=4||!id.chars().all(|c|c.is_ascii_alphanumeric()){return None}
+        Some(Group{id:id.into(),name:name.trim().into()})
+    }).collect()
+}
+fn ensure_unique_groups(groups:&[Group],tasks:&[Task])->Result<()> {
+    let mut ids:std::collections::HashSet<&str>=tasks.iter().map(|task|task.id.as_str()).collect();
+    for group in groups {anyhow::ensure!(ids.insert(&group.id),"Duplicate board ID #{} in the group register",group.id)}
+    Ok(())
 }
 fn ensure_unique_ids(tasks:&[Task])->Result<()> {
     let mut seen=std::collections::HashSet::new();
@@ -134,6 +180,12 @@ fn ensure_unique_ids(tasks:&[Task])->Result<()> {
     Ok(())
 }
 fn extract_id(line:&str)->Option<String>{line.split('🔗').nth(1)?.split_whitespace().next().map(str::to_owned)}
+fn extract_group(line:&str)->Option<String>{line.split('🗂').nth(1)?.split_whitespace().next().map(str::to_owned)}
+fn extract_priority(line:&str)->Option<String>{[("🔺","urgent"),("⏫","high"),("🔼","medium"),("🔽","low")].into_iter().find(|(marker,_)|line.contains(marker)).map(|(_,name)|name.into())}
+fn title_without_fields(line:&str)->String{
+    let start=[" 🗂 "," 🧱 "," 🔀 "," 👤 "," 🔺"," ⏫"," 🔼"," 🔽"," ➕ "," 🛫 "," ⏳ "," 📅 "," ✅ "," ❌ "," 🔗 "].iter().filter_map(|marker|line.find(marker)).min().unwrap_or(line.len());
+    line[..start].trim_end().into()
+}
 fn parse(source:&str)->Vec<Task>{
     let mut section="planned";let mut tasks:Vec<Task>=Vec::new();
     for line in source.lines(){
@@ -141,9 +193,9 @@ fn parse(source:&str)->Vec<Task>{
         if let Some((key,_))=SECTIONS.iter().find(|(_,heading)|line.trim()==*heading){section=key}
         else if line.starts_with("- [")&&line.len()>=6&&line.as_bytes()[4]==b']'{
             let state=match &line[3..4]{"x"|"X"=>"completed","/"=>"in_progress",_=>section};
-            tasks.push(Task{id:String::new(),title:line[6..].to_owned(),state:state.into(),notes:String::new()});
+            tasks.push(Task{id:extract_id(line).unwrap_or_default(),title:title_without_fields(&line[6..]),state:state.into(),notes:String::new(),group:extract_group(line),priority:extract_priority(line)});
         }else if let Some(task)=tasks.last_mut(){
-            if task.id.is_empty(){if let Some(id)=extract_id(line){task.id=id;continue}}
+            if task.id.is_empty(){if let Some(id)=extract_id(line){task.id=id;task.group=extract_group(line);task.priority=extract_priority(line);continue}}
             task.notes.push_str(line);task.notes.push('\n');
         }
     }
@@ -156,7 +208,7 @@ fn extract_block(source:&str,id:&str)->Result<(String,String,String)>{
         if lines[i].starts_with("- ["){
             if let Some(previous)=start{end=i;start=Some(previous);break}
             let next=lines.get(i+1).map(String::as_str).unwrap_or("");
-            if extract_id(next).as_deref()==Some(id){start=Some(i)}
+            if extract_id(&lines[i]).as_deref()==Some(id)||extract_id(next).as_deref()==Some(id){start=Some(i)}
         }else if start.is_some()&&(lines[i].starts_with("## ")||lines[i].starts_with("# 🗂")){end=i;break}
     }
     let start=start.context("Task not found")?;
@@ -177,6 +229,30 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn groups_and_priorities_follow_markdown_without_duplicate_tasks(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let group=boards.add_group(&store,&world.id,"Client launch").unwrap();
+        assert_eq!(boards.add_group(&store,&world.id,"client launch").unwrap().id,group.id);
+        let task=boards.add_with_metadata(&store,&world.id,"Check release",Some(&group.id),Some("high")).unwrap();
+        assert_eq!(task.group.as_deref(),Some(group.id.as_str()));assert_eq!(task.priority.as_deref(),Some("high"));
+        assert!(boards.add_with_metadata(&store,&world.id,"Unknown",Some("xxxx"),None).is_err());
+        assert!(boards.add_with_metadata(&store,&world.id,"Unknown",None,Some("critical")).is_err());
+        boards.move_task(&store,&world.id,&task.id,"in_progress").unwrap();
+        boards.move_task(&store,&world.id,&task.id,"completed").unwrap();
+        let board=boards.board(&store,&world.id).unwrap();
+        assert_eq!(board.groups.iter().filter(|entry|entry.id==group.id).count(),1);
+        let saved=board.tasks.iter().find(|entry|entry.id==task.id).unwrap();
+        assert_eq!(saved.group.as_deref(),Some(group.id.as_str()));assert_eq!(saved.priority.as_deref(),Some("high"));
+        let archive=fs::read_to_string(board.archive_path).unwrap();assert!(archive.contains(&format!("🗂 {} ⏫",group.id)));
+    }
+    #[test]fn one_line_metadata_keeps_title_and_moves_by_stable_id(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let path=Boards::path(&store,&world.id).unwrap();let source=Boards::read(&path,&Boards::template(&store,&world.id).unwrap()).unwrap();
+        let source=source.replace("## Planned\n","## Planned\n\n- [ ] Inspect contract 🗂 hqrt 🔺 ➕ 2026-09-27 🔗 abcd\n");fs::write(&path,source).unwrap();
+        let task=boards.board(&store,&world.id).unwrap().tasks.remove(0);
+        assert_eq!(task.title,"Inspect contract");assert_eq!(task.group.as_deref(),Some("hqrt"));assert_eq!(task.priority.as_deref(),Some("urgent"));
+        let moved=boards.move_task(&store,&world.id,"abcd","in_progress").unwrap();assert_eq!(moved.title,"Inspect contract");
+    }
     #[test]fn move_keeps_notes_and_archives_without_loss(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
         let one=boards.add(&store,&world.id,"First task").unwrap();let two=boards.add(&store,&world.id,"Second task").unwrap();
