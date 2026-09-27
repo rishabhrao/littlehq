@@ -27,7 +27,9 @@ pub struct Proposal {pub id:String,pub pane:String,pub label:String,pub appearan
 #[derive(Deserialize)]
 pub struct ProposalInput {pub id:String,pub pane:String,pub label:String,pub appearance:Appearance}
 #[derive(Serialize)]
-pub struct Listing {pub active:Active,pub proposals:Vec<Proposal>}
+pub struct Listing {pub active:Active,pub proposals:Vec<Proposal>,pub history:Vec<Active>}
+#[derive(Deserialize)]
+pub struct RestoreInput {pub revision:String,pub expected_revision:String}
 
 fn canonical_uuid(value:&str)->bool{Uuid::parse_str(value).is_ok_and(|id|id.to_string()==value)}
 
@@ -46,14 +48,27 @@ fn proposal_path(dir:&Path,id:&str)->Result<PathBuf>{
     anyhow::ensure!(canonical_uuid(id),"Appearance proposal ID must be a canonical lowercase UUID");
     Ok(dir.join("appearance-proposals").join(format!("{id}.json")))
 }
-fn read_active(dir:&Path)->Result<Active>{
-    let path=dir.join("appearance.json");
-    if !path.exists(){return Ok(Active::default())}
-    let active:Active=serde_json::from_slice(&fs::read(&path)?).context("Invalid active appearance")?;
+fn read_active_file(path:&Path)->Result<Active>{
+    let active:Active=serde_json::from_slice(&fs::read(path)?).context("Invalid saved appearance")?;
     active.appearance.validate()?;
     anyhow::ensure!(active.revision=="default"||canonical_uuid(&active.revision),"Invalid active appearance revision");
     anyhow::ensure!(active.source_proposal.as_deref().is_none_or(canonical_uuid),"Invalid applied proposal ID");
     Ok(active)
+}
+fn read_active(dir:&Path)->Result<Active>{
+    let path=dir.join("appearance.json");
+    if !path.exists(){return Ok(Active::default())}
+    read_active_file(&path)
+}
+fn history_path(dir:&Path,revision:&str)->Result<PathBuf>{
+    anyhow::ensure!(revision=="default"||canonical_uuid(revision),"Invalid appearance revision");
+    Ok(dir.join("appearance-history").join(format!("{revision}.json")))
+}
+fn save_history(dir:&Path,current:&Active)->Result<()> {
+    let path=history_path(dir,&current.revision)?;
+    fs::create_dir_all(path.parent().expect("history has parent"))?;
+    if !path.exists(){save(&path,current)?}
+    Ok(())
 }
 fn read_proposal(path:&Path)->Result<Proposal>{
     let proposal:Proposal=serde_json::from_slice(&fs::read(path)?).context("Invalid appearance proposal")?;
@@ -70,7 +85,22 @@ pub fn list(store:&Store,world:&str)->Result<Listing>{
     let active=read_active(&dir)?;let proposal_dir=dir.join("appearance-proposals");let mut proposals=Vec::new();
     if proposal_dir.exists(){for entry in fs::read_dir(proposal_dir)?{let path=entry?.path();if path.extension().is_some_and(|ext|ext=="json"){proposals.push(read_proposal(&path)?);}}}
     proposals.sort_by(|a,b|b.created_at.cmp(&a.created_at).then_with(||b.id.cmp(&a.id)));
-    Ok(Listing{active,proposals})
+    let history_dir=dir.join("appearance-history");let mut history=Vec::new();
+    if history_dir.exists(){for entry in fs::read_dir(history_dir)?{
+        let entry=entry?;let path=entry.path();if path.extension().is_none_or(|ext|ext!="json"){continue}
+        let saved=read_active_file(&path)?;
+        anyhow::ensure!(path.file_stem().and_then(|stem|stem.to_str())==Some(saved.revision.as_str()),"Saved appearance revision does not match its file");
+        history.push((entry.metadata()?.modified()?,saved));
+    }}
+    if active.revision!="default"&&!history.iter().any(|(_,saved)|saved.revision=="default"){
+        history.push((std::time::SystemTime::UNIX_EPOCH,Active::default()));
+    }
+    history.sort_by(|a,b|b.0.cmp(&a.0).then_with(||b.1.revision.cmp(&a.1.revision)));
+    let mut recent:Vec<Active>=history.into_iter().take(20).map(|(_,saved)|saved).collect();
+    if active.revision!="default"&&!recent.iter().any(|saved|saved.revision=="default"){
+        recent.truncate(19);recent.push(Active::default());
+    }
+    Ok(Listing{active,proposals,history:recent})
 }
 pub fn propose(store:&Store,world:&str,input:ProposalInput)->Result<Proposal>{
     input.appearance.validate()?;
@@ -89,15 +119,24 @@ pub fn apply(store:&Store,world:&str,id:&str)->Result<Active>{
     if current.source_proposal.as_deref()==Some(id){if proposal.state!="applied"{proposal.state="applied".into();save(&path,&proposal)?}return Ok(current)}
     anyhow::ensure!(proposal.state=="pending","Proposal is no longer pending");
     anyhow::ensure!(proposal.base_revision==current.revision,"Office appearance changed since this proposal was created; review a new proposal");
-    if current.revision!="default"{
-        let history=dir.join("appearance-history");fs::create_dir_all(&history)?;
-        let previous=history.join(format!("{}.json",current.revision));
-        if !previous.exists(){save(&previous,&current)?}
-    }
+    save_history(&dir,&current)?;
     let active=Active{revision:Uuid::new_v4().to_string(),appearance:proposal.appearance.clone(),source_proposal:Some(id.into())};
     save(&dir.join("appearance.json"),&active)?;
     proposal.state="applied".into();save(&path,&proposal)?;
     Ok(active)
+}
+pub fn restore(store:&Store,world:&str,input:RestoreInput)->Result<Active>{
+    let dir=world_dir(store,world)?;let _guard=lock(&dir)?;
+    let current=read_active(&dir)?;
+    anyhow::ensure!(current.revision==input.expected_revision,"Office appearance changed; refresh before restoring");
+    anyhow::ensure!(current.revision!=input.revision,"That appearance is already active");
+    let path=history_path(&dir,&input.revision)?;
+    let previous=if input.revision=="default"&&!path.exists(){Active::default()}else{read_active_file(&path).context("Saved appearance revision is unavailable")?};
+    anyhow::ensure!(previous.revision==input.revision,"Saved appearance revision does not match its file");
+    save_history(&dir,&current)?;
+    let restored=Active{revision:Uuid::new_v4().to_string(),appearance:previous.appearance,source_proposal:None};
+    save(&dir.join("appearance.json"),&restored)?;
+    Ok(restored)
 }
 pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
     let dir=world_dir(store,world)?;let _guard=lock(&dir)?;let path=proposal_path(&dir,id)?;
@@ -117,6 +156,9 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert_eq!(saved.base_revision,"default");assert_eq!(list(&store,&world.id).unwrap().active.appearance.palette,"sage");
         let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");
         assert_eq!(apply(&store,&world.id,&first_id).unwrap().revision,active.revision);
+        assert_eq!(list(&store,&world.id).unwrap().history[0].revision,"default");
+        fs::remove_file(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history/default.json")).unwrap();
+        assert_eq!(list(&store,&world.id).unwrap().history[0].revision,"default");
         let old=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Old version".into(),appearance:Appearance::default()};
         let old_id=old.id.clone();propose(&store,&world.id,old).unwrap();
         let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into()}};
@@ -124,5 +166,11 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert!(apply(&store,&world.id,&old_id).unwrap_err().to_string().contains("changed"));
         assert!(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history").join(format!("{}.json",active.revision)).exists());
         assert_eq!(reject(&store,&world.id,&old_id).unwrap().state,"rejected");
+        let latest=list(&store,&world.id).unwrap().active;
+        assert!(restore(&store,&world.id,RestoreInput{revision:"default".into(),expected_revision:active.revision}).unwrap_err().to_string().contains("changed"));
+        let restored=restore(&store,&world.id,RestoreInput{revision:"default".into(),expected_revision:latest.revision.clone()}).unwrap();
+        assert_eq!(restored.appearance,Appearance::default());
+        assert_eq!(restored.source_proposal,None);
+        assert_eq!(list(&store,&world.id).unwrap().history.len(),3);
     }
 }
