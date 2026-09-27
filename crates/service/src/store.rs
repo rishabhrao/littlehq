@@ -223,27 +223,27 @@ impl Store {
         for row in rows{let (world,count)=row?;if counts.contains_key(&world){counts.insert(world,count);}}
         Ok(counts)
     }
-    pub fn reception(&self,query:&str,offset:usize,limit:usize)->Result<Reception>{
+    pub fn reception(&self,query:&str,offset:usize,limit:usize,history:bool)->Result<Reception>{
         anyhow::ensure!(query.chars().count()<=120,"Reception search must be at most 120 characters");
         anyhow::ensure!((1..=100).contains(&limit),"Reception page size must be 1–100");
         let mut items=Vec::new();
         let query=query.trim().to_lowercase();
         for world in self.worlds()?{
-            for mut item in self.attention(&world.id)?{
-                if !query.is_empty()&&![world.name.as_str(),item["title"].as_str().unwrap_or(""),item["summary"].as_str().unwrap_or(""),item["kind"].as_str().unwrap_or("")].iter().any(|field|field.to_lowercase().contains(&query)){continue}
+            for mut item in self.attention_rows(&world.id,history,-1)?{
+                if !query.is_empty()&&![world.name.as_str(),item["title"].as_str().unwrap_or(""),item["summary"].as_str().unwrap_or(""),item["kind"].as_str().unwrap_or(""),item["resolution"].as_str().unwrap_or("")].iter().any(|field|field.to_lowercase().contains(&query)){continue}
                 item["world_id"]=json!(world.id);item["world_name"]=json!(world.name);
                 items.push(item);
             }
         }
         let total=items.len();
         let pending_total=items.iter().filter(|item|item["state"]=="pending").count();
-        let parked_total=total-pending_total;
+        let parked_total=items.iter().filter(|item|item["state"]=="dismissed").count();
         let rank=|item:&Value|{
             let state=if item["state"].as_str()==Some("pending"){0}else{1};
             let kind=match item["kind"].as_str().unwrap_or(""){"decision"|"blocked"=>0,"review"=>1,"done"=>2,_=>3};
             (state,kind,item["created"].as_i64().unwrap_or(i64::MAX))
         };
-        items.sort_by_key(rank);
+        if history{items.sort_by_key(|item|std::cmp::Reverse((item["resolved_at"].as_i64().unwrap_or(0),item["id"].as_str().unwrap_or("").to_owned())))}else{items.sort_by_key(rank)}
         let items=items.into_iter().skip(offset).take(limit).collect();
         Ok(Reception{items,total,pending_total,parked_total,offset})
     }
@@ -357,14 +357,16 @@ mod tests {
         let parked=store.report_attention(&first.id,"term1","w1:p1","decision","Parked choice","Later",&[],&Uuid::new_v4().to_string(),None).unwrap();
         store.attention_state(&first.id,parked["id"].as_str().unwrap(),"dismissed",None).unwrap();
         let active=store.report_attention(&second.id,"term2","w1:p2","review","Review now","Ready",&[],&Uuid::new_v4().to_string(),None).unwrap();
-        let reception=store.reception("",0,50).unwrap();assert_eq!(reception.total,2);
+        let reception=store.reception("",0,50,false).unwrap();assert_eq!(reception.total,2);
         assert_eq!(reception.items[0]["id"],active["id"]);assert_eq!(reception.items[0]["world_name"],"Second");
         assert_eq!(reception.items[1]["id"],parked["id"]);assert_eq!(reception.items[1]["world_id"],first.id);
-        assert_eq!(store.reception("",1,1).unwrap().items[0]["id"],parked["id"]);
+        assert_eq!(store.reception("",1,1,false).unwrap().items[0]["id"],parked["id"]);
         store.attention_state(&second.id,active["id"].as_str().unwrap(),"resolved",Some("Accepted")).unwrap();
-        assert_eq!(store.reception("",0,50).unwrap().total,1);
-        let searched=store.reception("parked",0,50).unwrap();assert_eq!(searched.total,1);
+        assert_eq!(store.reception("",0,50,false).unwrap().total,1);
+        let searched=store.reception("parked",0,50,false).unwrap();assert_eq!(searched.total,1);
         assert_eq!(searched.items[0]["id"],parked["id"]);
+        let history=store.reception("accepted",0,50,true).unwrap();assert_eq!(history.total,1);
+        assert_eq!(history.items[0]["id"],active["id"]);
     }
     #[test] fn reception_search_reaches_requests_after_first_hundred(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
@@ -373,11 +375,11 @@ mod tests {
             let title=if index==104{"Need purple approval".to_owned()}else{format!("Review {index}")};
             store.report_attention(&world.id,"term","w1:p1","review",&title,"Ready",&[],&Uuid::new_v4().to_string(),None).unwrap();
         }
-        let later=store.reception("",100,50).unwrap();
+        let later=store.reception("",100,50,false).unwrap();
         assert_eq!(later.total,105);assert_eq!(later.items.len(),5);
-        let found=store.reception("purple",0,50).unwrap();
+        let found=store.reception("purple",0,50,false).unwrap();
         assert_eq!(found.total,1);assert_eq!(found.items[0]["title"],"Need purple approval");
-        assert_eq!(store.reception("studio",0,50).unwrap().total,105);
+        assert_eq!(store.reception("studio",0,50,false).unwrap().total,105);
     }
     #[test] fn worlds_validate_and_do_not_duplicate_sessions() {
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
