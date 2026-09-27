@@ -111,6 +111,8 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/terminal/{terminal}",get(terminal_ws))
         .route("/worlds/{id}/panes/{pane}/updates",axum::routing::post(request_update))
         .route("/worlds/{id}/panes/{pane}/updates/latest",get(latest_update))
+        .route("/worlds/{id}/rooms/{workspace}/updates",axum::routing::post(request_room_update))
+        .route("/worlds/{id}/rooms/{workspace}/updates/latest",get(latest_room_update))
         .route("/worlds/{id}/updates/{update}",get(update_status))
         .route("/worklog/preview",axum::routing::post(worklog_preview))
         .route("/worklog/clip",axum::routing::post(worklog_clip))
@@ -341,6 +343,8 @@ async fn terminal_ws(State(app):State<App>,Path((id,terminal)):Path<(String,Stri
 }
 async fn request_update(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.request(&app.store,&app.herdr,&id,&pane).await?))}
 async fn latest_update(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<Option<updates::Update>>{Ok(Json(app.updates.latest(&app.store,&id,&pane)?))}
+async fn request_room_update(State(app):State<App>,Path((id,workspace)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.request_room(&app.store,&app.herdr,&id,&workspace).await?))}
+async fn latest_room_update(State(app):State<App>,Path((id,workspace)):Path<(String,String)>)->ApiResult<Option<updates::Update>>{Ok(Json(app.updates.latest_room(&app.store,&id,&workspace)?))}
 async fn update_status(State(app):State<App>,Path((id,update)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.read(&app.store,&id,&update)?))}
 async fn observe_worlds(app:App){
     let mut interval=tokio::time::interval(Duration::from_secs(2));
