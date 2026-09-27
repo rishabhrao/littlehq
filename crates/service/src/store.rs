@@ -16,6 +16,9 @@ pub struct World {
     #[serde(default)] pub rooms: Vec<RoomProfile>,
 }
 
+#[derive(Serialize)]
+pub struct WorldListing {pub worlds:Vec<World>,pub warnings:Vec<String>}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub role:Option<String>,#[serde(default)]pub archived_at:Option<u128>,#[serde(default)]pub handover:String,#[serde(default)]pub handover_updated_at:Option<u128>,#[serde(default)]pub continued_from:Option<String>,#[serde(default)]pub lead_pane:Option<String>}
 
@@ -99,23 +102,44 @@ impl Store {
         private_write(&path, token.as_bytes())?;
         Ok(token)
     }
-    pub fn worlds(&self) -> Result<Vec<World>> {
-        let mut worlds: Vec<World> = Vec::new();
+    pub fn worlds_report(&self) -> Result<WorldListing> {
+        let mut worlds: Vec<World> = Vec::new();let mut warnings=Vec::new();
         for entry in fs::read_dir(self.root.join("worlds"))? {
-            let path = entry?.path().join("world.json");
-            if path.is_file() { worlds.push(serde_json::from_slice(&fs::read(&path)?).with_context(|| format!("Invalid world file: {}", path.display()))?); }
+            let entry=entry?;if !entry.file_type()?.is_dir(){continue}let path=entry.path().join("world.json");
+            if !path.is_file(){
+                if Uuid::parse_str(&entry.file_name().to_string_lossy()).is_ok(){
+                    warnings.push(format!("World file is missing: {}",path.display()));
+                }
+                continue
+            }
+            match fs::read(&path).and_then(|bytes|serde_json::from_slice::<World>(&bytes).map_err(std::io::Error::other)){
+                Ok(world) if entry.file_name().to_string_lossy()==world.id&&Uuid::parse_str(&world.id).is_ok_and(|id|id.to_string()==world.id)=>worlds.push(world),
+                Ok(_)=>warnings.push(format!("World ID does not match its directory: {}",path.display())),
+                Err(error)=>warnings.push(format!("Could not read world file {}: {error}",path.display())),
+            }
         }
         worlds.sort_by(|a,b| a.name.cmp(&b.name));
-        Ok(worlds)
+        warnings.sort();
+        Ok(WorldListing{worlds,warnings})
+    }
+    pub fn worlds(&self) -> Result<Vec<World>> {
+        Ok(self.worlds_report()?.worlds)
     }
     pub fn world(&self, id: &str) -> Result<World> {
-        self.worlds()?.into_iter().find(|w| w.id == id).context("World not found")
+        anyhow::ensure!(Uuid::parse_str(id).is_ok_and(|uuid|uuid.to_string()==id),"Invalid world ID");
+        let path=self.root.join("worlds").join(id).join("world.json");
+        let bytes=fs::read(&path).with_context(||format!("World not found: {}",path.display()))?;
+        let world:World=serde_json::from_slice(&bytes).with_context(||format!("Invalid world file: {}",path.display()))?;
+        anyhow::ensure!(world.id==id,"World ID does not match its directory: {}",path.display());
+        Ok(world)
     }
     pub fn create_world(&self, name: &str, session: &str) -> Result<World> {
         let _guard = self.lock_worlds()?;
         anyhow::ensure!(!name.trim().is_empty() && name.len() <= 100, "World name must be 1–100 characters");
         anyhow::ensure!(!session.is_empty() && session.len() <= 100 && !session.starts_with('-') && session.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)), "Invalid session name");
-        anyhow::ensure!(!self.worlds()?.iter().any(|w| w.session == session), "This session already has a world");
+        let registered=self.worlds_report()?;
+        anyhow::ensure!(registered.warnings.is_empty(),"Repair the world files listed in the office warning before registering another session");
+        anyhow::ensure!(!registered.worlds.iter().any(|w| w.session == session), "This session already has a world");
         let world = World { id: Uuid::new_v4().to_string(), name: name.trim().into(), session: session.into(), dnd: false, dnd_since:None, away_mode:None, rooms:Vec::new() };
         fs::create_dir_all(self.root.join("worlds").join(&world.id))?;
         self.save_world(&world)?;
@@ -448,6 +472,24 @@ mod tests {
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
         assert!(store.create_world("Test","../personal").is_err());
         store.create_world("Test","lab").unwrap();assert!(store.create_world("Other","lab").is_err());
+    }
+    #[test] fn damaged_world_file_does_not_hide_other_offices(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let healthy=store.create_world("Healthy","one").unwrap();let damaged=store.create_world("Damaged","two").unwrap();
+        let path=temp.path().join("worlds").join(&damaged.id).join("world.json");
+        let original=fs::read(&path).unwrap();fs::write(&path,b"{broken JSON").unwrap();
+        let listing=store.worlds_report().unwrap();
+        assert_eq!(listing.worlds.len(),1);assert_eq!(listing.worlds[0].id,healthy.id);
+        assert_eq!(listing.warnings.len(),1);assert!(listing.warnings[0].contains(&damaged.id));
+        assert!(store.world(&damaged.id).err().unwrap().to_string().contains("Invalid world file"));
+        assert!(store.create_world("Another","three").is_err());
+        assert_eq!(fs::read(&path).unwrap(),b"{broken JSON");
+        fs::write(&path,original).unwrap();
+        assert!(store.worlds_report().unwrap().warnings.is_empty());
+        fs::remove_file(&path).unwrap();
+        let listing=store.worlds_report().unwrap();
+        assert_eq!(listing.worlds.len(),1);
+        assert!(listing.warnings[0].contains("World file is missing"));
     }
     #[test] fn separate_store_instances_serialize_world_edits(){
         use std::{sync::mpsc,thread,time::Duration};

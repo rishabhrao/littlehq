@@ -64,3 +64,5 @@ The maintainer's active implementation plan explicitly authorizes `cargo test --
 ## Data boundary
 
 Little HQ stores world JSON and a last-known Herdr observation in `~/littlehq/worlds/<id>/`, attention and observed agent states in `~/littlehq/state.sqlite`, and a local bearer token in `~/littlehq/auth.token`. The assistant briefing is at `~/littlehq/assistant/briefing.md`; it marks cached observations as stale during an outage. The root can be changed via `LITTLEHQ_DATA_DIR`. The app never owns Herdr agent processes. Repository and private maintainer plans remain separate from runtime world data.
+
+If a world file cannot be read, the office lists healthy worlds and shows the damaged `world.json` path in a persistent warning. Inspect or repair that file outside Little HQ, then choose **Recheck**; Little HQ does not erase it. New world registration is held until the warning is resolved so an unreadable world cannot be accidentally registered twice under the same Herdr session.
