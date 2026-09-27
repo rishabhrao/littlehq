@@ -99,6 +99,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/{item}/revisions",get(attention_revisions))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/board",get(board))
+        .route("/worlds/{id}/board/paths",get(board_paths))
         .route("/worlds/{id}/groups",axum::routing::post(add_group))
         .route("/worlds/{id}/tasks",axum::routing::post(add_task))
         .route("/worlds/{id}/intakes/{intake}/tasks",axum::routing::post(add_intake_tasks))
@@ -222,6 +223,7 @@ async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&Attenti
 #[derive(Deserialize)]struct AttentionUpdate{state:String,#[serde(default)]note:Option<String>}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}
 async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Board>{Ok(Json(app.boards.board(&app.store,&id)?))}
+async fn board_paths(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::BoardPaths>{Ok(Json(board::Boards::paths(&app.store,&id)?))}
 #[derive(Deserialize)]struct NewTask{title:String,group:Option<String>,priority:Option<String>}
 async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add_with_metadata(&app.store,&id,&input.title,input.group.as_deref(),input.priority.as_deref())?))}
 #[derive(Deserialize)]struct NewGroup{name:String}

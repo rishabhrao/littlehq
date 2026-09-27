@@ -8,6 +8,7 @@ const SECTIONS:[(&str,&str);3]=[("in_progress","## In Progress"),("planned","## 
 #[derive(Serialize)]pub struct Task {pub id:String,pub title:String,pub state:String,pub notes:String,pub group:Option<String>,pub priority:Option<String>}
 #[derive(Clone,Serialize)]pub struct Group {pub id:String,pub name:String}
 #[derive(Serialize)]pub struct Board {pub path:String,pub archive_path:String,pub tasks:Vec<Task>,pub groups:Vec<Group>,pub warnings:Vec<String>}
+#[derive(Serialize)]pub struct BoardPaths {pub active:String,pub archive:String}
 pub struct Boards {lock:Mutex<()>}
 impl Boards {
     pub fn new()->Self{Self{lock:Mutex::new(())}}
@@ -21,6 +22,9 @@ impl Boards {
     }
     fn path(store:&Store,world:&str)->Result<PathBuf>{store.world(world)?;Ok(store.root.join("worlds").join(world).join("Backlog.md"))}
     fn archive_path(store:&Store,world:&str)->Result<PathBuf>{store.world(world)?;Ok(store.root.join("worlds").join(world).join("Backlog.completed.md"))}
+    pub fn paths(store:&Store,world:&str)->Result<BoardPaths>{
+        Ok(BoardPaths{active:Self::path(store,world)?.to_string_lossy().into_owned(),archive:Self::archive_path(store,world)?.to_string_lossy().into_owned()})
+    }
     fn read(path:&PathBuf,initial:&str)->Result<String>{if !path.exists(){private_write(path,initial.as_bytes())?}Ok(fs::read_to_string(path)?)}
     fn template(store:&Store,world:&str)->Result<String>{
         let name=store.world(world)?.name;
@@ -416,6 +420,7 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         let duplicate=format!("# Completed work\n\n## Completed\n\n- [x] Review evidence\n  🗂 hqrt 🔗 {}\n",task.id);
         fs::write(&archive,&duplicate).unwrap();
         let error=boards.board(&store,&world.id).err().unwrap().to_string();assert!(error.contains("Duplicate task ID"));assert!(error.contains("Backlog.md:"));assert!(error.contains("Backlog.completed.md:"));
+        let paths=Boards::paths(&store,&world.id).unwrap();assert_eq!(paths.active,active.to_string_lossy());assert_eq!(paths.archive,archive.to_string_lossy());
         assert!(boards.move_task(&store,&world.id,&task.id,"completed").is_err());
         assert!(boards.add(&store,&world.id,"Another task").is_err());
         assert_eq!(fs::read_to_string(active).unwrap(),original);
