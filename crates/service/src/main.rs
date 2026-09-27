@@ -11,7 +11,7 @@ use axum::{extract::{Path, Query, State, WebSocketUpgrade, Request}, http::{Stat
 use clap::{Parser,Subcommand};
 use serde::Deserialize;
 use serde_json::{json,Value};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{io::Read,path::{Path as FilePath,PathBuf}, sync::Arc, time::Duration};
 use store::{Store,World};
 use tower_http::{cors::CorsLayer, services::{ServeDir,ServeFile}};
 
@@ -33,11 +33,17 @@ struct Args {
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
 }
 #[derive(Clone)]
-struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
+struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>}
 struct ApiError(anyhow::Error);
 impl<E:Into<anyhow::Error>> From<E> for ApiError {fn from(e:E)->Self{Self(e.into())}}
 impl IntoResponse for ApiError {fn into_response(self)->Response{(StatusCode::BAD_REQUEST,Json(json!({"error":self.0.to_string()}))).into_response()}}
 type ApiResult<T> = Result<Json<T>,ApiError>;
+
+fn binary_fingerprint(path:&FilePath)->anyhow::Result<String>{
+    let mut file=std::fs::File::open(path)?;let mut buffer=[0u8;8192];let mut value=0xcbf29ce484222325u64;
+    loop {let count=file.read(&mut buffer)?;if count==0{break}for byte in &buffer[..count]{value=(value^u64::from(*byte)).wrapping_mul(0x100000001b3)}}
+    Ok(format!("{value:016x}"))
+}
 
 #[tokio::main]
 async fn main()->anyhow::Result<()> {
@@ -67,10 +73,12 @@ async fn main()->anyhow::Result<()> {
     }
     let token=store.token()?;
     if args.print_url {println!("http://127.0.0.1:{}/#token={}",args.port,token);return Ok(())}
+    let fingerprint=binary_fingerprint(&std::env::current_exe()?)?;
+    let (shutdown,mut shutdown_rx)=tokio::sync::watch::channel(false);
     let origin=format!("http://127.0.0.1:{}",args.port);
     let assistant=Arc::new(assistant::Assistant::new(&store)?);
     let updates=Arc::new(updates::Updates::new(&store));
-    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr};
+    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr,shutdown};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/sessions",get(sessions))
@@ -109,16 +117,17 @@ async fn main()->anyhow::Result<()> {
         .route("/assistant/intakes/{id}",get(assistant_intake_status))
         .route("/assistant/intakes/{id}/source",get(assistant_intake_source))
         .route("/assistant/terminal",get(assistant_terminal))
+        .route("/service/stop",axum::routing::post(stop_service))
         .route_layer(middleware::from_fn_with_state(app.clone(),authenticate));
     let cors=CorsLayer::new().allow_origin([origin.parse::<HeaderValue>()?,HeaderValue::from_static("http://127.0.0.1:43171")]).allow_headers([header::AUTHORIZATION,header::CONTENT_TYPE]).allow_methods([axum::http::Method::GET,axum::http::Method::POST,axum::http::Method::PATCH,axum::http::Method::PUT]);
     let router=Router::new().nest("/api",api)
-        .route("/health",get(||async{Json(json!({"app":"littlehq","version":env!("CARGO_PKG_VERSION")}))}))
+        .route("/health",get(move||{let fingerprint=fingerprint.clone();async move{Json(json!({"app":"littlehq","version":env!("CARGO_PKG_VERSION"),"binary_fingerprint":fingerprint}))}}))
         .fallback_service(ServeDir::new(&args.web_dir).not_found_service(ServeFile::new(args.web_dir.join("index.html"))))
         .layer(cors).with_state(app.clone());
     tokio::spawn(observe_worlds(app));
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,args.port)).await?;
     eprintln!("Little HQ service listening at {origin}; private data is separate from the application.");
-    axum::serve(listener,router).await?;
+    axum::serve(listener,router).with_graceful_shutdown(async move {let _=shutdown_rx.changed().await;}).await?;
     Ok(())
 }
 async fn authenticate(State(app):State<App>,request:Request,next:Next)->Response {
@@ -129,6 +138,10 @@ async fn authenticate(State(app):State<App>,request:Request,next:Next)->Response
     let socket_token=request.headers().get(header::SEC_WEBSOCKET_PROTOCOL).and_then(|h|h.to_str().ok()).and_then(|h|h.split(',').map(str::trim).find_map(|v|v.strip_prefix("auth.")));
     if !bearer.or(socket_token).is_some_and(|t|constant_equal(t.as_bytes(),app.token.as_bytes())) {return StatusCode::UNAUTHORIZED.into_response()}
     next.run(request).await
+}
+async fn stop_service(State(app):State<App>)->ApiResult<Value>{
+    app.shutdown.send(true).map_err(|_|anyhow::anyhow!("Service shutdown channel is closed"))?;
+    Ok(Json(json!({"stopping":true,"workers":"unaffected"})))
 }
 fn origin_allowed(value:&str,own:&str)->bool {value==own || value=="http://127.0.0.1:43171"}
 fn constant_equal(a:&[u8],b:&[u8])->bool{if a.len()!=b.len(){return false}a.iter().zip(b).fold(0u8,|v,(a,b)|v|(a^b))==0}

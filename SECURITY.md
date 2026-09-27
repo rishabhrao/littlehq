@@ -1,6 +1,6 @@
 # Security
 
-Little HQ is in its foundation stage and has no supported application release. Its intended integrations may expose terminal sessions, agent conversations, task boards, recordings, screenshots, and browser windows. Handle all such data as private.
+Little HQ is an early local prototype with no supported application release. Its integrations may expose terminal sessions, agent conversations, task boards, recordings, screenshots, and eventually browser windows. Handle all such data as private.
 
 ## Report a vulnerability
 
@@ -16,7 +16,7 @@ There is currently no published response-time or supported-version commitment.
 - Keep secrets out of logs, screenshots, fixtures, Markdown task files, and exports. Avoid retaining raw terminal output when structured state is enough.
 - Do not enable telemetry, external publication, or broad capture as an incidental side effect of development.
 - Do not directly mutate another application's private database. Prefer its supported interface and record the outcome.
-- A future local service must define its authentication and origin boundaries before exposing control endpoints. Loopback alone is not an authorization design.
+- The current loopback service requires a private bearer token for API control, restricts browser origins, and checks token access before a desktop service handoff. Its authenticated stop endpoint affects only the Little HQ service; Herdr owns worker processes. Loopback alone is not an authorization design.
 - Define retention, export, deletion, and recovery rules alongside any persisted user data.
 
-Threat modelling and concrete permissions belong with the integration implementation; this document describes requirements, not protections already implemented.
+Threat modelling and concrete permissions remain part of each integration. The controls above describe the current prototype, not a security certification.

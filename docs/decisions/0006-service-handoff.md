@@ -1,0 +1,9 @@
+# ADR 0006 — Desktop service build handoff
+
+Status: accepted for the macOS prototype (2026-09-27).
+
+Closing the Little HQ window leaves its local service and Herdr workers running. On a later app launch, port 43170 may still hold an older Little HQ service. Reusing it with a newer web bundle can give the window and API different behavior. The desktop now fingerprints its bundled service executable and compares that value with the `/health` response before attaching. This fingerprint is a build-coherence check, not authentication; the private bearer token still proves access to the intended data root through an authenticated worlds request.
+
+If the port is free, the app starts its bundled service. If the port holds the same Little HQ build and data root, it reuses it. If it holds a different Little HQ build with the same data root, the app calls the token-protected `POST /api/service/stop`, waits for the old listener to exit, then starts the bundled service. That endpoint stops only Little HQ's local service; it does not stop or delete Herdr sessions, agents, Markdown boards, or world data. A foreign process, a different data root, or an older Little HQ service without the stop endpoint produces a clear startup error instead of attaching to the wrong process.
+
+The first implementation uses a small deterministic 64-bit binary fingerprint, which is sufficient to detect accidental build mismatches but is not a cryptographic trust claim. An isolated service test checked the fingerprint against the built executable, rejected an unauthenticated stop, and confirmed an authenticated stop exited with a live terminal WebSocket connected. An isolated desktop test also launched against a synthetic older binary on the same data root: the old service exited and the desktop started its bundled binary. Handoff from an older installed app remains to be exercised before release.
