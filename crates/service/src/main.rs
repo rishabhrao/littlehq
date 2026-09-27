@@ -310,8 +310,8 @@ async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&Attenti
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}
 async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Board>{Ok(Json(app.boards.board(&app.store,&id)?))}
 async fn board_paths(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::BoardPaths>{Ok(Json(board::Boards::paths(&app.store,&id)?))}
-#[derive(Deserialize)]struct NewTask{title:String,group:Option<String>,priority:Option<String>}
-async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add_with_metadata(&app.store,&id,&input.title,input.group.as_deref(),input.priority.as_deref())?))}
+#[derive(Deserialize)]struct NewTask{title:String,#[serde(default)]notes:String,group:Option<String>,priority:Option<String>}
+async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add_with_details(&app.store,&id,&input.title,&input.notes,input.group.as_deref(),input.priority.as_deref())?))}
 #[derive(Deserialize)]struct NewGroup{name:String}
 async fn add_group(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewGroup>)->ApiResult<board::Group>{Ok(Json(app.boards.add_group(&app.store,&id,&input.name)?))}
 #[derive(Deserialize)]struct TaskMetadata{group:String,priority:Option<String>}

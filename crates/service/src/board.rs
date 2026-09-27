@@ -52,8 +52,8 @@ impl Boards {
     pub fn add_with_notes(&self,store:&Store,world:&str,title:&str,notes:&str,source_key:Option<&str>)->Result<Task>{
         self.add_task(store,world,title,notes,source_key,None,None)
     }
-    pub fn add_with_metadata(&self,store:&Store,world:&str,title:&str,group:Option<&str>,priority:Option<&str>)->Result<Task>{
-        self.add_task(store,world,title,"",None,group,priority)
+    pub fn add_with_details(&self,store:&Store,world:&str,title:&str,notes:&str,group:Option<&str>,priority:Option<&str>)->Result<Task>{
+        self.add_task(store,world,title,notes,None,group,priority)
     }
     fn add_task(&self,store:&Store,world:&str,title:&str,notes:&str,source_key:Option<&str>,group:Option<&str>,priority:Option<&str>)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
@@ -335,14 +335,24 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn new_card_details_are_markdown_backed(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let notes="Explain the handoff.\n- [ ] Keep this checklist in the task.";
+        let task=boards.add_with_details(&store,&world.id,"Prepare walkthrough",notes,Some("hqrt"),Some("high")).unwrap();
+        let board=boards.board(&store,&world.id).unwrap();let saved=board.tasks.iter().find(|entry|entry.id==task.id).unwrap();
+        assert_eq!(saved.title,"Prepare walkthrough");assert_eq!(saved.priority.as_deref(),Some("high"));
+        assert!(saved.notes.contains("Explain the handoff."));assert!(saved.notes.contains("- [ ] Keep this checklist in the task."));
+        assert_eq!(board.tasks.len(),1);
+        assert!(fs::read_to_string(board.path).unwrap().contains("  - [ ] Keep this checklist in the task."));
+    }
     #[test]fn groups_and_priorities_follow_markdown_without_duplicate_tasks(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
         let group=boards.add_group(&store,&world.id,"Client launch").unwrap();
         assert_eq!(boards.add_group(&store,&world.id,"client launch").unwrap().id,group.id);
-        let task=boards.add_with_metadata(&store,&world.id,"Check release",Some(&group.id),Some("high")).unwrap();
+        let task=boards.add_with_details(&store,&world.id,"Check release","",Some(&group.id),Some("high")).unwrap();
         assert_eq!(task.group.as_deref(),Some(group.id.as_str()));assert_eq!(task.priority.as_deref(),Some("high"));
-        assert!(boards.add_with_metadata(&store,&world.id,"Unknown",Some("xxxx"),None).is_err());
-        assert!(boards.add_with_metadata(&store,&world.id,"Unknown",None,Some("critical")).is_err());
+        assert!(boards.add_with_details(&store,&world.id,"Unknown","",Some("xxxx"),None).is_err());
+        assert!(boards.add_with_details(&store,&world.id,"Unknown","",None,Some("critical")).is_err());
         boards.move_task(&store,&world.id,&task.id,"in_progress").unwrap();
         boards.move_task(&store,&world.id,&task.id,"completed").unwrap();
         let board=boards.board(&store,&world.id).unwrap();
@@ -368,7 +378,7 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
     }
     #[test]fn title_edit_preserves_fields_notes_and_archived_card(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
-        let task=boards.add_with_metadata(&store,&world.id,"Original title",None,Some("high")).unwrap();
+        let task=boards.add_with_details(&store,&world.id,"Original title","",None,Some("high")).unwrap();
         let path=Boards::path(&store,&world.id).unwrap();let text=fs::read_to_string(&path).unwrap();
         fs::write(&path,text.replace(&format!("🔗 {}\n",task.id),&format!("🔗 {}\n  Keep this evidence.\n",task.id))).unwrap();
         assert!(boards.set_title(&store,&world.id,&task.id,"Stale title","Wrong").is_err());
