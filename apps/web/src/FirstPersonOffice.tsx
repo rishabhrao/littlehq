@@ -363,13 +363,13 @@ function HallEnd({z,wall,name}:{z:number;wall:THREE.Material;name:string}){
  </group>;
 }
 function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,onLock,onRoom}:{layout:OfficeLayout;actions:Map<string,Action>;active:boolean;focus:{current:Focus|null};reducedMotion:boolean;storageKey:string;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void}){
- const {camera,gl,scene}=useThree();const keys=useRef(new Set<string>());const yaw=useRef(1.8);const pitch=useRef(0);const near=useRef<Action|null>(null);const dragging=useRef(false);
+ const {camera,gl,scene}=useThree();const keys=useRef(new Set<string>());const yaw=useRef(.12);const pitch=useRef(0);const near=useRef<Action|null>(null);const dragging=useRef(false);
  const raycaster=useMemo(()=>{const caster=new THREE.Raycaster();caster.far=3.6;return caster},[]);
  const probe=useRef(0);const room=useRef<string|null>(null);const saved=useRef(0);
  const tween=useRef<{from:THREE.Vector3;to:THREE.Vector3;fromYaw:number;toYaw:number;fromPitch:number;toPitch:number;start:number;duration:number;then?:()=>void}|null>(null);
  const home=useRef<{position:THREE.Vector3;yaw:number;pitch:number}|null>(null);
  useEffect(()=>{
-  camera.rotation.order='YXZ';camera.position.set(2.55,1.68,6.55);
+  camera.rotation.order='YXZ';camera.position.set(.9,1.68,6.4);pitch.current=-.06;
   try{const stored=JSON.parse(sessionStorage.getItem(storageKey)||'null');if(stored&&zoneAt(stored.x,stored.z,layout)){camera.position.set(stored.x,1.68,stored.z);yaw.current=stored.yaw;pitch.current=stored.pitch}}catch{}
   camera.rotation.set(pitch.current,yaw.current,0);
  },[camera,storageKey]);// eslint-disable-line react-hooks/exhaustive-deps
@@ -509,7 +509,7 @@ export function FirstPersonOffice(props:OfficeProps){
  const mood=moods[props.appearance.palette]||moods.sage;
  const pending=props.attention.filter(item=>item.state==='pending').length;
  return <div className="fpv-scene" ref={canvas}>
-  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[2.55,1.68,6.55],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
+  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
   {perf&&<div className="fpv-perf">{perfSample||'Measuring…'} · {live.size} live previews</div>}
