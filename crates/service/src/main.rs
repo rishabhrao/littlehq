@@ -88,6 +88,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/observation",get(observation))
         .route("/worlds/{id}/dnd",patch(dnd))
         .route("/worlds/{id}/rooms/{workspace}",patch(room_goal))
+        .route("/worlds/{id}/rooms/{workspace}/lead",patch(room_lead))
         .route("/worlds/{id}/rooms/{workspace}/handover",patch(room_handover))
         .route("/worlds/{id}/rooms/{workspace}/archive",patch(room_archive))
         .route("/worlds/{id}/staff",axum::routing::post(hire_agent))
@@ -181,6 +182,14 @@ fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array()
 async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)->ApiResult<World>{Ok(Json(app.store.dnd(&id,input.enabled,input.mode.as_deref())?))}
 #[derive(Deserialize)]struct RoomGoal{goal:String}
 async fn room_goal(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomGoal>)->ApiResult<World>{Ok(Json(app.store.room_goal(&id,&workspace,&input.goal)?))}
+#[derive(Deserialize)]struct RoomLead{pane:Option<String>}
+async fn room_lead(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomLead>)->ApiResult<World>{
+    if let Some(pane_id)=input.pane.as_deref(){
+        let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;
+        if !snapshot["panes"].as_array().is_some_and(|panes|panes.iter().any(|pane|pane["pane_id"]==pane_id&&pane["workspace_id"]==workspace&&pane["agent"].as_str().is_some())){return Err(anyhow::anyhow!("Choose a live agent pane in this department").into())}
+    }
+    Ok(Json(app.store.room_lead(&id,&workspace,input.pane.as_deref())?))
+}
 #[derive(Deserialize)]struct RoomHandover{handover:String}
 async fn room_handover(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomHandover>)->ApiResult<World>{Ok(Json(app.store.room_handover(&id,&workspace,&input.handover)?))}
 #[derive(Deserialize)]struct ArchiveRoom{archived:bool}
