@@ -59,6 +59,8 @@ docs/                 Product contracts and recorded architecture decisions
 
 ## Isolation and verification
 
+`./scripts/real-herdr-check.sh` (inside the Nix shell, after building the service and web UI) proves pane entry against a real Herdr: it starts a throwaway Herdr server with its own XDG directories, creates one shell workspace, runs Little HQ on a temp data root, types a command through the office's terminal WebSocket, and checks the output both in the stream and in Herdr's own pane buffer. It clears inherited `HERDR_*` variables so it cannot reach your sessions, and stops everything on exit.
+
 Development must use a named synthetic Herdr session and separate XDG config/state directories. Set `LITTLEHQ_HERDR_CONFIG`, `LITTLEHQ_HERDR_STATE`, and `LITTLEHQ_DATA_DIR` to test paths. Do not send test commands to personal sessions or write to personal Worklog or task files.
 
 Set `LITTLEHQ_WORKLOG` to a fake CLI and `LITTLEHQ_WORKLOG_HOME` to an isolated test library when testing Worklog. The real Worklog CLI is optional at runtime. Assistant bindings and intake files stay under the configured Little HQ data root. See [ADR 0002](decisions/0002-worklog-assistant.md).
