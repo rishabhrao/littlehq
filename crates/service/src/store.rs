@@ -60,7 +60,9 @@ impl Store {
           CREATE TABLE IF NOT EXISTS attention_details (
             attention_id TEXT PRIMARY KEY, world TEXT NOT NULL, report_key TEXT NOT NULL,
             summary TEXT NOT NULL, options_json TEXT NOT NULL,
-            UNIQUE(world, report_key));")?;
+            UNIQUE(world, report_key));
+          CREATE TABLE IF NOT EXISTS attention_resolutions (
+            attention_id TEXT PRIMARY KEY, note TEXT NOT NULL, resolved_at INTEGER NOT NULL);")?;
         Ok(Self { root, db: Mutex::new(db), worlds: Mutex::new(()) })
     }
     pub fn token(&self) -> Result<String> {
@@ -154,10 +156,22 @@ impl Store {
         Ok(())
     }
     pub fn attention(&self, world: &str) -> Result<Vec<Value>> {
+        self.attention_rows(world,false,100)
+    }
+    pub fn recent_attention(&self,world:&str,limit:usize)->Result<Vec<Value>>{
+        anyhow::ensure!(limit<=100,"Attention history limit is too large");
+        self.attention_rows(world,true,limit)
+    }
+    fn attention_rows(&self,world:&str,include_resolved:bool,limit:usize)->Result<Vec<Value>>{
         let db = self.db.lock().unwrap();
-        let mut statement = db.prepare("SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created")?;
-        let rows = statement.query_map([world], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?)))?;
-        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options}))}).collect()
+        let sql=if include_resolved {
+            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state='resolved' ORDER BY r.resolved_at DESC LIMIT ?"
+        }else{
+            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created LIMIT ?"
+        };
+        let mut statement=db.prepare(sql)?;
+        let rows = statement.query_map(params![world,limit as i64], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?)))?;
+        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options,"resolution":resolution,"resolved_at":resolved_at}))}).collect()
     }
     pub fn report_attention(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str)->Result<Value>{
         self.world(world)?;
@@ -180,10 +194,19 @@ impl Store {
         tx.commit()?;
         Ok(json!({"id":id,"duplicate":false}))
     }
-    pub fn attention_state(&self, world: &str, id: &str, state: &str) -> Result<()> {
+    pub fn attention_state(&self, world: &str, id: &str, state: &str, note:Option<&str>) -> Result<()> {
         anyhow::ensure!(["pending","dismissed","resolved"].contains(&state), "Invalid attention state");
-        let changed = self.db.lock().unwrap().execute("UPDATE attention SET state=? WHERE id=? AND world=?", params![state,id,world])?;
+        let note=note.unwrap_or("").trim();
+        anyhow::ensure!(note.len()<=2000,"Resolution note must be at most 2,000 characters");
+        anyhow::ensure!(state=="resolved"||note.is_empty(),"Only resolved items can have an outcome");
+        let mut db=self.db.lock().unwrap();let tx=db.transaction()?;
+        let changed = tx.execute("UPDATE attention SET state=? WHERE id=? AND world=?", params![state,id,world])?;
         anyhow::ensure!(changed == 1, "Attention item not found");
+        if state=="resolved"{
+            let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+            tx.execute("INSERT INTO attention_resolutions(attention_id,note,resolved_at) VALUES(?,?,?) ON CONFLICT(attention_id) DO UPDATE SET note=excluded.note,resolved_at=excluded.resolved_at",params![id,note,now])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 }
@@ -198,7 +221,7 @@ mod tests {
           let agents=vec![json!({"terminal_id":"term1","pane_id":"w1:p1","agent_status":"blocked","agent":"codex"})];
           store.observe(&id,&agents).unwrap(); store.observe(&id,&agents).unwrap();
           let items=store.attention(&id).unwrap(); assert_eq!(items.len(),1);
-          store.attention_state(&id,items[0]["id"].as_str().unwrap(),"dismissed").unwrap(); }
+          store.attention_state(&id,items[0]["id"].as_str().unwrap(),"dismissed",None).unwrap(); }
         let store=Store::open(temp.path().into()).unwrap();
         assert_eq!(store.attention(&id).unwrap()[0]["state"],"dismissed");
     }
@@ -236,5 +259,12 @@ mod tests {
         assert_eq!(first["id"],before[0]["id"]);assert_eq!(again["duplicate"],true);
         let queue=store.attention(&world.id).unwrap();assert_eq!(queue.len(),1);
         assert_eq!(queue[0]["kind"],"decision");assert_eq!(queue[0]["options"][1],"SQLite");
+    }
+    #[test] fn resolved_attention_retains_outcome_for_history(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        let key=Uuid::new_v4().to_string();let report=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a release window","Two times are possible",&["Ship now".into(),"Wait until morning".into()],&key).unwrap();
+        store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Wait until morning")).unwrap();
+        assert!(store.attention(&world.id).unwrap().is_empty());
+        let history=store.recent_attention(&world.id,20).unwrap();assert_eq!(history[0]["resolution"],"Wait until morning");assert_eq!(history[0]["state"],"resolved");
     }
 }

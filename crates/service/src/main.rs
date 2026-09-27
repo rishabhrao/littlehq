@@ -142,8 +142,8 @@ async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&Attenti
     let terminal=pane["terminal_id"].as_str().ok_or_else(||anyhow::anyhow!("Agent terminal missing"))?;
     store.report_attention(id,terminal,&input.pane,&input.kind,&input.title,&input.summary,&input.options,&input.report_id)
 }
-#[derive(Deserialize)]struct AttentionUpdate{state:String}
-async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state)?;Ok(Json(json!({"ok":true})))}
+#[derive(Deserialize)]struct AttentionUpdate{state:String,#[serde(default)]note:Option<String>}
+async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}
 async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Board>{Ok(Json(app.boards.board(&app.store,&id)?))}
 #[derive(Deserialize)]struct NewTask{title:String}
 async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add(&app.store,&id,&input.title)?))}
