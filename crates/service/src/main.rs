@@ -202,13 +202,25 @@ async fn snapshot(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>
 async fn appearance_listing(State(app):State<App>,Path(id):Path<String>)->ApiResult<appearance::Listing>{Ok(Json(appearance::list(&app.store,&id)?))}
 async fn appearance_request(State(app):State<App>,Path(id):Path<String>,Json(input):Json<appearance::RequestInput>)->ApiResult<appearance::Request>{let _guard=app.agent_action_lock.lock().await;Ok(Json(appearance::request(&app.store,&app.herdr,&id,input).await?))}
 async fn appearance_restore(State(app):State<App>,Path(id):Path<String>,Json(input):Json<appearance::RestoreInput>)->ApiResult<appearance::Active>{Ok(Json(appearance::restore(&app.store,&id,input)?))}
-async fn appearance_apply(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Active>{Ok(Json(appearance::apply(&app.store,&id,&proposal)?))}
-async fn appearance_reject(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Proposal>{Ok(Json(appearance::reject(&app.store,&id,&proposal)?))}
+async fn appearance_apply(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Active>{let active=appearance::apply(&app.store,&id,&proposal)?;close_appearance_attention(&app.store,&id,&proposal,"Applied office look")?;Ok(Json(active))}
+async fn appearance_reject(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Proposal>{let rejected=appearance::reject(&app.store,&id,&proposal)?;close_appearance_attention(&app.store,&id,&proposal,"Rejected office look")?;Ok(Json(rejected))}
+fn close_appearance_attention(store:&Store,world:&str,proposal:&str,outcome:&str)->anyhow::Result<()> {
+    if let Some(report)=store.report_replay(world,proposal)?{if let Some(id)=report["id"].as_str(){
+        if store.attention(world)?.iter().any(|item|item["id"]==id){store.attention_state(world,id,"resolved",Some(outcome))?}
+    }}
+    Ok(())
+}
 async fn verified_appearance_proposal(store:&Store,herdr:&herdr::Herdr,id:&str,input:appearance::ProposalInput)->anyhow::Result<appearance::Proposal>{
-    if appearance::list(store,id)?.proposals.iter().any(|proposal|proposal.id==input.id){return appearance::propose(store,id,input)}
-    let world=store.world(id)?;let snapshot=herdr.snapshot(&world.session).await?;
-    anyhow::ensure!(snapshot["panes"].as_array().is_some_and(|panes|panes.iter().any(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())),"Choose a live architect pane in this world");
-    appearance::propose(store,id,input)
+    let saved=if appearance::list(store,id)?.proposals.iter().any(|proposal|proposal.id==input.id){appearance::propose(store,id,input,None)?}else{
+        let world=store.world(id)?;let snapshot=herdr.snapshot(&world.session).await?;
+        let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())).ok_or_else(||anyhow::anyhow!("Choose a live architect pane in this world"))?;
+        let terminal=pane["terminal_id"].as_str().ok_or_else(||anyhow::anyhow!("Architect terminal missing"))?;
+        appearance::propose(store,id,input,Some(terminal))?
+    };
+    if saved.state=="pending"&&!saved.terminal.is_empty(){
+        store.report_attention(id,&saved.terminal,&saved.pane,"review","Office appearance ready for review",&format!("{}: {} palette, {} greenery. Open World style to preview proposal {}.",saved.label,saved.appearance.palette,saved.appearance.greenery,saved.id),&[],&saved.id,None)?;
+    }
+    Ok(saved)
 }
 async fn observation(State(app):State<App>,Path(id):Path<String>)->ApiResult<Option<store::Observation>>{app.store.world(&id)?;Ok(Json(app.store.last_observation(&id)?))}
 fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array().map(|spaces|spaces.iter().filter_map(|space|space["workspace_id"].as_str().map(str::to_owned)).collect()).unwrap_or_default()}

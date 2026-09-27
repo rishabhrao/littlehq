@@ -23,7 +23,7 @@ impl Default for Active {
     fn default()->Self{Self{revision:"default".into(),appearance:Appearance::default(),source_proposal:None}}
 }
 #[derive(Clone,Serialize,Deserialize)]
-pub struct Proposal {pub id:String,pub pane:String,pub label:String,pub appearance:Appearance,pub base_revision:String,pub state:String,pub created_at:i64}
+pub struct Proposal {pub id:String,pub pane:String,#[serde(default)]pub terminal:String,pub label:String,pub appearance:Appearance,pub base_revision:String,pub state:String,pub created_at:i64}
 #[derive(Deserialize)]
 pub struct ProposalInput {pub id:String,pub pane:String,pub label:String,pub appearance:Appearance}
 #[derive(Clone,Debug,PartialEq,Eq,Deserialize,Serialize)]
@@ -141,13 +141,13 @@ pub async fn request(store:&Store,herdr:&Herdr,world:&str,input:RequestInput)->R
     save(&path,&record)?;
     Ok(record)
 }
-pub fn propose(store:&Store,world:&str,input:ProposalInput)->Result<Proposal>{
+pub fn propose(store:&Store,world:&str,input:ProposalInput,terminal:Option<&str>)->Result<Proposal>{
     input.appearance.validate()?;
     anyhow::ensure!(!input.pane.is_empty()&&input.pane.len()<=100&&!input.pane.contains(['\n','\r']),"Invalid architect pane");
     anyhow::ensure!(!input.label.trim().is_empty()&&input.label.len()<=120&&!input.label.contains(['\n','\r']),"Proposal label must be one line of at most 120 characters");
     let dir=world_dir(store,world)?;let _guard=lock(&dir)?;let path=proposal_path(&dir,&input.id)?;
     if path.exists(){let previous=read_proposal(&path)?;anyhow::ensure!(previous.pane==input.pane&&previous.label==input.label&&previous.appearance==input.appearance,"Proposal ID belongs to different details");return Ok(previous)}
-    let proposal=Proposal{id:input.id,pane:input.pane,label:input.label,appearance:input.appearance,base_revision:read_active(&dir)?.revision,state:"pending".into(),created_at:chrono::Utc::now().timestamp_millis()};
+    let proposal=Proposal{id:input.id,pane:input.pane,terminal:terminal.unwrap_or("").into(),label:input.label,appearance:input.appearance,base_revision:read_active(&dir)?.revision,state:"pending".into(),created_at:chrono::Utc::now().timestamp_millis()};
     fs::create_dir_all(path.parent().expect("proposal has parent"))?;
     save(&path,&proposal)?;
     Ok(proposal)
@@ -191,7 +191,7 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();
         let world=store.create_world("Sample","sample").unwrap();
         let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into()}};
-        let first_id=first.id.clone();let saved=propose(&store,&world.id,first).unwrap();
+        let first_id=first.id.clone();let saved=propose(&store,&world.id,first,None).unwrap();
         assert_eq!(saved.base_revision,"default");assert_eq!(list(&store,&world.id).unwrap().active.appearance.palette,"sage");
         let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");
         assert_eq!(apply(&store,&world.id,&first_id).unwrap().revision,active.revision);
@@ -199,9 +199,9 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         fs::remove_file(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history/default.json")).unwrap();
         assert_eq!(list(&store,&world.id).unwrap().history[0].revision,"default");
         let old=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Old version".into(),appearance:Appearance::default()};
-        let old_id=old.id.clone();propose(&store,&world.id,old).unwrap();
+        let old_id=old.id.clone();propose(&store,&world.id,old,None).unwrap();
         let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into()}};
-        let newer_id=newer.id.clone();propose(&store,&world.id,newer).unwrap();apply(&store,&world.id,&newer_id).unwrap();
+        let newer_id=newer.id.clone();propose(&store,&world.id,newer,None).unwrap();apply(&store,&world.id,&newer_id).unwrap();
         assert!(apply(&store,&world.id,&old_id).unwrap_err().to_string().contains("changed"));
         assert!(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history").join(format!("{}.json",active.revision)).exists());
         assert_eq!(reject(&store,&world.id,&old_id).unwrap().state,"rejected");
