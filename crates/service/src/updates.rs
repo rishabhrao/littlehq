@@ -43,6 +43,10 @@ impl Updates {
             let bytes=fs::read(result)?;anyhow::ensure!(bytes.len()<=20_000,"Agent update is too large");
             let answer:Answer=serde_json::from_slice(&bytes).context("Agent update is not valid JSON")?;
             anyhow::ensure!(!answer.summary.trim().is_empty()&&answer.summary.len()<=4000&&answer.next.len()<=2000&&answer.blockers.len()<=20&&answer.blockers.iter().all(|s|s.len()<=500),"Agent update is invalid");
+            if answer.needs_owner||!answer.blockers.is_empty(){
+                let kind=if answer.blockers.is_empty(){"review"}else{"blocked"};
+                store.report_attention(world,&request.terminal,&request.pane,kind,"Quick update needs your attention",&answer.summary,&[],id)?;
+            }
             return Ok(Update{id:id.into(),pane:request.pane,created_at:request.created_at,state:"ready".into(),summary:Some(answer.summary),blockers:answer.blockers,next:Some(answer.next),needs_owner:Some(answer.needs_owner),error:None})
         }
         let failure=self.directory(store,world)?.join(format!("{id}.error.txt"));
@@ -79,3 +83,18 @@ impl Updates {
 }
 
 fn now()->Result<u128>{Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn owner_needed_update_raises_one_durable_attention_item(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();let updates=Updates::new(&store);
+        let id=Uuid::new_v4().to_string();let dir=updates.directory(&store,&world.id).unwrap();fs::create_dir_all(&dir).unwrap();
+        private_write(&updates.request_path(&store,&world.id,&id).unwrap(),&serde_json::to_vec(&Request{id:id.clone(),world:world.id.clone(),pane:"w1:p1".into(),terminal:"term1".into(),created_at:now().unwrap()}).unwrap()).unwrap();
+        private_write(&updates.result_path(&store,&world.id,&id).unwrap(),br#"{"summary":"Need approval for the release","blockers":["Release window undecided"],"next":"Deploy after approval","needs_owner":true}"#).unwrap();
+        assert_eq!(updates.read(&store,&world.id,&id).unwrap().state,"ready");
+        updates.read(&store,&world.id,&id).unwrap();
+        let queue=store.attention(&world.id).unwrap();assert_eq!(queue.len(),1);assert_eq!(queue[0]["kind"],"blocked");assert_eq!(queue[0]["summary"],"Need approval for the release");
+    }
+}
