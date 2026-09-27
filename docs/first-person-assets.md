@@ -18,7 +18,7 @@ Every `.gltf` model keeps its `.bin` and referenced texture files beside it. Do 
 
 ## Additional Poly Haven assets (2026-09-28)
 
-Same CC0 licence, 1K glTF / 2K HDR, MD5-checked against the Poly Haven files API: Book Encyclopedia Set 01, Potted Plant 01 and 04, Mid Century Lounge Chair, Modern Coffee Table 01, Modern Ceiling Lamp 01, Wall Clock, Office Notepads, Binder Notebook, Ceramic Vase 03, Standing Picture Frame 01, Drawer Cabinet, Planter Box 01, Classic Laptop, Side Table 01 (`https://polyhaven.com/a/<name>`). Window views: [Fouriesburg Mountain Lookout 2](https://polyhaven.com/a/fouriesburg_mountain_lookout_2) for **mountains** and [Illovo Beach Balcony](https://polyhaven.com/a/illovo_beach_balcony) for **coast**.
+Same CC0 licence, 1K glTF / 2K HDR, MD5-checked against the Poly Haven files API: Book Encyclopedia Set 01, Potted Plant 04, Mid Century Lounge Chair, Modern Coffee Table 01, Modern Ceiling Lamp 01, Wall Clock, Office Notepads, Binder Notebook, Ceramic Vase 03, Standing Picture Frame 01, Drawer Cabinet, Planter Box 01, Classic Laptop, Side Table 01 (`https://polyhaven.com/a/<name>`). Window views: [Fouriesburg Mountain Lookout 2](https://polyhaven.com/a/fouriesburg_mountain_lookout_2) for **mountains** and [Illovo Beach Balcony](https://polyhaven.com/a/illovo_beach_balcony) for **coast**.
 
 ## People
 

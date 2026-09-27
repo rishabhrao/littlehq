@@ -131,6 +131,12 @@ function WorkDesk({world,room,pane,index,task,lead,stale,previewActive,onEnter,o
   <group position={[0,.83,.42]} rotation={[-.35,0,0]}><Block position={[0,0,0]} size={[.62,.1,.012]} color={lead?brass:'#2a2b28'} metalness={lead?.6:.2}/><Text position={[0,0,.008]} fontSize={.042} maxWidth={.6} color={lead?'#241c10':'#d8ccb2'}>{(lead?'POINT PERSON · ':'')+(pane.label||pane.agent||pane.pane_id)}</Text></group>
  </group>;
 }
+// Hides heavy set dressing when the camera is far away; walls, desks and screens stay visible.
+function Near({center,radius,children}:{center:[number,number];radius:number;children:ReactNode}){
+ const group=useRef<THREE.Group>(null);const {camera}=useThree();
+ useFrame(()=>{if(group.current)group.current.visible=Math.hypot(camera.position.x-center[0],camera.position.z-center[1])<radius});
+ return <group ref={group}>{children}</group>;
+}
 function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
  const x=room.side*OUTER_X;const {centerZ:z,depth}=room;
  return <group>
@@ -168,10 +174,12 @@ function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,o
   {deskPanes.map((pane,index)=><WorkDesk key={pane.terminal_id} world={world} room={room} pane={pane} index={index} task={linked(pane)} lead={room.lead===pane.pane_id} stale={stale} previewActive={previewActive&&live.has(pane.terminal_id)} onEnter={()=>onDesk(pane,index,'terminal')} onGlance={()=>onDesk(pane,index,'status')}/>)}
   {panes.length>deskPanes.length&&<Text position={[x,2.9,z+depth/2-.16]} rotation={[0,Math.PI,0]} fontSize={.15} color="#384947" userData={{action:roomAction}} onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}}>+ {panes.length-deskPanes.length} more panes in department view</Text>}
   {!panes.length&&<Text position={[x,1.4,z]} rotation={[0,facing,0]} fontSize={.18} color="#75887e">Room ready for work</Text>}
+  <Near center={[x,z]} radius={depth/2+14}>
   <Model name="drawer_cabinet" position={[side*6.9,0,z+depth/2-.55]} rotation={[0,Math.PI,0]} scale={.8}/>
   <Model name="potted_plant_02" position={[side*7.2,0,z-depth/2+.6]} scale={1.3}/>
-  {lush&&<><Model name="potted_plant_01" position={[side*2.2,0,z-depth/2+.55]}/><Model name="planter_box_01" position={[side*7.3,0,z]} rotation={[0,Math.PI/2,0]}/></>}
+  {lush&&<><Model name="potted_plant_02" position={[side*2.2,0,z-depth/2+.55]} scale={1.2}/><Model name="planter_box_01" position={[side*7.3,0,z]} rotation={[0,Math.PI/2,0]}/></>}
   <Model name="book_encyclopedia_set_01" position={[side*6.9-.25,1.505,z+depth/2-.6]} rotation={[0,Math.PI,0]} scale={.9}/>
+  </Near>
  </group>;
 }
 function team(room:RoomLayout){
@@ -283,7 +291,7 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   </group>
   <Model name="potted_plant_02" position={[4.6,0,7.6]} scale={1.45}/>
   <Model name="potted_plant_02" position={[-4.75,0,1.1]} scale={1.18}/>
-  {lush&&<><Model name="potted_plant_01" position={[4.75,0,1.05]}/><Model name="planter_box_01" position={[-4.9,0,8.55]}/></>}
+  {lush&&<><Model name="potted_plant_02" position={[4.75,0,1.05]} scale={1.3}/><Model name="planter_box_01" position={[-4.9,0,8.55]}/></>}
   <group position={[4.9,0,8.55]} rotation={[0,Math.PI,0]}><Model name="side_table_01" position={[0,0,0]}/><Model name="potted_plant_04" position={[0,.55,0]} scale={1.3}/></group>
   <group position={[5.4,2.55,1.2]} rotation={[0,-Math.PI/2,0]}><Model name="wall_clock" position={[0,0,0]} scale={1.2}/></group>
   <group position={[-5.37,1.68,3.95]} rotation={[0,Math.PI/2,0]}>

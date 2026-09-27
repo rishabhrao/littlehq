@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,type ReactNode} from 'react';
-import {useFrame} from '@react-three/fiber';
+import {useFrame,useThree} from '@react-three/fiber';
 import {Billboard,useGLTF} from '@react-three/drei';
 import * as THREE from 'three';
 import {clone as cloneRig} from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -131,6 +131,7 @@ function tuneMaterials(root:THREE.Object3D){
 }
 
 export type PersonProps={id:string;model:string;place:Place;route:(from:THREE.Vector3,to:Place)=>THREE.Vector3[];action?:string;onClick?:()=>void;reducedMotion:boolean;children?:ReactNode;label?:ReactNode;labelY?:number};
+
 export function Person({id,model,place,route,action,onClick,reducedMotion,label,labelY=2.12}:PersonProps){
  const gltf=useGLTF(`${asset}/${model}.glb`);
  const info=useMemo(()=>rigInfo(gltf.scene),[gltf.scene]);
@@ -149,7 +150,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
   hand.add(phone,folder);
   return()=>{hand.remove(phone,folder);phone.geometry.dispose();(phone.material as THREE.Material).dispose();folder.geometry.dispose();(folder.material as THREE.Material).dispose()};
  },[bones,phone,folder]);
- const group=useRef<THREE.Group>(null);const lift=useRef<THREE.Group>(null);
+ const group=useRef<THREE.Group>(null);const lift=useRef<THREE.Group>(null);const {camera}=useThree();
  const state=useRef({position:new THREE.Vector3(place.x,0,place.z),facing:place.facing,path:[] as THREE.Vector3[],stride:0,current:new Map<string,THREE.Quaternion>(),lift:0,key:'',initialized:false});
  const seed=useMemo(()=>{let hash=0;for(const char of id)hash=(hash*31+char.charCodeAt(0))|0;return (hash>>>0)%1000/1000},[id]);
  const placeKey=`${place.x.toFixed(2)}:${place.z.toFixed(2)}`;
@@ -174,7 +175,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
   s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
   applyPose(bones,info,s.current);
   phone.visible=!walking&&place.pose==='break';folder.visible=walking?place.pose==='carrying':place.pose==='carrying';
-  if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing}
+  if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing;group.current.visible=camera.position.distanceTo(s.position)<24}
   if(lift.current)lift.current.position.y=s.lift;
  });
  return <group ref={group} userData={action?{action}:undefined} onClick={onClick?event=>{event.stopPropagation();onClick()}:undefined} onPointerOver={onClick?()=>{document.body.style.cursor='pointer'}:undefined} onPointerOut={onClick?()=>{document.body.style.cursor='auto'}:undefined}>
