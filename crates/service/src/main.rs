@@ -34,7 +34,7 @@ struct Args {
     /// Send a planned Markdown task to an idle or finished agent pane.
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
     /// Submit a bounded office appearance proposal from a visible Herdr pane.
-    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String},
+    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String},
 }
 #[derive(Clone)]
 struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>}
@@ -72,8 +72,8 @@ async fn main()->anyhow::Result<()> {
                 let result=assignments::assign(&store,&board::Boards::new(),&herdr,&world,&task,&pane).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
-            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery}=>{
-                let input=appearance::ProposalInput{id,pane,label,appearance:appearance::Appearance{version:1,palette,greenery}};
+            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view}=>{
+                let input=appearance::ProposalInput{id,pane,label,appearance:appearance::Appearance{version:1,palette,greenery,view}};
                 let result=verified_appearance_proposal(&store,&herdr,&world,input).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
@@ -218,7 +218,7 @@ async fn verified_appearance_proposal(store:&Store,herdr:&herdr::Herdr,id:&str,i
         appearance::propose(store,id,input,Some(terminal))?
     };
     if saved.state=="pending"&&!saved.terminal.is_empty(){
-        store.report_attention(id,&saved.terminal,&saved.pane,"review","Office appearance ready for review",&format!("{}: {} palette, {} greenery. Open World style to preview proposal {}.",saved.label,saved.appearance.palette,saved.appearance.greenery,saved.id),&[],&saved.id,None)?;
+        store.report_attention(id,&saved.terminal,&saved.pane,"review","Office appearance ready for review",&format!("{}: {} palette, {} greenery, {} window. Open World style to preview proposal {}.",saved.label,saved.appearance.palette,saved.appearance.greenery,saved.appearance.view,saved.id),&[],&saved.id,None)?;
     }
     Ok(saved)
 }

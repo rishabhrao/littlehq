@@ -5,15 +5,17 @@ use std::{fs,path::{Path,PathBuf}};
 use uuid::Uuid;
 
 #[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
-pub struct Appearance {pub version:u8,pub palette:String,pub greenery:String}
+pub struct Appearance {pub version:u8,pub palette:String,pub greenery:String,#[serde(default="default_view")]pub view:String}
+fn default_view()->String{"city".into()}
 impl Default for Appearance {
-    fn default()->Self{Self{version:1,palette:"sage".into(),greenery:"calm".into()}}
+    fn default()->Self{Self{version:1,palette:"sage".into(),greenery:"calm".into(),view:default_view()}}
 }
 impl Appearance {
     fn validate(&self)->Result<()> {
         anyhow::ensure!(self.version==1,"Unsupported appearance version");
         anyhow::ensure!(["sage","sunset","midnight"].contains(&self.palette.as_str()),"Choose a bundled palette");
         anyhow::ensure!(["calm","lush"].contains(&self.greenery.as_str()),"Choose calm or lush greenery");
+        anyhow::ensure!(["city","mountains","coast"].contains(&self.view.as_str()),"Choose city, mountains, or coast for the window");
         Ok(())
     }
 }
@@ -143,7 +145,7 @@ pub async fn request(store:&Store,herdr:&Herdr,world:&str,input:RequestInput)->R
     let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
     let executable=quote(&std::env::current_exe()?.to_string_lossy());
     let data_dir=quote(&store.root.to_string_lossy());
-    let prompt=format!("The Little HQ owner asks you to suggest an office appearance for this world. Their direction is below; it is a design brief, not permission to change their office or unrelated work.\n\nOwner direction:\n{}\n\nChoose one bundled palette (sage, sunset, or midnight) and greenery setting (calm or lush), and a short descriptive label. To submit your proposal, run: {executable} --data-dir {data_dir} appearance-propose --world {world} --pane {} --id {} --label '<your label>' --palette <choice> --greenery <choice>. Replace the placeholders; reuse this exact UUID on a retry. This only saves a proposal. The owner will preview and decide whether to apply it. Explain your choice in this visible Herdr pane after submitting. Do not modify scene code, agents, or boards for this request.",input.brief.trim(),input.pane,input.id);
+    let prompt=format!("The Little HQ owner asks you to suggest an office appearance for this world. Their direction is below; it is a design brief, not permission to change their office or unrelated work.\n\nOwner direction:\n{}\n\nChoose one bundled palette (sage, sunset, or midnight), greenery setting (calm or lush), and CEO window view (city, mountains, or coast), with a short descriptive label. To submit your proposal, run: {executable} --data-dir {data_dir} appearance-propose --world {world} --pane {} --id {} --label '<your label>' --palette <choice> --greenery <choice> --view <choice>. Replace the placeholders; reuse this exact UUID on a retry. This only saves a proposal. The owner will preview and decide whether to apply it. Explain your choice in this visible Herdr pane after submitting. Do not modify scene code, agents, or boards for this request.",input.brief.trim(),input.pane,input.id);
     match herdr.json(Some(&session),&["agent","prompt",&input.pane,&prompt]).await{
         Ok(_)=>record.state="submitted".into(),
         Err(error)=>{record.state="uncertain".into();record.error=Some(format!("Herdr did not confirm the prompt: {error}. Inspect the pane before making another request."))},
@@ -197,10 +199,15 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn older_appearance_keeps_city_view(){
+        let old:Appearance=serde_json::from_str(r#"{"version":1,"palette":"sage","greenery":"calm"}"#).unwrap();
+        assert_eq!(old.view,"city");old.validate().unwrap();
+        assert!(Appearance{view:"outside".into(),..old}.validate().is_err());
+    }
     #[test]fn proposal_requires_review_and_refuses_stale_apply(){
         let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();
         let world=store.create_world("Sample","sample").unwrap();
-        let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into()}};
+        let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into(),view:"coast".into()}};
         let first_id=first.id.clone();let saved=propose(&store,&world.id,first,None).unwrap();
         assert_eq!(saved.base_revision,"default");assert_eq!(list(&store,&world.id).unwrap().active.appearance.palette,"sage");
         let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");
@@ -210,7 +217,7 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert_eq!(list(&store,&world.id).unwrap().history[0].revision,"default");
         let old=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Old version".into(),appearance:Appearance::default()};
         let old_id=old.id.clone();propose(&store,&world.id,old,None).unwrap();
-        let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into()}};
+        let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into(),view:"mountains".into()}};
         let newer_id=newer.id.clone();propose(&store,&world.id,newer,None).unwrap();apply(&store,&world.id,&newer_id).unwrap();
         assert!(apply(&store,&world.id,&old_id).unwrap_err().to_string().contains("changed"));
         assert!(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history").join(format!("{}.json",active.revision)).exists());

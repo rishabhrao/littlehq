@@ -57,7 +57,7 @@ function App(){
  const [boardOpen,setBoardOpen]=useState(false);
  const [dashboardOpen,setDashboardOpen]=useState(false);
  const [appearanceOpen,setAppearanceOpen]=useState(false);
- const [appearance,setAppearance]=useState<AppearanceStyle>({version:1,palette:'sage',greenery:'calm'});
+ const [appearance,setAppearance]=useState<AppearanceStyle>({version:1,palette:'sage',greenery:'calm',view:'city'});
  const [previewAppearance,setPreviewAppearance]=useState<AppearanceStyle|null>(null);
  const [appearanceError,setAppearanceError]=useState('');
  const [worklogOpen,setWorklogOpen]=useState(false);
@@ -96,7 +96,7 @@ function App(){
  const refreshAssistant=useCallback(async()=>{try{const info=await api<{config:unknown|null}>('/assistant');setAssistantConnected(Boolean(info.config))}catch{setAssistantConnected(false)}},[]);
  useEffect(()=>{refresh()},[refresh,connected]);
  useEffect(()=>{if(connected)refreshAssistant()},[connected,refreshAssistant]);
- useEffect(()=>{if(!worldId||!connected)return;let active=true;api<{active:ActiveAppearance}>(`/worlds/${worldId}/appearance`).then(result=>{if(active){setAppearance(result.active.appearance);setAppearanceError('')}}).catch(error=>{if(active){setAppearance({version:1,palette:'sage',greenery:'calm'});setAppearanceError(`Custom appearance skipped: ${(error as Error).message}`)}});return()=>{active=false}},[worldId,connected]);
+ useEffect(()=>{if(!worldId||!connected)return;let active=true;api<{active:ActiveAppearance}>(`/worlds/${worldId}/appearance`).then(result=>{if(active){setAppearance(result.active.appearance);setAppearanceError('')}}).catch(error=>{if(active){setAppearance({version:1,palette:'sage',greenery:'calm',view:'city'});setAppearanceError(`Custom appearance skipped: ${(error as Error).message}`)}});return()=>{active=false}},[worldId,connected]);
  useEffect(()=>{if(!connected||!pageVisible)return;let active=true;const load=()=>api<Record<string,AttentionCount>>('/attention/world-counts').then(counts=>{if(active)setWorldAttentionCounts(counts)}).catch(()=>{});load();const timer=setInterval(load,10000);return()=>{active=false;clearInterval(timer)}},[connected,pageVisible]);
  useEffect(()=>{if(sceneState==='disconnected')setSelectedWorkspace(null)},[sceneState]);
  useEffect(()=>{if(sceneState!=='disconnected'||!worldId)return;let active=true;api<{observed_at:number;snapshot:Snapshot}|null>(`/worlds/${worldId}/observation`).then(saved=>{if(active&&saved){setLastSnapshot(saved.snapshot);setLastObserved(saved.observed_at)}}).catch(()=>{});return()=>{active=false}},[sceneState,worldId]);

@@ -12,6 +12,7 @@ const palettes:Record<AppearanceStyle['palette'],{ground:string;floor:string;roo
  midnight:{ground:'#aebec4',floor:'#849aa0',room:'#718b94',wall:'#b4c6c8',ceo:'#536976',rug:'#344f5a'}
 };
 const MAX_LIVE_MONITORS=12;
+function mountainShape(peak:number){const shape=new THREE.Shape();shape.moveTo(-.5,-.73);shape.lineTo(0,peak);shape.lineTo(.5,-.73);shape.closePath();return shape}
 function Box({position,size,color,roughness=.7,...props}:any){return <mesh position={position} castShadow receiveShadow {...props}><boxGeometry args={size}/><meshStandardMaterial color={color} roughness={roughness}/></mesh>}
 function Plant({position}:any){return <group position={position}><mesh position={[0,.23,0]} castShadow><cylinderGeometry args={[.22,.16,.45,12]}/><meshStandardMaterial color="#c48d6c"/></mesh>{[-.18,0,.18].map((x,i)=><mesh key={i} position={[x,.65+i*.13,0]} rotation={[0,0,x*2]} castShadow><sphereGeometry args={[.25,12,10]}/><meshStandardMaterial color={i===1?'#5c805d':'#78916a'}/></mesh>)}</group>}
 function Lamp({position}:any){return <group position={position}><Box position={[0,.18,0]} size={[.035,.36,.035]} color="#cbb786"/><mesh position={[0,.38,0]}><coneGeometry args={[.16,.14,16]}/><meshStandardMaterial color="#e7d9b1"/></mesh><pointLight position={[0,.31,0]} intensity={.4} distance={2} color="#ffdca3"/></group>}
@@ -108,7 +109,7 @@ function Room({world,workspace,goal,role,panes,index,onEnter,onOpen,position,dep
  {greenery==='lush'&&<Plant position={[-width/2+.4,0,depth/2-.5]}/>}
  </group>
 }
-function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard,theme,greenery}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;onDashboard:()=>void;theme:(typeof palettes)['sage'];greenery:AppearanceStyle['greenery']}){
+function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard,theme,greenery,view}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;onDashboard:()=>void;theme:(typeof palettes)['sage'];greenery:AppearanceStyle['greenery'];view:AppearanceStyle['view']}){
  const working=snapshot.panes.filter(p=>p.agent_status==='working').length;
  const finished=snapshot.panes.filter(p=>p.agent_status==='done').length;
  const pending=attention.filter(item=>item.state==='pending');
@@ -118,10 +119,10 @@ function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDas
  return <group position={position}>
  <Box position={[0,-.03,0]} size={[7,.1,4]} color={theme.ceo}/>
  <Box position={[0,.01,0]} size={[5.9,.015,3]} color={theme.rug}/>
- <group position={[-1.7,1.22,-1.94]}>
-  <Box position={[0,0,-.09]} size={[3.15,1.72,.04]} color="#9fc6d0"/>
+ <group position={[-1.7,1.9,-1.94]}>
+  <Box position={[0,0,-.09]} size={[3.15,1.72,.04]} color={view==='coast'?'#a6cfd1':view==='mountains'?'#b3cad2':'#9fc6d0'}/>
   <mesh position={[.92,.42,-.055]}><circleGeometry args={[.19,24]}/><meshBasicMaterial color="#f6e6bc"/></mesh>
-  {[-1.18,-.8,-.43,-.05,.34,.64,1.1].map((x,i)=><Box key={i} position={[x,-.52+(i%3)*.075,-.035]} size={[.28+i%2*.1,.4+(i%3)*.15,.025]} color={i%2?'#6e8f94':'#7ca2a5'}/>)}
+  {view==='mountains'?<>{[-1.05,-.35,.42,1.12].map((x,i)=><mesh key={i} position={[x,0,-.035]}><shapeGeometry args={[mountainShape(i%2?.48:.27)]}/><meshBasicMaterial color={i%2?'#718e91':'#5d7d84'} side={THREE.DoubleSide}/></mesh>)}<Box position={[0,-.66,-.015]} size={[3.09,.3,.025]} color="#6e9891"/></>:view==='coast'?<><Box position={[0,-.49,-.035]} size={[3.09,.73,.025]} color="#589fa9"/><Box position={[0,-.73,-.012]} size={[3.09,.13,.02]} color="#d9c5a4"/>{[-1.1,-.3,.63].map(x=><Box key={x} position={[x,-.48,-.005]} size={[.52,.025,.012]} color="#c4dee0"/>)}</>:[-1.18,-.8,-.43,-.05,.34,.64,1.1].map((x,i)=><Box key={i} position={[x,-.52+(i%3)*.075,-.035]} size={[.28+i%2*.1,.4+(i%3)*.15,.025]} color={i%2?'#6e8f94':'#7ca2a5'}/>)}
   <Box position={[0,.87,.015]} size={[3.32,.09,.12]} color="#e2e9df"/>
   <Box position={[0,-.87,.015]} size={[3.32,.09,.12]} color="#e2e9df"/>
   {[-1.63,0,1.63].map(x=><Box key={x} position={[x,0,.015]} size={[.08,1.78,.12]} color="#e2e9df"/>)}
@@ -195,6 +196,6 @@ export function Office({world,snapshot,attention,history,boardCounts,assistantCo
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
  {assistantConnected&&<AssistantFigure position={[-2.25,0,layout.end+1.8]} onOpen={onAssistant}/>}
- <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} position={[0,0,layout.end+2.4]} theme={theme} greenery={appearance.greenery}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
+ <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} position={[0,0,layout.end+2.4]} theme={theme} greenery={appearance.greenery} view={appearance.view||'city'}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+2.4]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
