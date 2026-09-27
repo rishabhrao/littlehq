@@ -19,6 +19,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 - Clearly separate observed state from an agent's interpretation. Display stale or disconnected information honestly.
 - Let the owner inspect and refresh the assistant's actual saved briefing in the Assistant view. Show unavailable or not-yet-generated context explicitly rather than implying the agent has it.
 - A desk's terminal monitor clears its last frame when that individual stream ends or fails, so a frozen pane is not presented as live work. Entering the desk attempts a fresh connection.
+- Each department has a small wall board showing its active cards with recorded pane assignments. The card opens directly on the Markdown board; an empty room board states that no assigned active card is known. Decorative room glass does not intercept clicks on the card or desk monitor behind it.
 - Passive desk previews say when they are paused, including desks beyond the 12-preview budget. Opening any desk still connects to its actual terminal. Hidden app pages and full work surfaces suspend passive previews, so a background office does not keep capturing terminal frames.
 - Every asynchronous action needs visible progress, a terminal outcome, and recovery where possible.
 - Recent Worklog clip starts remain visible from saved local receipts if browser storage is cleared. A confirmed job can resume status polling; an unconfirmed start shows its range and asks the owner to inspect Worklog before another attempt.

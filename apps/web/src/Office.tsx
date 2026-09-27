@@ -8,6 +8,7 @@ import {Terminal as XTerm} from '@xterm/xterm';
 const colors:Record<string,string>={working:'#9ddeac',idle:'#a8bad3',done:'#f1c87b',blocked:'#f0a893',unknown:'#a7a7aa'};
 type Presentation={path:string;text:string|null;imageUrl:string|null};
 type BoardPreviewTask={id:string;title:string;state:string};
+type ActiveTaskLink={id:string;title:string;pane:string;assigned_at:number};
 const palettes:Record<AppearanceStyle['palette'],{ground:string;floor:string;room:string;wall:string;ceo:string;rug:string}>={
  sage:{ground:'#cbd4d0',floor:'#d5d5c8',room:'#bbc6c9',wall:'#e2e6dd',ceo:'#8c9e94',rug:'#647f76'},
  sunset:{ground:'#e4d5c9',floor:'#ead9c5',room:'#d9bba6',wall:'#f3e5d5',ceo:'#c69a7d',rug:'#a87363'},
@@ -86,17 +87,28 @@ function Desk({world,pane,index,position,onEnter,away,previewActive}:any){return
  {pane.agent?away?null:<Worker status={pane.agent_status} index={index}/>:<Box position={[0,.94,.56]} size={[.36,.21,.27]} color="#637c7b"/>}
  <Text position={[0,.025,1.13]} rotation={[-Math.PI/2,0,0]} fontSize={.11} color="#627879" maxWidth={2}>{pane.label||pane.agent||pane.pane_id}</Text>
 </group>}
-function Room({world,workspace,goal,role,panes,index,onEnter,onOpen,position,depth,away,previewTerminals,theme,greenery}:any){
+function Room({world,workspace,goal,role,panes,tasks,boardIssue,index,onEnter,onOpen,onBoard,onTask,position,depth,away,previewTerminals,theme,greenery}:any){
  const width=6.8;
  return <group position={position} onClick={event=>{event.stopPropagation();onOpen(workspace.workspace_id)}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
  <Box position={[0,-.05,0]} size={[width,.1,depth]} color={theme.room}/>
  <Box position={[0,.45,-depth/2]} size={[width,.9,.12]} color={theme.wall}/>
  <Box position={[-width/2,.45,0]} size={[.1,.9,depth]} color="#d0d9d1"/>
  <Box position={[width/2,.45,0]} size={[.1,.9,depth]} color="#d0d9d1"/>
- <mesh position={[0,1.4,-depth/2]}><boxGeometry args={[width,1,.045]}/><meshPhysicalMaterial color="#c9e2d6" transparent opacity={.16} roughness={.1} depthWrite={false}/></mesh>
- {[-1.85,1.85].map(x=><mesh key={x} position={[x,.72,depth/2]}><boxGeometry args={[3.05,1.35,.035]}/><meshPhysicalMaterial color="#d6ece2" transparent opacity={.12} roughness={.08} depthWrite={false}/></mesh>)}
+ <mesh position={[0,1.4,-depth/2]} raycast={()=>{}}><boxGeometry args={[width,1,.045]}/><meshPhysicalMaterial color="#c9e2d6" transparent opacity={.16} roughness={.1} depthWrite={false}/></mesh>
+ {[-1.85,1.85].map(x=><mesh key={x} position={[x,.72,depth/2]} raycast={()=>{}}><boxGeometry args={[3.05,1.35,.035]}/><meshPhysicalMaterial color="#d6ece2" transparent opacity={.12} roughness={.08} depthWrite={false}/></mesh>)}
  <Text position={[-width/2+.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="left" fontSize={.2} color="#354e50">{workspace.label||`Department ${index+1}`}</Text>
  {goal&&<Text position={[0,1.1,-depth/2+.15]} fontSize={.13} maxWidth={5} color="#365c4b">{goal}</Text>}
+ <group position={[-width/2+.17,1.2,0]} rotation={[0,Math.PI/2,0]} onClick={event=>{event.stopPropagation();onBoard()}}>
+  <Box position={[0,0,0]} size={[2.48,1.44,.07]} color="#637c69"/>
+  <Box position={[0,0,.043]} size={[2.35,1.31,.012]} color="#edf0d9"/>
+  <Text position={[0,.53,.055]} fontSize={.13} color="#355547">ACTIVE IN THIS ROOM</Text>
+  {tasks.length?tasks.slice(0,2).map((task:ActiveTaskLink,i:number)=><group key={task.id} position={[0,.19-i*.43,.06]} onClick={event=>{event.stopPropagation();onTask(task.id)}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
+   <Box position={[0,0,0]} size={[2.12,.36,.01]} color={i?'#dbe9dc':'#f8e8ba'}/>
+   <Text position={[-.96,.06,.012]} anchorX="left" fontSize={.105} maxWidth={1.9} color="#294d45">{task.title.length>30?`${task.title.slice(0,29).trimEnd()}…`:task.title}</Text>
+   <Text position={[-.96,-.1,.012]} anchorX="left" fontSize={.075} color="#597369">#{task.id} · {panes.find((pane:Pane)=>pane.pane_id===task.pane)?.agent||task.pane}</Text>
+  </group>):<Text position={[0,.06,.055]} fontSize={.115} color="#61766b">{boardIssue||'No assigned active cards'}</Text>}
+  <Text position={[0,-.55,.055]} fontSize={.085} color={boardIssue?'#8e3f38':'#526c5b'}>{tasks.length>2?`+ ${tasks.length-2} MORE · OPEN BOARD`:'CLICK TO OPEN BOARD'}</Text>
+ </group>
  {role==='architect'&&<group position={[0,0,depth/2-1.35]}>
   <Box position={[0,.59,0]} size={[2.35,.1,1.15]} color="#4d7277"/>
   <Box position={[-.94,.29,-.39]} size={[.09,.55,.09]} color="#294b52"/><Box position={[.94,.29,-.39]} size={[.09,.55,.09]} color="#294b52"/>
@@ -214,7 +226,7 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
   <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,boardTasks,assistantConnected,appearance,previewActive,presentation,onEnter,onWorkspace,onAttention,onDashboard,onBoard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;boardTasks:BoardPreviewTask[];assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;presentation:Presentation|null;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onBoard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
+export function Office({world,snapshot,attention,history,boardCounts,boardTasks,taskLinks,assistantConnected,appearance,previewActive,presentation,onEnter,onWorkspace,onAttention,onDashboard,onBoard,onTask,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;boardTasks:BoardPreviewTask[];taskLinks:ActiveTaskLink[];assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;presentation:Presentation|null;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onBoard:()=>void;onTask:(id:string)=>void;onArchive:()=>void;onAssistant:()=>void}){
  const [pageVisible,setPageVisible]=useState(()=>document.visibilityState==='visible');
  const [presentationTexture,setPresentationTexture]=useState<THREE.Texture|null>(null);
  const [presentationFailed,setPresentationFailed]=useState(false);
@@ -250,7 +262,7 @@ export function Office({world,snapshot,attention,history,boardCounts,boardTasks,
  const theme=palettes[appearance.palette]||palettes.sage;
  return <Canvas shadows frameloop={previewActive&&pageVisible?'always':'demand'} dpr={[1,1.7]} camera={{position:[distance*.65,distance*.7,center+distance*.95],fov:42}}><color attach="background" args={[theme.ground]}/><fog attach="fog" args={[theme.ground,45,100]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
  <Box position={[0,-.3,center+1.5]} size={[19,.4,Math.max(18,layout.end+10)]} color={theme.floor}/>
- {layout.items.map(({workspace,goal,role,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} role={role} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter} onOpen={onWorkspace} away={away} previewTerminals={previewTerminals} theme={theme} greenery={appearance.greenery}/>)}
+ {layout.items.map(({workspace,goal,role,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} role={role} panes={panes} tasks={taskLinks.filter(task=>panes.some(pane=>pane.pane_id===task.pane))} boardIssue={boardCounts===null?'Board unavailable':boardCounts.warnings?`${boardCounts.warnings} Markdown warning${boardCounts.warnings===1?'':'s'}`:null} position={position} depth={depth} index={i} onEnter={onEnter} onOpen={onWorkspace} onBoard={onBoard} onTask={onTask} away={away} previewTerminals={previewTerminals} theme={theme} greenery={appearance.greenery}/>)}
  {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} item={item} position={[(i%4-1.5)*1.35,0,layout.end+.55-Math.floor(i/4)*1.1]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
