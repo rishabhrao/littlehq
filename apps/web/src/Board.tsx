@@ -9,7 +9,7 @@ type Assignment={task_id:string;pane_id:string;agent:string;state:string;created
 const columns=[{key:'planned',label:'Planned',tone:'plan'},{key:'in_progress',label:'In progress',tone:'progress'},{key:'completed',label:'Completed',tone:'complete'},{key:'cancelled',label:'Cancelled',tone:'cancelled'}] as const;
 const sourcePattern=/Source: \[Worklog intake #\d+\]\(\.\.\/\.\.\/assistant\/intakes\/([0-9a-f-]+)\/source\.md\)/;
 
-export function Board({world,panes,attention,focusTask,onClose,onEnter,onAttention}:{world:string;panes:Pane[];attention:Attention[];focusTask?:string|null;onClose:()=>void;onEnter:(pane:Pane)=>void;onAttention:(item:Attention)=>void}){
+export function Board({world,panes,attention,focusTask,focusGroup,onClose,onEnter,onAttention}:{world:string;panes:Pane[];attention:Attention[];focusTask?:string|null;focusGroup?:string|null;onClose:()=>void;onEnter:(pane:Pane)=>void;onAttention:(item:Attention)=>void}){
  const [data,setData]=useState<BoardData|null>(null);
  const [paths,setPaths]=useState<BoardPaths|null>(null);
  const [pathMessage,setPathMessage]=useState('');
@@ -19,7 +19,7 @@ export function Board({world,panes,attention,focusTask,onClose,onEnter,onAttenti
  const [addingGroup,setAddingGroup]=useState(false);
  const [taskGroup,setTaskGroup]=useState('hqrt');
  const [taskPriority,setTaskPriority]=useState('');
- const [groupFilter,setGroupFilter]=useState('all');
+ const [groupFilter,setGroupFilter]=useState(focusGroup||'all');
  const [priorityFilter,setPriorityFilter]=useState('all');
  const [error,setError]=useState('');
  const [busy,setBusy]=useState(false);

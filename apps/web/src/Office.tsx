@@ -7,7 +7,8 @@ import {Terminal as XTerm} from '@xterm/xterm';
 
 const colors:Record<string,string>={working:'#9ddeac',idle:'#a8bad3',done:'#f1c87b',blocked:'#f0a893',unknown:'#a7a7aa'};
 type Presentation={path:string;text:string|null;imageUrl:string|null};
-type BoardPreviewTask={id:string;title:string;state:string};
+type BoardPreviewTask={id:string;title:string;state:string;group:string|null};
+type BoardGroup={id:string;name:string};
 type ActiveTaskLink={id:string;title:string;pane:string;assigned_at:number};
 const palettes:Record<AppearanceStyle['palette'],{ground:string;floor:string;room:string;wall:string;ceo:string;rug:string}>={
  sage:{ground:'#cbd4d0',floor:'#d5d5c8',room:'#bbc6c9',wall:'#e2e6dd',ceo:'#8c9e94',rug:'#647f76'},
@@ -216,6 +217,26 @@ function ArchiveLift({count,position,onOpen}:{count:number;position:[number,numb
   <Text position={[0,.75,-.37]} fontSize={.2} color="#3d5b51">{count} ROOM{count===1?'':'S'}</Text>
  </group>
 }
+function TopicPinboard({group,tasks,position,onOpen}:{group:BoardGroup;tasks:BoardPreviewTask[];position:[number,number,number];onOpen:()=>void}){
+ const planned=tasks.filter(task=>task.state==='planned');
+ const active=tasks.filter(task=>task.state==='in_progress');
+ const preview=active[0]||planned[0];
+ const title=preview?.title||'No open cards';
+ return <group position={position} onClick={event=>{event.stopPropagation();onOpen()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
+  <Box position={[0,.93,0]} size={[2.08,1.86,.12]} color="#806b53"/>
+  <Box position={[0,.93,.07]} size={[1.91,1.67,.02]} color="#e1c99e"/>
+  <Text position={[0,1.57,.09]} fontSize={.16} maxWidth={1.72} color="#354e44">{group.name.length>20?`${group.name.slice(0,19).trimEnd()}…`:group.name}</Text>
+  <Box position={[-.48,1.2,.09]} size={[.82,.4,.012]} color="#f4e8b6"/>
+  <Box position={[.48,1.2,.09]} size={[.82,.4,.012]} color="#b7d5c1"/>
+  <Text position={[-.48,1.2,.1]} fontSize={.105} color="#385448">{planned.length} PLANNED</Text>
+  <Text position={[.48,1.2,.1]} fontSize={.105} color="#385448">{active.length} ACTIVE</Text>
+  <Box position={[0,.68,.09]} size={[1.72,.48,.012]} color={preview?.state==='in_progress'?'#bed9c6':'#f4e8b6'}/>
+  <Text position={[0,.72,.11]} fontSize={.105} maxWidth={1.55} color="#395348">{title.length>38?`${title.slice(0,37).trimEnd()}…`:title}</Text>
+  <Text position={[0,.25,.09]} fontSize={.095} color="#496657">OPEN TOPIC BOARD</Text>
+  <Box position={[-.78,.08,-.06]} size={[.11,.16,.12]} color="#685b4a"/>
+  <Box position={[.78,.08,-.06]} size={[.11,.16,.12]} color="#685b4a"/>
+ </group>
+}
 function AssistantFigure({position,onOpen}:{position:[number,number,number];onOpen:()=>void}){
  return <group position={position} onClick={event=>{event.stopPropagation();onOpen()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
   <Box position={[0,.47,0]} size={[.5,.72,.31]} color="#456e67"/>
@@ -226,7 +247,7 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
   <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,boardTasks,taskLinks,assistantConnected,appearance,previewActive,presentation,onEnter,onGlance,onWorkspace,onAttention,onDashboard,onBoard,onTask,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;boardTasks:BoardPreviewTask[];taskLinks:ActiveTaskLink[];assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;presentation:Presentation|null;onEnter:(pane:Pane)=>void;onGlance:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onBoard:()=>void;onTask:(id:string)=>void;onArchive:()=>void;onAssistant:()=>void}){
+export function Office({world,snapshot,attention,history,boardCounts,boardTasks,boardGroups,taskLinks,assistantConnected,appearance,previewActive,presentation,onEnter,onGlance,onWorkspace,onAttention,onDashboard,onBoard,onTopic,onTask,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;boardTasks:BoardPreviewTask[];boardGroups:BoardGroup[];taskLinks:ActiveTaskLink[];assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;presentation:Presentation|null;onEnter:(pane:Pane)=>void;onGlance:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onBoard:()=>void;onTopic:(id:string)=>void;onTask:(id:string)=>void;onArchive:()=>void;onAssistant:()=>void}){
  const [pageVisible,setPageVisible]=useState(()=>document.visibilityState==='visible');
  const [presentationTexture,setPresentationTexture]=useState<THREE.Texture|null>(null);
  const [presentationFailed,setPresentationFailed]=useState(false);
@@ -265,8 +286,10 @@ export function Office({world,snapshot,attention,history,boardCounts,boardTasks,
  {layout.items.map(({workspace,goal,role,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} role={role} panes={panes} tasks={taskLinks.filter(task=>panes.some(pane=>pane.pane_id===task.pane))} boardIssue={boardCounts===null?'Board unavailable':boardCounts.warnings?`${boardCounts.warnings} Markdown warning${boardCounts.warnings===1?'':'s'}`:null} position={position} depth={depth} index={i} onEnter={onEnter} onGlance={onGlance} onOpen={onWorkspace} onBoard={onBoard} onTask={onTask} away={away} previewTerminals={previewTerminals} theme={theme} greenery={appearance.greenery}/>)}
  {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} item={item} position={[(i%4-1.5)*1.35,0,layout.end+.55-Math.floor(i/4)*1.1]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
- <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
+ <ArchiveLift count={archivedCount} position={[7.65,0,layout.end+2.6]} onOpen={onArchive}/>
  {assistantConnected&&<AssistantFigure position={[-2.25,0,layout.end+1.8]} onOpen={onAssistant}/>}
+ {boardGroups.slice(0,4).map((group,index)=><TopicPinboard key={group.id} group={group} tasks={boardTasks.filter(task=>task.group===group.id)} position={[index%2===0?-5.1:5.1,0,layout.end+(index<2?.1:2.6)]} onOpen={()=>onTopic(group.id)}/>)}
+ {boardGroups.length>4&&<group position={[-5.1,2.2,layout.end+2.6]} onClick={event=>{event.stopPropagation();onBoard()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}><Box position={[0,0,0]} size={[2.1,.42,.1]} color="#806b53"/><Text position={[0,0,.07]} fontSize={.11} color="#f2ead6">+ {boardGroups.length-4} MORE TOPICS</Text></group>}
  <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} boardTasks={boardTasks} onDashboard={onDashboard} onBoard={onBoard} position={[0,0,layout.end+2.4]} theme={theme} greenery={appearance.greenery} view={appearance.view||'city'} wallArt={wallArt} artUnavailable={artUnavailable} presentation={presentation} presentationTexture={presentationTexture} presentationFailed={presentationFailed}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+2.4]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
