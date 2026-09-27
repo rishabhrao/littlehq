@@ -141,7 +141,7 @@ function CEO({worldName,pending,working,boardCounts,assistantConnected,onDashboa
   <group position={[-5.37,1.68,3.95]} rotation={[0,Math.PI/2,0]}>
    <FramedPanel position={[0,0,0]} width={2.35} height={1.36} onOpen={onDashboard}>
     <Text position={[-1.05,.48,.025]} anchorX="left" fontSize={.095} color="#bfa67d">OPERATIONS</Text>
-    <Text position={[-1.05,.11,.025]} anchorX="left" fontSize={.22} color="#e8f2e9">{working} agents at work</Text>
+    <Text position={[-1.05,.11,.025]} anchorX="left" fontSize={.22} color="#e8f2e9">{working} {working===1?'agent':'agents'} at work</Text>
     <Text position={[-1.05,-.2,.025]} anchorX="left" fontSize={.14} color={pending?'#f0c0a0':'#acd6bd'}>{pending} at your door</Text>
     <Text position={[-1.05,-.48,.025]} anchorX="left" fontSize={.1} color="#8ba99a">Open full dashboard  ↗</Text>
    </FramedPanel>
@@ -174,7 +174,7 @@ function walkable(x:number,z:number,from:[number,number],rooms:RoomLayout[],hall
 }
 function WalkRig({rooms,hallEnd,actions,active,onNear,onLock}:{rooms:RoomLayout[];hallEnd:number;actions:Action[];active:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void}){
  const {camera,gl}=useThree();const keys=useRef(new Set<string>());const yaw=useRef(0);const pitch=useRef(0);const near=useRef<Action|null>(null);const dragging=useRef(false);
- useEffect(()=>{camera.position.set(2.55,1.68,6.55);camera.rotation.order='YXZ';yaw.current=.36;camera.rotation.set(0,yaw.current,0)},[camera]);
+ useEffect(()=>{camera.position.set(2.55,1.68,6.55);camera.rotation.order='YXZ';yaw.current=1.8;camera.rotation.set(0,yaw.current,0)},[camera]);
  useEffect(()=>{
   const lock=()=>onLock(document.pointerLockElement===gl.domElement);
   const move=(event:MouseEvent)=>{if(document.pointerLockElement!==gl.domElement&&!dragging.current)return;yaw.current-=event.movementX*.0022;pitch.current=THREE.MathUtils.clamp(pitch.current-event.movementY*.0022,-1.2,1.2)};
@@ -233,6 +233,6 @@ export function FirstPersonOffice(props:OfficeProps){
   <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions"><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
   <div className="fpv-reticle" aria-hidden="true">+</div>
   {near&&<button className="fpv-interact" onClick={near.run}><kbd>E</kbd> {near.label}</button>}
-  <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{rooms.length} departments · {props.snapshot.panes.length} desks · {props.attention.filter(item=>item.state==='pending').length} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D move</span><span>Shift move faster</span><span>Esc release mouse</span></div></div>
+  <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{rooms.length} departments · {props.snapshot.panes.length} desks · {props.attention.filter(item=>item.state==='pending').length} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift to move</span><span>Departments through CEO door</span><span>Esc release mouse</span></div></div>
  </div>;
 }
