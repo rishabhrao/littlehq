@@ -9,16 +9,19 @@ type Props={
  attention:Attention[];
  history:Attention[];
  boardCounts:{planned:number;active:number;warnings:number}|null;
+ activeTasks:{id:string;title:string}[];
+ taskLinks:{id:string;pane:string}[];
  onRoom:(workspace:string)=>void;
  onAttention:(item:Attention)=>void;
  onBoard:()=>void;
+ onTask:(id:string)=>void;
  onClose:()=>void;
 };
 
 const priority=(kind:string)=>({blocked:0,decision:1,review:2,done:3,fyi:4} as Record<string,number>)[kind]??5;
 const kindName=(kind:string)=>({blocked:'Blocked',decision:'Decision',review:'Review',done:'Finished',fyi:'FYI'} as Record<string,string>)[kind]||'Update';
 
-export function Dashboard({world,snapshot,live,observedAt,attention,history,boardCounts,onRoom,onAttention,onBoard,onClose}:Props){
+export function Dashboard({world,snapshot,live,observedAt,attention,history,boardCounts,activeTasks,taskLinks,onRoom,onAttention,onBoard,onTask,onClose}:Props){
  const [chromeBusy,setChromeBusy]=useState(false);
  const [chromeError,setChromeError]=useState('');
  const openChrome=async()=>{setChromeBusy(true);setChromeError('');try{await api('/desktop/chrome','POST')}catch(error){setChromeError((error as Error).message)}finally{setChromeBusy(false)}};
@@ -52,6 +55,7 @@ export function Dashboard({world,snapshot,live,observedAt,attention,history,boar
      })}</div>}</div>
     <div><h3>Needs you</h3>{waiting.length===0?<p>No unresolved requests are waiting.</p>:<div className="dashboard-list">{waiting.slice(0,8).map(item=><button key={item.id} onClick={()=>onAttention(item)}><strong>{kindName(item.kind)} · {item.title}</strong><small>{item.summary||'Open for details and the agent’s work.'}</small></button>)}</div>}{waiting.length>8&&<small className="dashboard-extra">{waiting.length-8} more in the attention queue</small>}</div>
    </div>
+   <div className="dashboard-recent"><h3>In progress · {boardCounts?.active??'—'}</h3>{!boardCounts?<p>Task board is unavailable. Open the board for details.</p>:activeTasks.length===0?<p>No cards are in progress.</p>:<div className="dashboard-list">{activeTasks.slice(0,8).map(task=>{const assigned=taskLinks.find(link=>link.id===task.id);return <button key={task.id} onClick={()=>onTask(task.id)}><strong>{task.title} · #{task.id}</strong><small>{assigned?`Assigned to pane ${assigned.pane}`:'No recorded agent assignment'} · open card</small></button>})}</div>}{boardCounts&&activeTasks.length>8&&<button onClick={onBoard}>View all {activeTasks.length} active cards</button>}</div>
    {recent.length>0&&<div className="dashboard-recent"><h3>Recently finished</h3><div className="dashboard-list">{recent.map(item=><button key={item.id} onClick={()=>onAttention(item)}><strong>{item.title}</strong><small>{item.summary||item.resolution||'Open the finished report.'}</small></button>)}</div></div>}
   </section>
  </div>
