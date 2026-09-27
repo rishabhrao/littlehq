@@ -446,14 +446,16 @@ async fn assistant_terminal(State(app):State<App>,ws:WebSocketUpgrade)->Result<R
     let config=app.assistant.config()?.ok_or_else(||anyhow::anyhow!("Choose an assistant agent first"))?;
     let snapshot=app.herdr.snapshot(&config.session).await?;
     if !snapshot["panes"].as_array().is_some_and(|panes|panes.iter().any(|p|p["pane_id"]==config.pane&&p["terminal_id"]==config.terminal)){return Err(anyhow::anyhow!("Assistant terminal is no longer open").into())}
-    Ok(ws.protocols(["littlehq"]).max_message_size(100000).on_upgrade(move|socket|terminal::bridge(socket,app.herdr,config.session,config.terminal,true)))
+    Ok(ws.protocols(["littlehq"]).max_message_size(100000).on_upgrade(move|socket|terminal::bridge(socket,app.herdr,config.session,config.terminal,true,120,36)))
 }
-#[derive(Deserialize)]struct TerminalOptions{#[serde(default)]control:bool}
+#[derive(Deserialize)]struct TerminalOptions{#[serde(default)]control:bool,cols:Option<u16>,rows:Option<u16>}
 async fn terminal_ws(State(app):State<App>,Path((id,terminal)):Path<(String,String)>,Query(options):Query<TerminalOptions>,ws:WebSocketUpgrade,_headers:HeaderMap)->Result<Response,ApiError>{
+    let cols=options.cols.unwrap_or(120);let rows=options.rows.unwrap_or(36);
+    if !(2..=500).contains(&cols)||!(2..=500).contains(&rows){return Err(anyhow::anyhow!("Invalid terminal dimensions").into())}
     let world=app.store.world(&id)?;
     let snapshot=app.herdr.snapshot(&world.session).await?;
     if !snapshot["panes"].as_array().is_some_and(|p|p.iter().any(|p|p["terminal_id"]==terminal)) {return Err(anyhow::anyhow!("Terminal is no longer in this world").into())}
-    Ok(ws.protocols(["littlehq"]).max_message_size(100000).on_upgrade(move|socket|terminal::bridge(socket,app.herdr,world.session,terminal,options.control)))
+    Ok(ws.protocols(["littlehq"]).max_message_size(100000).on_upgrade(move|socket|terminal::bridge(socket,app.herdr,world.session,terminal,options.control,cols,rows)))
 }
 async fn request_update(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.request(&app.store,&app.herdr,&id,&pane).await?))}
 async fn latest_update(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<Option<updates::Update>>{Ok(Json(app.updates.latest(&app.store,&id,&pane)?))}

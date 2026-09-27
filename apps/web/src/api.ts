@@ -16,8 +16,9 @@ export async function api<T>(path:string,method='GET',body?:unknown):Promise<T>{
  if(!response.ok){const data=await response.json().catch(()=>({error:response.status===401?'Connect using your private launch link.':`Request failed (${response.status})`}));throw new Error(data.error||'Request failed')}
  return response.json();
 }
-export function terminalSocket(world:string,terminal:string,control=false){
- return new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/worlds/${encodeURIComponent(world)}/terminal/${encodeURIComponent(terminal)}?control=${control}`,['littlehq',`auth.${token()}`]);
+export function terminalSocket(world:string,terminal:string,control=false,cols?:number,rows?:number){
+ const dimensions=cols&&rows?`&cols=${Math.max(2,Math.min(500,cols))}&rows=${Math.max(2,Math.min(500,rows))}`:'';
+ return new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/worlds/${encodeURIComponent(world)}/terminal/${encodeURIComponent(terminal)}?control=${control}${dimensions}`,['littlehq',`auth.${token()}`]);
 }
 export function assistantSocket(){return new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/assistant/terminal`,['littlehq',`auth.${token()}`])}
 export function decodeFrame(bytes:string){return Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))}

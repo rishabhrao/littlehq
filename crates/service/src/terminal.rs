@@ -6,10 +6,11 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 // Each bridge owns only a CLI connection. Dropping it detaches without killing the terminal.
-pub async fn bridge(socket:WebSocket, herdr:Herdr, session:String, terminal:String, control:bool) {
+pub async fn bridge(socket:WebSocket, herdr:Herdr, session:String, terminal:String, control:bool,cols:u16,rows:u16) {
     let (mut sender,mut receiver)=socket.split();
     let mut command=herdr.command(Some(&session));
-    command.args(["terminal","session",if control {"control"} else {"observe"},&terminal,"--cols","120","--rows","36"]);
+    let cols=cols.to_string();let rows=rows.to_string();
+    command.args(["terminal","session",if control {"control"} else {"observe"},&terminal,"--cols",&cols,"--rows",&rows]);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child=match command.spawn() {Ok(child)=>child,Err(error)=>{let _=sender.send(Message::Text(json!({"type":"bridge.error","message":error.to_string()}).to_string().into())).await;return}};
     let mut input=child.stdin.take().unwrap();
@@ -40,7 +41,7 @@ pub async fn bridge(socket:WebSocket, herdr:Herdr, session:String, terminal:Stri
             }
         }
     }
-    let _=input.write_all(b"{\"type\":\"terminal.release\"}\n").await;
+    if control{let _=input.write_all(b"{\"type\":\"terminal.release\"}\n").await;}
     drop(input);
     // Killing the connection process is safe: Herdr's server owns worker processes.
     let _=child.kill().await;
