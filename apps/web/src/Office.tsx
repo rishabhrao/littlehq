@@ -78,11 +78,11 @@ function Monitor({world,pane,position,onEnter,active}:any){
   <Box position={[0,-.37,0]} size={[.035,.18,.035]} color="#3b494e"/><Box position={[0,-.45,0]} size={[.3,.025,.18]} color="#344248"/>
  </group>
 }
-function Desk({world,pane,index,position,onEnter,away,previewActive}:any){return <group position={position}>
+function Desk({world,pane,index,position,onEnter,away,previewActive,task,taskCount,boardIssue}:any){return <group position={position}>
  <Box position={[0,.71,0]} size={[2.35,.12,.95]} color="#c8ae86"/>
  {[-.98,.98].map(x=><Box key={x} position={[x,.34,0]} size={[.07,.68,.72]} color="#35464b"/>)}
  <Monitor world={world} pane={pane} position={[.54,1.18,-.15]} onEnter={onEnter} active={previewActive}/>
- <group position={[-.55,1.18,-.15]} onClick={e=>{e.stopPropagation();onEnter(pane)}}><Box position={[0,0,0]} size={[.93,.59,.055]} color="#29373f"/><Box position={[0,0,.03]} size={[.85,.51,.008]} color="#17282d"/><Text position={[0,.08,.045]} fontSize={.082} color={colors[pane.agent_status]||colors.unknown}>{pane.agent_status.toUpperCase()}</Text><Text position={[0,-.08,.045]} fontSize={.065} maxWidth={.75} color="#bccbd0">{pane.agent||'TERMINAL'}</Text><Box position={[0,-.36,0]} size={[.03,.18,.03]} color="#344248"/></group>
+ <group position={[-.55,1.18,-.15]} onClick={e=>{e.stopPropagation();onEnter(pane)}}><Box position={[0,0,0]} size={[.93,.59,.055]} color="#29373f"/><Box position={[0,0,.03]} size={[.85,.51,.008]} color="#17282d"/><Text position={[0,.15,.045]} fontSize={.08} color={colors[pane.agent_status]||colors.unknown}>{pane.agent_status.toUpperCase()}</Text><Text position={[0,.02,.045]} fontSize={.06} maxWidth={.75} color="#bccbd0">{pane.agent||'TERMINAL'}</Text><Text position={[0,-.13,.045]} fontSize={.047} maxWidth={.78} color={task?'#e6d39b':'#94a9a5'}>{task?`${task.title.slice(0,22)}${task.title.length>22?'…':''}${taskCount>1?` +${taskCount-1}`:''}`:boardIssue?'BOARD NEEDS REVIEW':'NO ASSIGNED CARD'}</Text><Box position={[0,-.36,0]} size={[.03,.18,.03]} color="#344248"/></group>
  <Box position={[.35,.79,.26]} size={[.56,.025,.19]} color="#566266"/>
  {pane.agent?away?null:<Worker status={pane.agent_status} index={index}/>:<Box position={[0,.94,.56]} size={[.36,.21,.27]} color="#637c7b"/>}
  <Text position={[0,.025,1.13]} rotation={[-Math.PI/2,0,0]} fontSize={.11} color="#627879" maxWidth={2}>{pane.label||pane.agent||pane.pane_id}</Text>
@@ -117,7 +117,7 @@ function Room({world,workspace,goal,role,panes,tasks,boardIssue,index,onEnter,on
   <Text position={[0,1.49,0]} fontSize={.15} color="#426a69">OFFICE ARCHITECT</Text>
  </group>}
  <Text position={[width/2-.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="right" fontSize={.1} color="#607571">{panes.length} DESK{panes.length===1?'':'S'}</Text>
- {panes.map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter} away={away.has(pane.terminal_id)} previewActive={previewTerminals.has(pane.terminal_id)}/>)}
+ {panes.map((pane:Pane,i:number)=>{const assigned=tasks.filter((task:ActiveTaskLink)=>task.pane===pane.pane_id);return <Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter} away={away.has(pane.terminal_id)} previewActive={previewTerminals.has(pane.terminal_id)} task={assigned[0]} taskCount={assigned.length} boardIssue={boardIssue}/>})}
  {panes.length===0&&<Text position={[0,.1,0]} rotation={[-Math.PI/2,0,0]} fontSize={.18} color="#71847e">Room ready for work</Text>}
  <Plant position={[width/2-.4,0,-depth/2+.5]}/>
  {greenery==='lush'&&<Plant position={[-width/2+.4,0,depth/2-.5]}/>}

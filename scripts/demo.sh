@@ -60,6 +60,21 @@ curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"D
 curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"Find useful product examples"}' "$api/worlds/$world_id/rooms/w2" >/dev/null
 curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Review the launch-page concept","group":"hqrt","priority":"high"}' "$api/worlds/$world_id/tasks" >/dev/null
 curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Decide on the first public demo","group":"hqrt","priority":"medium"}' "$api/worlds/$world_id/tasks" >/dev/null
+active_task=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Build the Little HQ launch page","group":"hqrt","priority":"high"}' "$api/worlds/$world_id/tasks" | jq -r '.id')
+curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"state":"in_progress","expected_state":"planned"}' "$api/worlds/$world_id/tasks/$active_task" >/dev/null
+python3 - "$data_dir" "$world_id" "$active_task" <<'PY'
+import json
+import pathlib
+import sys
+import time
+
+root, world, task = sys.argv[1:]
+folder = pathlib.Path(root) / "worlds" / world / "assignments"
+folder.mkdir(exist_ok=True)
+receipt = folder / f"{task}.json"
+receipt.write_text(json.dumps({"task_id": task, "pane_id": "w1:p1", "agent": "codex", "state": "recorded", "created_at": int(time.time() * 1000)}))
+receipt.chmod(0o600)
+PY
 
 sample_intake="$data_dir/assistant/intakes/6fb026dc-576a-4d2f-a3c5-93859d31828a"
 mkdir -p "$sample_intake"
