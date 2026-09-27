@@ -15,7 +15,7 @@ pub struct World {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub archived_at:Option<u128>}
+pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub archived_at:Option<u128>,#[serde(default)]pub handover:String,#[serde(default)]pub handover_updated_at:Option<u128>}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Observation {pub observed_at:u128,pub snapshot:Value}
@@ -117,7 +117,7 @@ impl Store {
         let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;let mut changed=false;
         for workspace_id in workspace_ids {
             anyhow::ensure!(!workspace_id.is_empty()&&workspace_id.len()<=100,"Invalid Herdr workspace ID");
-            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),archived_at:None});changed=true}
+            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),archived_at:None,handover:String::new(),handover_updated_at:None});changed=true}
         }
         if changed{self.save_world(&world)?}
         Ok(world)
@@ -135,6 +135,18 @@ impl Store {
         if archived&&room.archived_at.is_none(){room.archived_at=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis())}
         if !archived{room.archived_at=None}
         self.save_world(&world)?;Ok(world)
+    }
+    pub fn room_handover(&self,id:&str,workspace_id:&str,handover:&str)->Result<World>{
+        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        let handover=handover.trim();
+        anyhow::ensure!(handover.len()<=10_000,"Handover must be at most 10,000 bytes");
+        let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
+        if room.handover!=handover {
+            room.handover=handover.into();
+            room.handover_updated_at=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis());
+            self.save_world(&world)?;
+        }
+        Ok(world)
     }
     fn observation_path(&self,id:&str)->Result<PathBuf>{self.world(id)?;Ok(self.root.join("worlds").join(id).join("observation.json"))}
     pub fn last_observation(&self,id:&str)->Result<Option<Observation>>{
@@ -276,6 +288,18 @@ mod tests {
         drop(store);
         let store=Store::open(temp.path().into()).unwrap();assert_eq!(store.world(&world.id).unwrap().rooms[0].archived_at,Some(archived));
         assert!(store.room_archive(&world.id,"w1",false).unwrap().rooms[0].archived_at.is_none());
+    }
+    #[test] fn room_handover_survives_archive_and_restart(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        store.reconcile_rooms(&world.id,&["w1".into()]).unwrap();
+        let saved=store.room_handover(&world.id,"w1","Shipped the prototype.\nNext: owner review.").unwrap();
+        let stamp=saved.rooms[0].handover_updated_at;
+        assert_eq!(store.room_handover(&world.id,"w1","Shipped the prototype.\nNext: owner review.").unwrap().rooms[0].handover_updated_at,stamp);
+        store.room_archive(&world.id,"w1",true).unwrap();drop(store);
+        let restored=Store::open(temp.path().into()).unwrap().world(&world.id).unwrap();
+        assert_eq!(restored.rooms[0].handover,"Shipped the prototype.\nNext: owner review.");
+        assert_eq!(restored.rooms[0].handover_updated_at,stamp);
+        assert!(restored.rooms[0].archived_at.is_some());
     }
     #[test] fn last_observation_survives_service_restart(){
         let temp=tempfile::tempdir().unwrap();let id;let first;
