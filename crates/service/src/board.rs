@@ -52,6 +52,23 @@ impl Boards {
         save_if_unchanged(&path,&previous,&next)?;
         Ok(Task{id,title:title.into(),state:"planned".into(),notes:notes.into()})
     }
+    pub fn link_source(&self,store:&Store,world:&str,id:&str,source:&str,labels:&str)->Result<Task>{
+        let _guard=self.lock.lock().unwrap();
+        anyhow::ensure!(id.len()==4&&id.chars().all(|c|c.is_ascii_alphanumeric()),"Invalid task ID");
+        anyhow::ensure!(!source.contains(['\n','\r'])&&source.len()<=500,"Invalid source link");
+        anyhow::ensure!(!labels.contains(['\n','\r'])&&labels.len()<=1500,"Invalid source numbers");
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let active=Self::read(&path,&Self::template(store,world)?)?;
+        let completed=Self::read(&archive,Self::archive_template())?;
+        let (target,previous)=if parse(&active).iter().any(|task|task.id==id){(path,active)}else if parse(&completed).iter().any(|task|task.id==id){(archive,completed)}else{anyhow::bail!("Task not found")};
+        if let Some(existing)=parse(&previous).into_iter().find(|task|task.id==id&&task.notes.lines().any(|line|line.trim()==source)){return Ok(existing)}
+        let (_,block,_)=extract_block(&previous,id)?;
+        let linked=format!("{block}  \n  Linked Worklog evidence:\n  {source}\n  Proposals: {labels}\n");
+        let next=previous.replacen(&block,&linked,1);
+        anyhow::ensure!(next!=previous,"Task block could not be updated");
+        save_if_unchanged(&target,&previous,&next)?;
+        parse(&next).into_iter().find(|task|task.id==id).context("Linked task could not be read")
+    }
     pub fn move_task(&self,store:&Store,world:&str,id:&str,state:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         anyhow::ensure!(SECTIONS.iter().any(|(key,_)|*key==state),"Invalid task state");
@@ -150,5 +167,14 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         let parsed=boards.board(&store,&world.id).unwrap();
         assert_eq!(parsed.tasks.len(),1);
         assert!(parsed.tasks[0].notes.contains("Check the recording"));
+    }
+    #[test]fn linking_existing_completed_task_keeps_one_source(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let task=boards.add(&store,&world.id,"Review the board").unwrap();boards.move_task(&store,&world.id,&task.id,"completed").unwrap();
+        let source="Source: [Worklog intake](../../assistant/intakes/11111111-1111-4111-8111-111111111111/source.md) · Draft: 22222222-2222-4222-8222-222222222222";
+        boards.link_source(&store,&world.id,&task.id,source,"#1").unwrap();
+        boards.link_source(&store,&world.id,&task.id,source,"#1").unwrap();
+        let board=boards.board(&store,&world.id).unwrap();assert_eq!(board.tasks.len(),1);
+        assert_eq!(board.tasks[0].notes.matches(source).count(),1);assert_eq!(board.tasks[0].state,"completed");
     }
 }

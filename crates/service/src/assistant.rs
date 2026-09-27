@@ -9,10 +9,12 @@ use uuid::Uuid;
 #[derive(Clone,Serialize,Deserialize)]pub struct AssistantConfig {pub session:String,pub pane:String,pub terminal:String}
 #[derive(Serialize,Deserialize)]pub struct Actionable {pub number:u32,pub title:String,#[serde(default)]pub details:String}
 #[derive(Serialize)]pub struct Intake {pub id:String,pub state:String,pub actionables:Vec<Actionable>}
-#[derive(Clone,Serialize,Deserialize)]pub struct ReviewDraft {pub draft_id:String,pub numbers:Vec<u32>,pub title:String,pub details:String,pub selected:bool,#[serde(default)]pub added:bool}
+#[derive(Clone,Serialize,Deserialize)]pub struct ReviewMatch {pub task_id:String,pub title:String,pub state:String,pub reason:String}
+#[derive(Clone,Serialize,Deserialize)]pub struct ReviewDraft {pub draft_id:String,pub numbers:Vec<u32>,pub title:String,pub details:String,pub selected:bool,#[serde(default)]pub added:bool,#[serde(default)]pub linked_task_id:Option<String>,#[serde(default)]pub matches:Vec<ReviewMatch>}
 #[derive(Serialize,Deserialize)]pub struct Review {pub drafts:Vec<ReviewDraft>}
 #[derive(Serialize)]pub struct RecentIntake {pub id:String,pub state:String,pub created_at:u128}
 pub fn draft_source(intake:&str,draft:Uuid)->String {format!("Source: [Worklog intake](../../assistant/intakes/{intake}/source.md) · Draft: {draft}")}
+fn title_words(title:&str)->HashSet<String>{title.split(|c:char|!c.is_alphanumeric()).map(str::to_lowercase).filter(|w|w.len()>2&&!matches!(w.as_str(),"the"|"and"|"for"|"with"|"from"|"task"|"work")).collect()}
 pub struct Assistant {root:PathBuf,lock:Mutex<()>}
 impl Assistant {
     pub fn new(store:&Store)->Result<Self>{let root=store.root.join("assistant");fs::create_dir_all(root.join("intakes"))?;Ok(Self{root,lock:Mutex::new(())})}
@@ -168,6 +170,17 @@ impl Assistant {
         for draft in &mut review.drafts{
             let id=Uuid::parse_str(&draft.draft_id)?;let source=draft_source(intake,id);
             draft.added=board.tasks.iter().any(|task|task.notes.lines().find(|line|!line.trim().is_empty()).is_some_and(|line|line.trim()==source));
+            draft.linked_task_id=if draft.added{None}else{board.tasks.iter().find(|task|task.notes.lines().any(|line|line.trim()==source)).map(|task|task.id.clone())};
+            draft.matches.clear();
+            if !draft.added&&draft.linked_task_id.is_none(){
+                let words=title_words(&draft.title);let mut found=Vec::new();
+                if !words.is_empty(){for task in &board.tasks{
+                    let other=title_words(&task.title);let shared=words.intersection(&other).count();let union=words.union(&other).count();
+                    let score=if words==other{100}else if shared>=2&&union>0{shared*100/union}else{0};
+                    if score>=65{found.push((score,ReviewMatch{task_id:task.id.clone(),title:task.title.clone(),state:task.state.clone(),reason:if score==100{"same key words"}else{"similar title"}.into()}))}
+                }}
+                found.sort_by(|a,b|b.0.cmp(&a.0));draft.matches=found.into_iter().take(3).map(|(_,item)|item).collect();
+            }
         }
         Ok(review)
     }
@@ -175,7 +188,7 @@ impl Assistant {
         let intake=self.intake(id)?;anyhow::ensure!(intake.state=="ready","Assistant actionables are not ready");
         let path=self.review_path(store,world,id)?;let _guard=self.lock.lock().unwrap();
         let review=if path.is_file(){serde_json::from_slice::<Review>(&fs::read(&path)?).context("Saved review is not valid JSON")?}else{
-            let review=Review{drafts:intake.actionables.iter().map(|a|ReviewDraft{draft_id:Uuid::new_v4().to_string(),numbers:vec![a.number],title:a.title.clone(),details:a.details.clone(),selected:true,added:false}).collect()};
+            let review=Review{drafts:intake.actionables.iter().map(|a|ReviewDraft{draft_id:Uuid::new_v4().to_string(),numbers:vec![a.number],title:a.title.clone(),details:a.details.clone(),selected:true,added:false,linked_task_id:None,matches:Vec::new()}).collect()};
             private_write(&path,&serde_json::to_vec_pretty(&review)?)?;review
         };
         self.validate_review(&intake,&review)?;
@@ -185,7 +198,7 @@ impl Assistant {
         let intake=self.intake(id)?;anyhow::ensure!(intake.state=="ready","Assistant actionables are not ready");
         self.validate_review(&intake,&review)?;
         let path=self.review_path(store,world,id)?;let _guard=self.lock.lock().unwrap();
-        for draft in &mut review.drafts{draft.added=false}
+        for draft in &mut review.drafts{draft.added=false;draft.linked_task_id=None;draft.matches.clear()}
         private_write(&path,&serde_json::to_vec_pretty(&review)?)?;
         self.mark_added(store,boards,world,id,review)
     }
@@ -197,6 +210,19 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn existing_task_link_is_not_mistaken_for_a_created_task(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let boards=Boards::new();
+        let world=store.create_world("Studio","lab").unwrap();let task=boards.add(&store,&world.id,"Review the board").unwrap();
+        let assistant=Assistant::new(&store).unwrap();let intake=Uuid::new_v4().to_string();let dir=assistant.root.join("intakes").join(&intake);fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("source.md"),"# Synthetic conversation\n").unwrap();
+        fs::write(dir.join("actionables.json"),r#"{"actionables":[{"number":1,"title":"Review board","details":"Context"}]}"#).unwrap();
+        let review=assistant.review(&store,&boards,&world.id,&intake).unwrap();assert_eq!(review.drafts[0].matches[0].task_id,task.id);
+        let source=draft_source(&intake,Uuid::parse_str(&review.drafts[0].draft_id).unwrap());
+        boards.link_source(&store,&world.id,&task.id,&source,"#1").unwrap();
+        let linked=assistant.review(&store,&boards,&world.id,&intake).unwrap();
+        assert!(!linked.drafts[0].added);assert_eq!(linked.drafts[0].linked_task_id.as_deref(),Some(task.id.as_str()));
+    }
     #[test]
     fn review_survives_restart_and_reconciles_added_tasks(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let boards=Boards::new();

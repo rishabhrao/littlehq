@@ -72,6 +72,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/tasks",axum::routing::post(add_task))
         .route("/worlds/{id}/intakes/{intake}/tasks",axum::routing::post(add_intake_tasks))
         .route("/worlds/{id}/intakes/{intake}/review",get(intake_review).put(save_intake_review))
+        .route("/worlds/{id}/intakes/{intake}/drafts/{draft}/link",axum::routing::post(link_intake_draft))
         .route("/worlds/{id}/tasks/{task}",patch(move_task))
         .route("/worlds/{id}/tasks/{task}/assign",axum::routing::post(assign_task))
         .route("/worlds/{id}/assignments",get(assignments))
@@ -157,16 +158,19 @@ async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<N
 #[derive(Deserialize)]struct DraftAction{draft_id:String,numbers:Vec<u32>,title:String,details:String}
 #[derive(Deserialize)]struct IntakeSelection{#[serde(default)]numbers:Vec<u32>,#[serde(default)]edits:Vec<CuratedAction>,#[serde(default)]drafts:Vec<DraftAction>}
 async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(String,String)>,Json(input):Json<IntakeSelection>)->ApiResult<Vec<board::Task>>{
+    let _guard=app.agent_action_lock.lock().await;
     let result=app.assistant.intake(&intake)?;
     if result.state!="ready"{return Err(anyhow::anyhow!("Assistant actionables are not ready").into())}
     app.assistant.intake_source(&intake)?;
     if !input.drafts.is_empty(){
         if !input.numbers.is_empty()||!input.edits.is_empty(){return Err(anyhow::anyhow!("Submit drafts or numbered actionables, not both").into())}
         if input.drafts.len()>100{return Err(anyhow::anyhow!("Choose at most 100 draft tasks").into())}
+        let existing_review=app.assistant.review(&app.store,&app.boards,&world,&intake)?;
         let mut ids=std::collections::HashSet::new();
         for draft in &input.drafts{
             let Ok(draft_id)=uuid::Uuid::parse_str(&draft.draft_id) else{return Err(anyhow::anyhow!("Invalid draft ID").into())};
             if !ids.insert(draft_id){return Err(anyhow::anyhow!("Duplicate draft ID").into())}
+            if existing_review.drafts.iter().any(|item|uuid::Uuid::parse_str(&item.draft_id).ok()==Some(draft_id)&&item.linked_task_id.is_some()){return Err(anyhow::anyhow!("Draft is linked to an existing board task").into())}
             if draft.numbers.is_empty()||draft.numbers.len()>100{return Err(anyhow::anyhow!("Draft needs 1–100 source numbers").into())}
             let mut sources=std::collections::HashSet::new();
             if draft.numbers.iter().any(|number|!sources.insert(*number)||!result.actionables.iter().any(|a|a.number==*number)){return Err(anyhow::anyhow!("Draft has a duplicate or unknown source number").into())}
@@ -209,6 +213,19 @@ async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(Strin
 }
 async fn intake_review(State(app):State<App>,Path((world,intake)):Path<(String,String)>)->ApiResult<assistant::Review>{Ok(Json(app.assistant.review(&app.store,&app.boards,&world,&intake)?))}
 async fn save_intake_review(State(app):State<App>,Path((world,intake)):Path<(String,String)>,Json(review):Json<assistant::Review>)->ApiResult<assistant::Review>{Ok(Json(app.assistant.save_review(&app.store,&app.boards,&world,&intake,review)?))}
+#[derive(Deserialize)]struct LinkDraft{task_id:String}
+async fn link_intake_draft(State(app):State<App>,Path((world,intake,draft)):Path<(String,String,String)>,Json(input):Json<LinkDraft>)->ApiResult<assistant::Review>{
+    let _guard=app.agent_action_lock.lock().await;
+    let id=uuid::Uuid::parse_str(&draft).map_err(|_|anyhow::anyhow!("Invalid draft ID"))?;
+    let review=app.assistant.review(&app.store,&app.boards,&world,&intake)?;
+    let item=review.drafts.iter().find(|item|uuid::Uuid::parse_str(&item.draft_id).ok()==Some(id)).ok_or_else(||anyhow::anyhow!("Draft not found in review"))?;
+    if item.added{return Err(anyhow::anyhow!("Draft already created a board task").into())}
+    if item.linked_task_id.as_deref().is_some_and(|existing|existing!=input.task_id){return Err(anyhow::anyhow!("Draft is already linked to another task").into())}
+    let mut numbers=item.numbers.clone();numbers.sort_unstable();
+    let labels=numbers.iter().map(|number|format!("#{number}")).collect::<Vec<_>>().join(", ");
+    app.boards.link_source(&app.store,&world,&input.task_id,&assistant::draft_source(&intake,id),&labels)?;
+    Ok(Json(app.assistant.review(&app.store,&app.boards,&world,&intake)?))
+}
 #[derive(Deserialize)]struct MoveTask{state:String}
 async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{Ok(Json(app.boards.move_task(&app.store,&id,&task,&input.state)?))}
 #[derive(Deserialize)]struct AssignTask{pane:String}
