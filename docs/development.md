@@ -27,6 +27,8 @@ The same bundled service executable supports `report`: `littlehq-service --data-
 
 For a direct owner request, a configured assistant can use the bundled `hire` command with a reusable `--request-id`; see [the agent interface](agent-interface.md) and [ADR 0004](decisions/0004-assistant-staffing.md). It shares the office UI's hire receipt and cross-process lock. Test it only with an isolated synthetic Herdr session and data root, then inspect its JSON result and the resulting worker.
 
+The assistant can also assign a planned card on direct request with `littlehq-service --data-dir <root> assign --world <world-id> --task <card-id> --pane <pane-id>`. This uses the same receipt as the board UI; inspect a submitted or uncertain result before trying another task. See [ADR 0005](decisions/0005-assistant-assignment.md).
+
 ## Repository layout
 
 ```text

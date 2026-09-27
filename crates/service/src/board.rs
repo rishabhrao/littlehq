@@ -10,6 +10,14 @@ const SECTIONS:[(&str,&str);3]=[("in_progress","## In Progress"),("planned","## 
 pub struct Boards {lock:Mutex<()>}
 impl Boards {
     pub fn new()->Self{Self{lock:Mutex::new(())}}
+    fn lock_file(store:&Store,world:&str)->Result<fs::File>{
+        use std::os::unix::fs::OpenOptionsExt;
+        store.world(world)?;
+        let path=store.root.join("worlds").join(world).join(".board.lock");
+        let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600).open(path)?;
+        file.lock()?;
+        Ok(file)
+    }
     fn path(store:&Store,world:&str)->Result<PathBuf>{store.world(world)?;Ok(store.root.join("worlds").join(world).join("Backlog.md"))}
     fn archive_path(store:&Store,world:&str)->Result<PathBuf>{store.world(world)?;Ok(store.root.join("worlds").join(world).join("Backlog.completed.md"))}
     fn read(path:&PathBuf,initial:&str)->Result<String>{if !path.exists(){private_write(path,initial.as_bytes())?}Ok(fs::read_to_string(path)?)}
@@ -20,6 +28,7 @@ impl Boards {
     fn archive_template()->&'static str{"# Completed work\n\n## Completed\n"}
     pub fn board(&self,store:&Store,world:&str)->Result<Board>{
         let _guard=self.lock.lock().unwrap();
+        let _file=Self::lock_file(store,world)?;
         let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
         let active=Self::read(&path,&Self::template(store,world)?)?;
         let completed=Self::read(&archive,Self::archive_template())?;
@@ -33,6 +42,7 @@ impl Boards {
     }
     pub fn add_with_notes(&self,store:&Store,world:&str,title:&str,notes:&str,source_key:Option<&str>)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
+        let _file=Self::lock_file(store,world)?;
         let title=title.trim();
         anyhow::ensure!(!title.is_empty()&&title.len()<=240&&!title.contains(['\n','\r']),"Task title must be one line of at most 240 characters");
         anyhow::ensure!(notes.len()<=5000,"Task notes must be at most 5,000 characters");
@@ -58,6 +68,7 @@ impl Boards {
     }
     pub fn link_source(&self,store:&Store,world:&str,id:&str,source:&str,labels:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
+        let _file=Self::lock_file(store,world)?;
         anyhow::ensure!(id.len()==4&&id.chars().all(|c|c.is_ascii_alphanumeric()),"Invalid task ID");
         anyhow::ensure!(!source.contains(['\n','\r'])&&source.len()<=500,"Invalid source link");
         anyhow::ensure!(!labels.contains(['\n','\r'])&&labels.len()<=1500,"Invalid source numbers");
@@ -75,7 +86,14 @@ impl Boards {
         parse(&next).into_iter().find(|task|task.id==id).context("Linked task could not be read")
     }
     pub fn move_task(&self,store:&Store,world:&str,id:&str,state:&str)->Result<Task>{
+        self.move_task_checked(store,world,id,state,None)
+    }
+    pub fn move_task_if_state(&self,store:&Store,world:&str,id:&str,expected:&str,state:&str)->Result<Task>{
+        self.move_task_checked(store,world,id,state,Some(expected))
+    }
+    fn move_task_checked(&self,store:&Store,world:&str,id:&str,state:&str,expected:Option<&str>)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
+        let _file=Self::lock_file(store,world)?;
         anyhow::ensure!(SECTIONS.iter().any(|(key,_)|*key==state),"Invalid task state");
         anyhow::ensure!(id.len()==4&&id.chars().all(|c|c.is_ascii_alphanumeric()),"Invalid task ID");
         let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
@@ -85,6 +103,10 @@ impl Boards {
         let (source_path,source,target_path,target)=if parse(&original).iter().any(|t|t.id==id){
             (&path,&original,if state=="completed"{&archive}else{&path},if state=="completed"{&archived}else{&original})
         }else{(&archive,&archived,if state=="completed"{&archive}else{&path},if state=="completed"{&archived}else{&original})};
+        if let Some(expected)=expected {
+            let current=parse(source).into_iter().find(|task|task.id==id).context("Task not found")?;
+            anyhow::ensure!(current.state==expected,"Task changed from {expected} to {}; refresh before assigning it",current.state);
+        }
         let (mut removed,mut block,title)=extract_block(source,id)?;
         let marker=match state {"planned"=>"- [ ] ","in_progress"=>"- [/] ",_=>"- [x] "};
         block.replace_range(..6,marker);
@@ -200,5 +222,11 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         assert!(boards.add(&store,&world.id,"Another task").is_err());
         assert_eq!(fs::read_to_string(active).unwrap(),original);
         assert_eq!(fs::read_to_string(archive).unwrap(),duplicate);
+    }
+    #[test]fn expected_state_prevents_reopening_a_card(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let task=boards.add(&store,&world.id,"Review evidence").unwrap();boards.move_task(&store,&world.id,&task.id,"completed").unwrap();
+        assert!(boards.move_task_if_state(&store,&world.id,&task.id,"planned","in_progress").is_err());
+        assert_eq!(boards.board(&store,&world.id).unwrap().tasks[0].state,"completed");
     }
 }
