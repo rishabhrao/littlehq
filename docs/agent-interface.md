@@ -31,7 +31,7 @@ Resolving an attention item through `PATCH /api/worlds/{world_id}/attention/{ite
 
 `GET /api/attention/world-counts` returns pending and parked attention counts for every registered world, including zeros. The world rail uses it for cross-office badges without polling every Herdr session separately.
 
-`GET /api/attention/reception` returns up to 100 unresolved requests across registered worlds with `world_id`, `world_name`, and `total`. Pending decisions and blockers come first; dismissed requests remain visible in a separate waiting section. Opening one switches to its world and shows the original attention record.
+`GET /api/attention/reception?q=<search>&offset=<row>&history=<bool>` returns a 50-item page across registered worlds with the total match count. The default view searches unresolved requests by office name, title, summary, or kind, ordering pending decisions and blockers before other pending requests and parked requests. `history=true` searches resolved requests and owner outcomes, newest first. Each item carries its originating world so the owner can open the original record after switching offices.
 
 `GET /api/assistant/memory` reads the owner-editable local Markdown memory and its path. `PUT /api/assistant/memory` accepts `{ "expected": "previous text", "text": "new text" }` and rejects a save if the file changed since the owner loaded it. The memory is included as context in the assistant briefing; it does not authorize an action.
 

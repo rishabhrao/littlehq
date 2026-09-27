@@ -22,6 +22,7 @@ type AttentionCount={pending:number;parked:number};
 const storageKey='littlehq.world';
 function App(){
  const [connected,setConnected]=useState(Boolean(token()));
+ const [pageVisible,setPageVisible]=useState(()=>document.visibilityState==='visible');
  const [worlds,setWorlds]=useState<World[]>([]);
  const [worldId,setWorldId]=useState(localStorage.getItem(storageKey)||'');
  const [sessions,setSessions]=useState<Session[]>([]);
@@ -75,6 +76,7 @@ function App(){
  const [session,setSession]=useState('');
  const [key,setKey]=useState('');
  const world=worlds.find(w=>w.id===worldId);
+ useEffect(()=>{const changed=()=>setPageVisible(document.visibilityState==='visible');document.addEventListener('visibilitychange',changed);return()=>document.removeEventListener('visibilitychange',changed)},[]);
  const refresh=useCallback(async()=>{
   if(!token())return;
   try{
@@ -88,10 +90,10 @@ function App(){
  const refreshAssistant=useCallback(async()=>{try{const info=await api<{config:unknown|null}>('/assistant');setAssistantConnected(Boolean(info.config))}catch{setAssistantConnected(false)}},[]);
  useEffect(()=>{refresh()},[refresh,connected]);
  useEffect(()=>{if(connected)refreshAssistant()},[connected,refreshAssistant]);
- useEffect(()=>{if(!connected)return;let active=true;const load=()=>api<Record<string,AttentionCount>>('/attention/world-counts').then(counts=>{if(active)setWorldAttentionCounts(counts)}).catch(()=>{});load();const timer=setInterval(load,10000);return()=>{active=false;clearInterval(timer)}},[connected]);
+ useEffect(()=>{if(!connected||!pageVisible)return;let active=true;const load=()=>api<Record<string,AttentionCount>>('/attention/world-counts').then(counts=>{if(active)setWorldAttentionCounts(counts)}).catch(()=>{});load();const timer=setInterval(load,10000);return()=>{active=false;clearInterval(timer)}},[connected,pageVisible]);
  useEffect(()=>{if(sceneState==='disconnected')setSelectedWorkspace(null)},[sceneState]);
  useEffect(()=>{if(sceneState!=='disconnected'||!worldId)return;let active=true;api<{observed_at:number;snapshot:Snapshot}|null>(`/worlds/${worldId}/observation`).then(saved=>{if(active&&saved){setLastSnapshot(saved.snapshot);setLastObserved(saved.observed_at)}}).catch(()=>{});return()=>{active=false}},[sceneState,worldId]);
- useEffect(()=>{if(!worldId||!connected)return;let active=true;let inFlight=false;
+ useEffect(()=>{if(!worldId||!connected||!pageVisible)return;let active=true;let inFlight=false;
   const poll=async()=>{if(inFlight)return;inFlight=true;try{const [scene,queue,history]=await Promise.allSettled([api<{world:World;snapshot:Snapshot;observed_at:number}>(`/worlds/${worldId}/snapshot`),api<Attention[]>(`/worlds/${worldId}/attention`),api<Attention[]>(`/worlds/${worldId}/attention/history`)]);if(!active)return;
    if(scene.status==='fulfilled'){setSnapshot(scene.value.snapshot);setLastSnapshot(scene.value.snapshot);setWorlds(list=>{const previous=list.find(w=>w.id===worldId);return previous&&JSON.stringify(previous)===JSON.stringify(scene.value.world)?list:list.map(w=>w.id===worldId?scene.value.world:w)});setLastObserved(scene.value.observed_at);setSceneState('live')}else{setSnapshot(null);setSceneState('disconnected')}
    if(queue.status==='fulfilled')setAttention(queue.value);
@@ -100,8 +102,8 @@ function App(){
    setError(failures.join(' · '));
   }finally{inFlight=false}};
   poll();const timer=setInterval(poll,2500);return()=>{active=false;clearInterval(timer)}
- },[worldId,connected]);
- useEffect(()=>{if(!worldId||!connected)return;let active=true;const load=async()=>{const [board,assignments]=await Promise.allSettled([api<{tasks:BoardTask[];warnings?:string[]}>(`/worlds/${worldId}/board`),api<{task_id:string;pane_id:string;state:string;created_at:number}[]>(`/worlds/${worldId}/assignments`)]);if(!active)return;if(board.status==='fulfilled'){setBoardTasks(board.value.tasks);setBoardCounts({planned:board.value.tasks.filter(task=>task.state==='planned').length,active:board.value.tasks.filter(task=>task.state==='in_progress').length,warnings:board.value.warnings?.length||0});if(assignments.status==='fulfilled'){const activeTasks=new Map(board.value.tasks.filter(task=>task.state==='in_progress').map(task=>[task.id,task]));setTaskLinks(assignments.value.filter(item=>['recorded','submitted'].includes(item.state)&&activeTasks.has(item.task_id)).sort((a,b)=>b.created_at-a.created_at).map(item=>({id:item.task_id,title:activeTasks.get(item.task_id)!.title,pane:item.pane_id,assigned_at:item.created_at})))}else setTaskLinks([])}else{setBoardTasks([]);setBoardCounts(null);setTaskLinks([])}};load();const timer=setInterval(load,5000);return()=>{active=false;clearInterval(timer)}},[worldId,connected]);
+ },[worldId,connected,pageVisible]);
+ useEffect(()=>{if(!worldId||!connected||!pageVisible)return;let active=true;let inFlight=false;const load=async()=>{if(inFlight)return;inFlight=true;try{const [board,assignments]=await Promise.allSettled([api<{tasks:BoardTask[];warnings?:string[]}>(`/worlds/${worldId}/board`),api<{task_id:string;pane_id:string;state:string;created_at:number}[]>(`/worlds/${worldId}/assignments`)]);if(!active)return;if(board.status==='fulfilled'){setBoardTasks(board.value.tasks);setBoardCounts({planned:board.value.tasks.filter(task=>task.state==='planned').length,active:board.value.tasks.filter(task=>task.state==='in_progress').length,warnings:board.value.warnings?.length||0});if(assignments.status==='fulfilled'){const activeTasks=new Map(board.value.tasks.filter(task=>task.state==='in_progress').map(task=>[task.id,task]));setTaskLinks(assignments.value.filter(item=>['recorded','submitted'].includes(item.state)&&activeTasks.has(item.task_id)).sort((a,b)=>b.created_at-a.created_at).map(item=>({id:item.task_id,title:activeTasks.get(item.task_id)!.title,pane:item.pane_id,assigned_at:item.created_at})))}else setTaskLinks([])}else{setBoardTasks([]);setBoardCounts(null);setTaskLinks([])}}finally{inFlight=false}};load();const timer=setInterval(load,5000);return()=>{active=false;clearInterval(timer)}},[worldId,connected,pageVisible]);
  useEffect(()=>{if(!worldId||!attentionDetail){setResolutionRevisions([]);return}let active=true;api<{note:string;recorded_at:number}[]>(`/worlds/${worldId}/attention/${attentionDetail.id}/revisions`).then(items=>{if(active)setResolutionRevisions(items)}).catch(()=>{if(active)setResolutionRevisions([])});return()=>{active=false}},[worldId,attentionDetail?.id]);
  useEffect(()=>{const keydown=(event:KeyboardEvent)=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&connected&&!selected&&!selectedWorkspace){event.preventDefault();setNavOpen(open=>!open)}};window.addEventListener('keydown',keydown);return()=>window.removeEventListener('keydown',keydown)},[connected,selected,selectedWorkspace]);
  const switchWorld=(id:string)=>{setSelected(null);setSelectedWorkspace(null);setQuickPane(null);setQuickRoom(null);setAttentionDetail(null);setAwayDigest(null);setResolutionNote('');setEditingRoom(null);setEditingLead(null);setEditingHandover(null);setArchiveOpen(false);setHiring(false);setHireRequestId(crypto.randomUUID());setHireContinueFrom('');setBoardOpen(false);setBoardFocusTask(null);setDashboardOpen(false);setWorklogOpen(false);setAssistantOpen(false);setNavOpen(false);setReceptionOpen(false);setSnapshot(null);setLastSnapshot(null);setSceneState('loading');setLastObserved(null);setAttention([]);setAttentionHistory([]);setHistoryOpen(false);setBoardCounts(null);setBoardTasks([]);setTaskLinks([]);setWorldId(id);localStorage.setItem(storageKey,id)};
