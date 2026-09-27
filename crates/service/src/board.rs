@@ -110,6 +110,28 @@ impl Boards {
         if next!=*previous {save_if_unchanged(target,previous,&next)?}
         parse(&next).into_iter().find(|task|task.id==id).context("Updated task could not be read")
     }
+    pub fn set_title(&self,store:&Store,world:&str,id:&str,expected:&str,title:&str)->Result<Task>{
+        let _guard=self.lock.lock().unwrap();let _file=Self::lock_file(store,world)?;
+        let title=title.trim();
+        anyhow::ensure!(!title.is_empty()&&title.len()<=240&&!title.contains(['\n','\r']),"Task title must be one line of at most 240 characters");
+        anyhow::ensure!(id.len()==4&&id.chars().all(|c|c.is_ascii_alphanumeric()),"Invalid task ID");
+        let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
+        let active=Self::read(&path,&Self::template(store,world)?)?;let completed=Self::read(&archive,Self::archive_template())?;
+        ensure_unique_ids(&parse(&active).into_iter().chain(parse(&completed)).collect::<Vec<_>>())?;
+        let (target,previous)=if parse(&active).iter().any(|task|task.id==id){(&path,&active)}else if parse(&completed).iter().any(|task|task.id==id){(&archive,&completed)}else{anyhow::bail!("Task not found")};
+        let current=parse(previous).into_iter().find(|task|task.id==id).context("Task not found")?;
+        anyhow::ensure!(current.title==expected,"Task title changed on disk; refresh before editing");
+        let (_,block,_)=extract_block(previous,id)?;
+        let line=block.lines().next().context("Malformed task")?;
+        anyhow::ensure!(line.starts_with("- [")&&line.len()>=6,"Malformed task heading");
+        let old_title=title_without_fields(&line[6..]);
+        let suffix=&line[6+old_title.len()..];
+        let replacement=format!("{}{}{}",&line[..6],title,suffix);
+        let updated=block.replacen(line,&replacement,1);
+        let next=previous.replacen(&block,&updated,1);
+        if next!=*previous{save_if_unchanged(target,previous,&next)?}
+        parse(&next).into_iter().find(|task|task.id==id).context("Updated task could not be read")
+    }
     pub fn link_source(&self,store:&Store,world:&str,id:&str,source:&str,labels:&str)->Result<Task>{
         let _guard=self.lock.lock().unwrap();
         let _file=Self::lock_file(store,world)?;
@@ -295,6 +317,19 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         let updated=boards.set_metadata(&store,&world.id,"abcd","hqrt",Some("low")).unwrap();
         assert_eq!(updated.priority.as_deref(),Some("low"));assert_eq!(updated.title,"Inspect contract");
         assert!(fs::read_to_string(path).unwrap().contains("Inspect contract 🗂 hqrt 🔽 ➕"));
+    }
+    #[test]fn title_edit_preserves_fields_notes_and_archived_card(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let task=boards.add_with_metadata(&store,&world.id,"Original title",None,Some("high")).unwrap();
+        let path=Boards::path(&store,&world.id).unwrap();let text=fs::read_to_string(&path).unwrap();
+        fs::write(&path,text.replace(&format!("🔗 {}\n",task.id),&format!("🔗 {}\n  Keep this evidence.\n",task.id))).unwrap();
+        assert!(boards.set_title(&store,&world.id,&task.id,"Stale title","Wrong").is_err());
+        let changed=boards.set_title(&store,&world.id,&task.id,"Original title","Better title").unwrap();
+        assert_eq!(changed.title,"Better title");assert_eq!(changed.priority.as_deref(),Some("high"));assert!(changed.notes.contains("Keep this evidence."));
+        boards.move_task(&store,&world.id,&task.id,"completed").unwrap();
+        let archived=boards.set_title(&store,&world.id,&task.id,"Better title","Final title").unwrap();
+        assert_eq!(archived.title,"Final title");assert_eq!(archived.state,"completed");assert_eq!(archived.id,task.id);
+        assert!(boards.board(&store,&world.id).unwrap().tasks.iter().filter(|entry|entry.id==task.id).count()==1);
     }
     #[test]fn move_keeps_notes_and_archives_without_loss(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();

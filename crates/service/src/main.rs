@@ -103,6 +103,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/intakes/{intake}/drafts/{draft}/link",axum::routing::post(link_intake_draft))
         .route("/worlds/{id}/tasks/{task}",patch(move_task))
         .route("/worlds/{id}/tasks/{task}/metadata",patch(task_metadata))
+        .route("/worlds/{id}/tasks/{task}/title",patch(task_title))
         .route("/worlds/{id}/tasks/{task}/assign",axum::routing::post(assign_task))
         .route("/worlds/{id}/assignments",get(assignments))
         .route("/worlds/{id}/terminal/{terminal}",get(terminal_ws))
@@ -197,6 +198,8 @@ async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<N
 async fn add_group(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewGroup>)->ApiResult<board::Group>{Ok(Json(app.boards.add_group(&app.store,&id,&input.name)?))}
 #[derive(Deserialize)]struct TaskMetadata{group:String,priority:Option<String>}
 async fn task_metadata(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<TaskMetadata>)->ApiResult<board::Task>{Ok(Json(app.boards.set_metadata(&app.store,&id,&task,&input.group,input.priority.as_deref())?))}
+#[derive(Deserialize)]struct TaskTitle{expected:String,title:String}
+async fn task_title(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<TaskTitle>)->ApiResult<board::Task>{Ok(Json(app.boards.set_title(&app.store,&id,&task,&input.expected,&input.title)?))}
 #[derive(Deserialize)]struct CuratedAction{number:u32,title:String,details:String}
 #[derive(Deserialize)]struct DraftAction{draft_id:String,numbers:Vec<u32>,title:String,details:String}
 #[derive(Deserialize)]struct IntakeSelection{#[serde(default)]numbers:Vec<u32>,#[serde(default)]edits:Vec<CuratedAction>,#[serde(default)]drafts:Vec<DraftAction>}
