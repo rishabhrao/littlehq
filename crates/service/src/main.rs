@@ -71,6 +71,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/tasks",axum::routing::post(add_task))
         .route("/worlds/{id}/intakes/{intake}/tasks",axum::routing::post(add_intake_tasks))
+        .route("/worlds/{id}/intakes/{intake}/review",get(intake_review).put(save_intake_review))
         .route("/worlds/{id}/tasks/{task}",patch(move_task))
         .route("/worlds/{id}/tasks/{task}/assign",axum::routing::post(assign_task))
         .route("/worlds/{id}/assignments",get(assignments))
@@ -85,6 +86,7 @@ async fn main()->anyhow::Result<()> {
         .route("/assistant",get(assistant_summary).put(configure_assistant))
         .route("/assistant/message",axum::routing::post(assistant_message))
         .route("/assistant/intakes",axum::routing::post(assistant_intake))
+        .route("/assistant/intakes/recent",get(recent_intakes))
         .route("/assistant/intakes/{id}",get(assistant_intake_status))
         .route("/assistant/intakes/{id}/source",get(assistant_intake_source))
         .route("/assistant/terminal",get(assistant_terminal))
@@ -176,7 +178,7 @@ async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(Strin
             let mut numbers=draft.numbers;numbers.sort_unstable();
             let labels=numbers.iter().map(|number|format!("#{number}")).collect::<Vec<_>>().join(", ");
             let draft_id=uuid::Uuid::parse_str(&draft.draft_id).expect("validated draft UUID");
-            let source=format!("Source: [Worklog intake](../../assistant/intakes/{intake}/source.md) · Draft: {draft_id}");
+            let source=assistant::draft_source(&intake,draft_id);
             let notes=if draft.details.trim().is_empty(){format!("{source}\nProposals: {labels}")}else{format!("{source}\nProposals: {labels}\n\n{}",draft.details.trim())};
             added.push(app.boards.add_with_notes(&app.store,&world,&draft.title,&notes,Some(&source))?);
         }
@@ -205,6 +207,8 @@ async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(Strin
     }
     Ok(Json(added))
 }
+async fn intake_review(State(app):State<App>,Path((world,intake)):Path<(String,String)>)->ApiResult<assistant::Review>{Ok(Json(app.assistant.review(&app.store,&app.boards,&world,&intake)?))}
+async fn save_intake_review(State(app):State<App>,Path((world,intake)):Path<(String,String)>,Json(review):Json<assistant::Review>)->ApiResult<assistant::Review>{Ok(Json(app.assistant.save_review(&app.store,&app.boards,&world,&intake,review)?))}
 #[derive(Deserialize)]struct MoveTask{state:String}
 async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{Ok(Json(app.boards.move_task(&app.store,&id,&task,&input.state)?))}
 #[derive(Deserialize)]struct AssignTask{pane:String}
@@ -231,6 +235,7 @@ async fn assistant_intake(State(app):State<App>,Json(input):Json<IntakeRequest>)
     Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript,&screenshots).await?))
 }
 async fn assistant_intake_status(State(app):State<App>,Path(id):Path<String>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.intake(&id)?))}
+async fn recent_intakes(State(app):State<App>)->ApiResult<Vec<assistant::RecentIntake>>{Ok(Json(app.assistant.recent_intakes()?))}
 async fn assistant_intake_source(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{Ok(Json(json!({"source":app.assistant.intake_source_text(&id)?})))}
 async fn assistant_terminal(State(app):State<App>,ws:WebSocketUpgrade)->Result<Response,ApiError>{
     let config=app.assistant.config()?.ok_or_else(||anyhow::anyhow!("Choose an assistant agent first"))?;

@@ -9,6 +9,10 @@ use uuid::Uuid;
 #[derive(Clone,Serialize,Deserialize)]pub struct AssistantConfig {pub session:String,pub pane:String,pub terminal:String}
 #[derive(Serialize,Deserialize)]pub struct Actionable {pub number:u32,pub title:String,#[serde(default)]pub details:String}
 #[derive(Serialize)]pub struct Intake {pub id:String,pub state:String,pub actionables:Vec<Actionable>}
+#[derive(Clone,Serialize,Deserialize)]pub struct ReviewDraft {pub draft_id:String,pub numbers:Vec<u32>,pub title:String,pub details:String,pub selected:bool,#[serde(default)]pub added:bool}
+#[derive(Serialize,Deserialize)]pub struct Review {pub drafts:Vec<ReviewDraft>}
+#[derive(Serialize)]pub struct RecentIntake {pub id:String,pub state:String,pub created_at:u128}
+pub fn draft_source(intake:&str,draft:Uuid)->String {format!("Source: [Worklog intake](../../assistant/intakes/{intake}/source.md) · Draft: {draft}")}
 pub struct Assistant {root:PathBuf,lock:Mutex<()>}
 impl Assistant {
     pub fn new(store:&Store)->Result<Self>{let root=store.root.join("assistant");fs::create_dir_all(root.join("intakes"))?;Ok(Self{root,lock:Mutex::new(())})}
@@ -128,6 +132,63 @@ impl Assistant {
         anyhow::ensure!(bytes.len()<=200_000,"Intake source is too large for this view");
         Ok(String::from_utf8(bytes).context("Intake source is not UTF-8")?)
     }
+    pub fn recent_intakes(&self)->Result<Vec<RecentIntake>>{
+        let mut found=Vec::new();
+        for entry in fs::read_dir(self.root.join("intakes"))?{
+            let entry=entry?;let id=entry.file_name().to_string_lossy().into_owned();
+            if Uuid::parse_str(&id).is_err()||!entry.file_type()?.is_dir(){continue}
+            let source=entry.path().join("source.md");if !source.is_file(){continue}
+            let created_at=source.metadata()?.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_millis();
+            let state=if entry.path().join("actionables.json").is_file(){"ready"}else{"waiting"};
+            found.push(RecentIntake{id,state:state.into(),created_at});
+        }
+        found.sort_by(|a,b|b.created_at.cmp(&a.created_at));found.truncate(20);Ok(found)
+    }
+    fn review_path(&self,store:&Store,world:&str,intake:&str)->Result<PathBuf>{
+        store.world(world)?;self.intake_source(intake)?;
+        let dir=self.root.join("intakes").join(intake).join("reviews");fs::create_dir_all(&dir)?;
+        Ok(dir.join(format!("{world}.json")))
+    }
+    fn validate_review(&self,intake:&Intake,review:&Review)->Result<()> {
+        anyhow::ensure!(review.drafts.len()<=100,"Review can contain at most 100 drafts");
+        let mut ids=HashSet::new();
+        for draft in &review.drafts{
+            let id=Uuid::parse_str(&draft.draft_id).context("Invalid draft ID")?;
+            anyhow::ensure!(ids.insert(id),"Duplicate draft ID");
+            anyhow::ensure!(!draft.numbers.is_empty()&&draft.numbers.len()<=100,"Draft needs 1–100 source numbers");
+            let mut sources=HashSet::new();
+            anyhow::ensure!(draft.numbers.iter().all(|n|sources.insert(*n)&&intake.actionables.iter().any(|a|a.number==*n)),"Draft has a duplicate or unknown source number");
+            anyhow::ensure!(draft.title.len()<=240&&!draft.title.contains(['\n','\r']),"Draft title must be one line of at most 240 characters");
+            anyhow::ensure!(draft.details.len()<=4000,"Draft details must be at most 4,000 characters");
+        }
+        Ok(())
+    }
+    fn mark_added(&self,store:&Store,boards:&Boards,world:&str,intake:&str,mut review:Review)->Result<Review>{
+        let board=boards.board(store,world)?;
+        for draft in &mut review.drafts{
+            let id=Uuid::parse_str(&draft.draft_id)?;let source=draft_source(intake,id);
+            draft.added=board.tasks.iter().any(|task|task.notes.lines().find(|line|!line.trim().is_empty()).is_some_and(|line|line.trim()==source));
+        }
+        Ok(review)
+    }
+    pub fn review(&self,store:&Store,boards:&Boards,world:&str,id:&str)->Result<Review>{
+        let intake=self.intake(id)?;anyhow::ensure!(intake.state=="ready","Assistant actionables are not ready");
+        let path=self.review_path(store,world,id)?;let _guard=self.lock.lock().unwrap();
+        let review=if path.is_file(){serde_json::from_slice::<Review>(&fs::read(&path)?).context("Saved review is not valid JSON")?}else{
+            let review=Review{drafts:intake.actionables.iter().map(|a|ReviewDraft{draft_id:Uuid::new_v4().to_string(),numbers:vec![a.number],title:a.title.clone(),details:a.details.clone(),selected:true,added:false}).collect()};
+            private_write(&path,&serde_json::to_vec_pretty(&review)?)?;review
+        };
+        self.validate_review(&intake,&review)?;
+        self.mark_added(store,boards,world,id,review)
+    }
+    pub fn save_review(&self,store:&Store,boards:&Boards,world:&str,id:&str,mut review:Review)->Result<Review>{
+        let intake=self.intake(id)?;anyhow::ensure!(intake.state=="ready","Assistant actionables are not ready");
+        self.validate_review(&intake,&review)?;
+        let path=self.review_path(store,world,id)?;let _guard=self.lock.lock().unwrap();
+        for draft in &mut review.drafts{draft.added=false}
+        private_write(&path,&serde_json::to_vec_pretty(&review)?)?;
+        self.mark_added(store,boards,world,id,review)
+    }
     pub fn summary(&self)->Result<Value>{
         Ok(json!({"config":self.config()?,"briefing_path":self.root.join("briefing.md").to_string_lossy()}))
     }
@@ -136,6 +197,23 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn review_survives_restart_and_reconciles_added_tasks(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let boards=Boards::new();
+        let world=store.create_world("Studio","lab").unwrap();let assistant=Assistant::new(&store).unwrap();
+        let intake=Uuid::new_v4().to_string();let dir=assistant.root.join("intakes").join(&intake);fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("source.md"),"# Synthetic conversation\n").unwrap();
+        fs::write(dir.join("actionables.json"),r#"{"actionables":[{"number":1,"title":"Original","details":"Context"}]}"#).unwrap();
+        let mut review=assistant.review(&store,&boards,&world.id,&intake).unwrap();let draft_id=review.drafts[0].draft_id.clone();
+        review.drafts[0].title="Curated".into();review.drafts[0].selected=false;
+        assistant.save_review(&store,&boards,&world.id,&intake,review).unwrap();
+        let source=draft_source(&intake,Uuid::parse_str(&draft_id).unwrap());
+        boards.add_with_notes(&store,&world.id,"Curated",&format!("{source}\nProposals: #1"),Some(&source)).unwrap();
+        let restarted=Assistant::new(&store).unwrap();let loaded=restarted.review(&store,&boards,&world.id,&intake).unwrap();
+        assert_eq!(loaded.drafts[0].draft_id,draft_id);assert_eq!(loaded.drafts[0].title,"Curated");
+        assert!(!loaded.drafts[0].selected);assert!(loaded.drafts[0].added);
+        assert_eq!(restarted.recent_intakes().unwrap()[0].id,intake);
+    }
     #[test]
     fn disconnected_briefing_keeps_durable_work_and_marks_snapshot_stale(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
