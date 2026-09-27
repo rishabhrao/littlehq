@@ -27,6 +27,8 @@ struct Args {
 #[derive(Subcommand)]enum CliCommand {
     /// Send an attributed attention item from a local Herdr agent pane.
     Report {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] kind:String,#[arg(long)] title:String,#[arg(long)] summary:String,#[arg(long="option")] options:Vec<String>,#[arg(long)] report_id:Option<String>},
+    /// Hire a worker for a direct owner request, with a reusable request ID.
+    Hire {#[arg(long)] world:String,#[arg(long)] request_id:String,#[arg(long)] workspace:Option<String>,#[arg(long)] name:String,#[arg(long,default_value="codex")] kind:String,#[arg(long)] cwd:String,#[arg(long,default_value="")] goal:String,#[arg(long)] task:String},
 }
 #[derive(Clone)]
 struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
@@ -43,10 +45,18 @@ async fn main()->anyhow::Result<()> {
     let sibling_herdr=std::env::current_exe()?.with_file_name("herdr");
     let herdr_binary=std::env::var("LITTLEHQ_HERDR").unwrap_or_else(|_|if sibling_herdr.is_file(){sibling_herdr.to_string_lossy().into_owned()}else{"herdr".into()});
     let herdr=herdr::Herdr {binary:herdr_binary,config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()};
-    if let Some(CliCommand::Report{world,pane,kind,title,summary,options,report_id})=args.command {
-        let report_id=report_id.unwrap_or_else(||uuid::Uuid::new_v4().to_string());
-        let result=verified_report(&store,&herdr,&world,&AttentionReport{report_id,pane,kind,title,summary,options}).await?;
-        println!("{}",serde_json::to_string(&result)?);
+    if let Some(command)=args.command {
+        match command {
+            CliCommand::Report{world,pane,kind,title,summary,options,report_id}=>{
+                let report_id=report_id.unwrap_or_else(||uuid::Uuid::new_v4().to_string());
+                let result=verified_report(&store,&herdr,&world,&AttentionReport{report_id,pane,kind,title,summary,options}).await?;
+                println!("{}",serde_json::to_string(&result)?);
+            },
+            CliCommand::Hire{world,request_id,workspace,name,kind,cwd,goal,task}=>{
+                let result=staff::hire(&store,&herdr,&world,staff::HireInput{request_id,workspace,name,kind,cwd,goal,task}).await?;
+                println!("{}",serde_json::to_string(&result)?);
+            },
+        }
         return Ok(())
     }
     let token=store.token()?;

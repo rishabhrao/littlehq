@@ -33,10 +33,22 @@ struct Receipt {
 }
 
 fn receipt_path(store:&Store,world:&str,request_id:&str)->Result<PathBuf>{
-    Uuid::parse_str(request_id).context("Invalid hire request ID")?;
+    let parsed=Uuid::parse_str(request_id).context("Invalid hire request ID")?;
+    anyhow::ensure!(parsed.to_string()==request_id,"Hire request ID must be a canonical lowercase UUID");
     Ok(store.root.join("worlds").join(world).join("hires").join(format!("{request_id}.json")))
 }
 fn save(path:&PathBuf,receipt:&Receipt)->Result<()>{private_write(path,&serde_json::to_vec_pretty(receipt)?)}
+
+async fn lock_hires(path:&PathBuf)->Result<fs::File>{
+    let dir=path.parent().context("Hire receipt has no directory")?;
+    fs::create_dir_all(dir)?;
+    let lock_path=dir.join(".lock");
+    tokio::task::spawn_blocking(move||{
+        let file=fs::OpenOptions::new().read(true).write(true).create(true).open(lock_path)?;
+        file.lock()?;
+        Ok::<_,std::io::Error>(file)
+    }).await.context("Hire lock task failed")?.context("Could not lock hire receipts")
+}
 
 fn created_id<'a>(value:&'a Value,entity:&str,key:&str)->Result<&'a str>{
     value["result"][entity][key].as_str().with_context(||format!("Herdr did not return the new {entity} {key}"))
@@ -45,6 +57,7 @@ fn created_id<'a>(value:&'a Value,entity:&str,key:&str)->Result<&'a str>{
 pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Result<HireResult>{
     let world=store.world(world_id)?;
     let path=receipt_path(store,world_id,&input.request_id)?;
+    let _lock=lock_hires(&path).await?;
     if path.exists(){
         let previous:Receipt=serde_json::from_slice(&fs::read(&path)?)?;
         anyhow::ensure!(previous.input==input,"Hire request ID belongs to different details");
@@ -74,7 +87,7 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
         let file=entry?.path();
         if file.extension().is_some_and(|extension|extension=="json") {
             let previous:Receipt=serde_json::from_slice(&fs::read(file)?)?;
-            anyhow::ensure!(previous.state=="prompt_submitted"||previous.input.name!=input.name,"A previous hire for this agent may have changed Herdr; inspect it before starting another request");
+            anyhow::ensure!(previous.input.name!=input.name,"This agent name belongs to a previous hire request; inspect it before choosing a new name");
         }
     }
     let mut receipt=Receipt{input:input.clone(),state:"preparing".into(),workspace_id:None,pane_id:None};
@@ -120,5 +133,20 @@ mod tests {
         assert_eq!(result.pane_id,"w2:p1");
         let mut changed=input;changed.task="Different task".into();
         assert!(hire(&store,&missing_herdr,&world.id,changed).await.is_err());
+    }
+    #[tokio::test]
+    async fn different_request_cannot_reuse_name_when_snapshot_lags(){
+        use std::os::unix::fs::PermissionsExt;
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        let world=store.create_world("Test","lab").unwrap();
+        let first=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,name:"engineer".into(),kind:"codex".into(),cwd:temp.path().to_string_lossy().into(),goal:"Test goal".into(),task:"Test task".into()};
+        let path=receipt_path(&store,&world.id,&first.request_id).unwrap();fs::create_dir_all(path.parent().unwrap()).unwrap();
+        save(&path,&Receipt{input:first.clone(),state:"prompt_submitted".into(),workspace_id:Some("w2".into()),pane_id:Some("w2:p1".into())}).unwrap();
+        let fake=temp.path().join("fake-herdr");fs::write(&fake,"#!/bin/sh\nprintf '%s\\n' '{\"result\":{\"snapshot\":{\"agents\":[],\"workspaces\":[]}}}'\n").unwrap();
+        fs::set_permissions(&fake,fs::Permissions::from_mode(0o700)).unwrap();
+        let herdr=Herdr{binary:fake.to_string_lossy().into(),config:None,state:None};
+        let mut second=first;second.request_id=Uuid::new_v4().to_string();
+        let error=hire(&store,&herdr,&world.id,second).await.err().unwrap().to_string();
+        assert!(error.contains("belongs to a previous hire request"));
     }
 }

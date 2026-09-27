@@ -25,6 +25,8 @@ The prepare step builds the web UI and Rust service, then bundles both with the 
 
 The same bundled service executable supports `report`: `littlehq-service --data-dir ~/littlehq report --world <world-id> --pane <pane-id> --kind review --title 'Ready for review' --summary 'What changed and where to inspect it' --report-id <UUID>`. Repeated `--option` arguments add proposed next steps. This command checks the live Herdr pane and writes to the local attention queue; it does not require the HTTP token. It finds the bundled Herdr executable beside itself when it is outside the Nix shell. Hire and task assignment prompts provide the actual executable path and context to the agent.
 
+For a direct owner request, a configured assistant can use the bundled `hire` command with a reusable `--request-id`; see [the agent interface](agent-interface.md) and [ADR 0004](decisions/0004-assistant-staffing.md). It shares the office UI's hire receipt and cross-process lock. Test it only with an isolated synthetic Herdr session and data root, then inspect its JSON result and the resulting worker.
+
 ## Repository layout
 
 ```text

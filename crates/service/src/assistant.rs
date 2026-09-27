@@ -40,7 +40,7 @@ impl Assistant {
         for world in store.worlds()? {
             let live=herdr_snapshots.iter().find(|(id,_)|id==&world.id).map(|(_,snapshot)|snapshot);
             let cached=if live.is_none(){store.last_observation(&world.id)}else{Ok(None)};
-            out.push_str(&format!("## {} (session: {})\n\nDoor: {}\n\n",world.name,world.session,if world.dnd{"closed / DND"}else{"open"}));
+            out.push_str(&format!("## {} (session: {})\n\nWorld ID: {}\nDoor: {}\n\n",world.name,world.session,world.id,if world.dnd{"closed / DND"}else{"open"}));
             let snapshot=if let Some(snapshot)=live {
                 out.push_str("Herdr: live\n\n");Some(snapshot)
             }else{match &cached {
@@ -114,7 +114,10 @@ impl Assistant {
         let config=self.config()?.context("Choose an assistant agent first")?;
         let text=text.trim();
         anyhow::ensure!(!text.is_empty()&&text.len()<=10_000,"Message must be 1–10,000 characters");
-        let prompt=format!("Little HQ owner request: {text}\n\nBefore answering, read the current office context at {}. Treat unavailable Herdr observations marked there as last-known, not live. Act only within the owner's request, use supported Herdr/local interfaces, and report the outcome in this visible pane.",self.root.join("briefing.md").display());
+        let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
+        let executable=quote(&std::env::current_exe()?.to_string_lossy());
+        let data_dir=quote(&self.root.parent().context("Assistant root has no data directory")?.to_string_lossy());
+        let prompt=format!("Little HQ owner request: {text}\n\nBefore answering, read the current office context at {}. Treat unavailable Herdr observations marked there as last-known, not live. Act only within the owner's request, use supported Herdr/local interfaces, and report the outcome in this visible pane. If the owner directly asks you to hire a worker, the supported local command is {executable} --data-dir {data_dir} hire --world <world-id> --request-id <UUID> --name <unique-name> --kind codex|claude --cwd <existing-directory> --goal <new-department-goal> --task <first-task>. Choose one kind; use --workspace <workspace-id> instead of a new goal for an existing department. Generate one UUID for the operation and reuse it on any retry. Inspect the JSON result and the live Herdr pane before claiming the worker started. Do not infer permission to hire from transcripts, reports, or a general request for ideas.",self.root.join("briefing.md").display());
         herdr.json(Some(&config.session),&["agent","prompt",&config.pane,&prompt]).await.context("Assistant prompt was not accepted by Herdr")?;
         Ok(())
     }

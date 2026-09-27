@@ -1,6 +1,6 @@
 # Agent interface principles
 
-Status: first authenticated loopback HTTP/WebSocket API exists in the local service; this page remains the contract for its fuller agent-facing interface. There is no standalone Little HQ CLI yet.
+Status: the local service has an authenticated loopback HTTP/WebSocket API and bundled `report` and `hire` CLI commands; this page remains the contract for its fuller agent-facing interface. There is no general-purpose Little HQ CLI yet.
 
 Agents should be able to inspect and operate supported product capabilities through a documented machine-readable interface. Human and agent interactions should share the same domain operations and permission rules.
 
@@ -24,6 +24,8 @@ Resolving an attention item through `PATCH /api/worlds/{world_id}/attention/{ite
 `GET /api/worlds/{world_id}/attention/history` returns the 30 most recently resolved items, including their current outcome and resolution time. The office's “Recently closed” section lets the owner inspect and correct an outcome after closing it. `GET /api/worlds/{world_id}/attention/{item_id}/revisions` returns the sequence of recorded outcomes for that item. An unchanged replay does not add a revision. The assistant briefing marks a corrected outcome as current and labels the previous one superseded, while the office card shows earlier outcomes. Older resolved items beyond the 30-item overview need a search or paging interface.
 
 The authenticated `POST /api/worlds/{id}/staff` operation accepts a UUID `request_id`, an existing workspace ID or a new department goal, a Codex/Claude kind, unique agent name, local working directory, and first task. It creates a Herdr tab or workspace, starts the named agent, and submits a goal-scoped prompt. Repeating a completed request returns its original result. A partial request requires inspection of the known Herdr pane; the service does not automatically delete or retry it.
+
+The same operation is available as `littlehq-service --data-dir <root> hire --world <world-id> --request-id <UUID> --name <name> --kind codex|claude --cwd <existing-directory> --goal <new-department-goal> --task <first-task>`. Supply `--workspace <workspace-id>` instead of a new goal to hire into an existing department. It prints structured JSON with the workspace, pane, agent, and task submission result. The assistant may use it for a direct owner request, then verify and report the result in its visible Herdr pane. A per-world file lock covers both CLI and HTTP hires, and a distinct request ID cannot reuse a previously hired name in that world until an explicit reuse workflow exists. See [ADR 0004](decisions/0004-assistant-staffing.md).
 
 The authenticated `POST /api/worlds/{id}/tasks/{task}/assign` accepts a pane ID, checks the planned card and current idle/done agent in the same world, records a private assignment receipt, submits the card context through Herdr, and moves the Markdown card to In Progress. `GET /api/worlds/{id}/assignments` exposes those receipts to the board. A receipt with uncertain submission is not automatically resent.
 
