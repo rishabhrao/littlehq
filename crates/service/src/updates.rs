@@ -80,7 +80,7 @@ impl Updates {
         {
             let _guard=self.lock.lock().unwrap();let dir=self.directory(store,world_id)?;fs::create_dir_all(&dir)?;
             if let Some(previous)=self.latest_id(&dir,&latest_key)? {
-                if let Ok(update)=self.read(store,world_id,&previous) {if update.state=="waiting"{return Ok(update)}}
+                if let Ok(update)=self.read(store,world_id,&previous) {if update.state=="waiting"&&update.pane==pane_id{return Ok(update)}}
             }
             id=Uuid::new_v4().to_string();
             let request=Request{id:id.clone(),world:world_id.into(),pane:pane_id.into(),terminal:terminal.into(),created_at:now()?,workspace:workspace.map(str::to_owned)};
