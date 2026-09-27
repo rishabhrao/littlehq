@@ -3,6 +3,7 @@ mod appearance;
 mod assignments;
 mod board;
 mod herdr;
+mod ledger;
 mod staff;
 mod store;
 mod terminal;
@@ -65,11 +66,19 @@ async fn main()->anyhow::Result<()> {
                 println!("{}",serde_json::to_string(&result)?);
             },
             CliCommand::Hire{world,request_id,workspace,continue_from,name,kind,role,cwd,goal,task}=>{
-                let result=staff::hire(&store,&herdr,&world,staff::HireInput{request_id,workspace,continue_from,name,kind,role,cwd,goal,task}).await?;
+                let summary=format!("Hire {name} ({kind}) for: {goal}");
+                ledger::require(&store,"hire",&world,&summary)?;
+                let result=staff::hire(&store,&herdr,&world,staff::HireInput{request_id,workspace,continue_from,name,kind,role,cwd,goal,task}).await;
+                ledger::record(&store,"assistant","hire",&world,&summary,match &result{Ok(done)=>if done.task_submitted{"submitted"}else{"uncertain"},Err(_)=>"failed"})?;
+                let result=result?;
                 println!("{}",serde_json::to_string(&result)?);
             },
             CliCommand::Assign{world,task,pane}=>{
-                let result=assignments::assign(&store,&board::Boards::new(),&herdr,&world,&task,&pane).await?;
+                let summary=format!("Assign card {task} to pane {pane}");
+                ledger::require(&store,"assign",&world,&summary)?;
+                let result=assignments::assign(&store,&board::Boards::new(),&herdr,&world,&task,&pane).await;
+                ledger::record(&store,"assistant","assign",&world,&summary,match &result{Ok(done)=>done.state.as_str(),Err(_)=>"failed"})?;
+                let result=result?;
                 println!("{}",serde_json::to_string(&result)?);
             },
             CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view,wall_art,rooms}=>{
@@ -146,6 +155,8 @@ async fn main()->anyhow::Result<()> {
         .route("/worklog/screenshot",get(worklog_screenshot))
         .route("/assistant",get(assistant_summary).put(configure_assistant))
         .route("/assistant/briefing",get(assistant_briefing))
+        .route("/assistant/authority",get(assistant_authority).put(save_assistant_authority))
+        .route("/assistant/ledger",get(assistant_ledger))
         .route("/assistant/memory",get(assistant_memory).put(save_assistant_memory))
         .route("/assistant/message",axum::routing::post(assistant_message))
         .route("/assistant/intakes",axum::routing::post(assistant_intake))
@@ -256,7 +267,7 @@ async fn room_lead(State(app):State<App>,Path((id,workspace)):Path<(String,Strin
 async fn room_handover(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomHandover>)->ApiResult<World>{Ok(Json(app.store.room_handover(&id,&workspace,&input.handover)?))}
 #[derive(Deserialize)]struct ArchiveRoom{archived:bool}
 async fn room_archive(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<ArchiveRoom>)->ApiResult<World>{let _guard=app.agent_action_lock.lock().await;Ok(Json(app.store.room_archive(&id,&workspace,input.archived)?))}
-async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.agent_action_lock.lock().await;Ok(Json(staff::hire(&app.store,&app.herdr,&id,input).await?))}
+async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.agent_action_lock.lock().await;let summary=format!("Hire {} ({}) for: {}",input.name,input.kind,input.goal);let result=staff::hire(&app.store,&app.herdr,&id,input).await;let _=ledger::record(&app.store,"owner","hire",&id,&summary,match &result{Ok(done)=>if done.task_submitted{"submitted"}else{"uncertain"},Err(_)=>"failed"});Ok(Json(result?))}
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 async fn attention_counts(State(app):State<App>)->ApiResult<Value>{Ok(Json(json!(app.store.attention_counts()?)))}
 #[derive(Deserialize)]struct ReceptionQuery {#[serde(default)] q:String,#[serde(default)] offset:usize,#[serde(default)] history:bool}
@@ -411,7 +422,7 @@ async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,J
     Ok(Json(changed))
 }
 #[derive(Deserialize)]struct AssignTask{pane:String}
-async fn assign_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<AssignTask>)->ApiResult<assignments::Assignment>{let _guard=app.agent_action_lock.lock().await;Ok(Json(assignments::assign(&app.store,&app.boards,&app.herdr,&id,&task,&input.pane).await?))}
+async fn assign_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<AssignTask>)->ApiResult<assignments::Assignment>{let _guard=app.agent_action_lock.lock().await;let summary=format!("Assign card {task} to pane {}",input.pane);let result=assignments::assign(&app.store,&app.boards,&app.herdr,&id,&task,&input.pane).await;let _=ledger::record(&app.store,"owner","assign",&id,&summary,match &result{Ok(done)=>done.state.as_str(),Err(_)=>"failed"});Ok(Json(result?))}
 async fn assignments(State(app):State<App>,Path(id):Path<String>)->ApiResult<Vec<assignments::Assignment>>{Ok(Json(assignments::list(&app.store,&id)?))}
 #[derive(Deserialize)]struct WorklogRange{minutes:i64}
 async fn worklog_preview(State(app):State<App>,Json(input):Json<WorklogRange>)->ApiResult<worklog::Preview>{Ok(Json(app.worklog.preview(input.minutes).await?))}
@@ -425,6 +436,9 @@ async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotT
 }
 async fn assistant_summary(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.assistant.summary()?))}
 async fn assistant_briefing(State(app):State<App>)->ApiResult<Value>{Ok(Json(json!({"path":app.store.root.join("assistant/briefing.md"),"text":app.assistant.briefing_text()?})))}
+async fn assistant_authority(State(app):State<App>)->ApiResult<ledger::Authority>{Ok(Json(ledger::authority(&app.store)?))}
+async fn save_assistant_authority(State(app):State<App>,Json(input):Json<ledger::Authority>)->ApiResult<ledger::Authority>{Ok(Json(ledger::set_authority(&app.store,input)?))}
+async fn assistant_ledger(State(app):State<App>)->ApiResult<Vec<ledger::Entry>>{Ok(Json(ledger::list(&app.store,200)?))}
 async fn assistant_memory(State(app):State<App>)->ApiResult<Value>{Ok(Json(json!({"path":app.store.root.join("assistant/memory.md"),"text":app.assistant.memory()?})))}
 #[derive(Deserialize)]struct AssistantMemoryUpdate{expected:String,text:String}
 async fn save_assistant_memory(State(app):State<App>,Json(input):Json<AssistantMemoryUpdate>)->ApiResult<Value>{Ok(Json(json!({"path":app.store.root.join("assistant/memory.md"),"text":app.assistant.save_memory(&input.expected,&input.text)?})))}

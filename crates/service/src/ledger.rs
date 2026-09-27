@@ -1,0 +1,88 @@
+use crate::store::{private_write,Store};
+use anyhow::Result;
+use serde::{Deserialize,Serialize};
+use std::{fs,io::{BufRead,Write},time::{SystemTime,UNIX_EPOCH}};
+
+// Owner-controlled standing permissions for actions the assistant takes through the CLI,
+// plus an append-only local ledger of staffing and assignment decisions from any actor.
+#[derive(Clone,Debug,Deserialize,PartialEq,Serialize)]
+pub struct Authority {
+    #[serde(default="allowed")] pub hire:bool,
+    #[serde(default="allowed")] pub assign:bool,
+    #[serde(default)] pub updated_at:Option<u128>,
+}
+fn allowed()->bool{true}
+impl Default for Authority {fn default()->Self{Self{hire:true,assign:true,updated_at:None}}}
+
+#[derive(Clone,Debug,Deserialize,Serialize)]
+pub struct Entry {pub at:u128,pub actor:String,pub action:String,pub world:String,pub summary:String,pub outcome:String}
+
+fn now()->u128{SystemTime::now().duration_since(UNIX_EPOCH).map(|d|d.as_millis()).unwrap_or_default()}
+fn dir(store:&Store)->std::path::PathBuf{store.root.join("assistant")}
+
+pub fn authority(store:&Store)->Result<Authority>{
+    let path=dir(store).join("authority.json");
+    if !path.exists(){return Ok(Authority::default())}
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
+pub fn set_authority(store:&Store,mut next:Authority)->Result<Authority>{
+    fs::create_dir_all(dir(store))?;
+    next.updated_at=Some(now());
+    private_write(&dir(store).join("authority.json"),&serde_json::to_vec_pretty(&next)?)?;
+    let word=|value:bool|if value{"allowed"}else{"revoked"};
+    record(store,"owner","authority","",&format!("Assistant hiring {}; task assignment {}",word(next.hire),word(next.assign)),"saved")?;
+    Ok(next)
+}
+
+pub fn record(store:&Store,actor:&str,action:&str,world:&str,summary:&str,outcome:&str)->Result<()>{
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::create_dir_all(dir(store))?;
+    let entry=Entry{at:now(),actor:actor.into(),action:action.into(),world:world.into(),summary:summary.chars().take(400).collect(),outcome:outcome.into()};
+    let mut file=fs::OpenOptions::new().create(true).append(true).mode(0o600).open(dir(store).join("ledger.jsonl"))?;
+    file.write_all(format!("{}\n",serde_json::to_string(&entry)?).as_bytes())?;
+    Ok(())
+}
+
+pub fn list(store:&Store,limit:usize)->Result<Vec<Entry>>{
+    let path=dir(store).join("ledger.jsonl");
+    if !path.exists(){return Ok(Vec::new())}
+    let mut entries:Vec<Entry>=std::io::BufReader::new(fs::File::open(path)?).lines().map_while(|line|line.ok()).filter_map(|line|serde_json::from_str(&line).ok()).collect();
+    entries.reverse();entries.truncate(limit);
+    Ok(entries)
+}
+
+// Called before an assistant CLI action; a revoked permission is refused and recorded.
+pub fn require(store:&Store,action:&str,world:&str,summary:&str)->Result<()>{
+    let current=authority(store)?;
+    let permitted=match action {"hire"=>current.hire,"assign"=>current.assign,_=>false};
+    if permitted{return Ok(())}
+    record(store,"assistant",action,world,summary,"refused: permission revoked")?;
+    anyhow::bail!("The owner has revoked assistant permission to {action}. Ask the owner to do it in Little HQ, or to restore it under Assistant → Delegated authority.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn revoked_permission_is_refused_and_recorded(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        assert!(require(&store,"hire","w","Hire a reviewer").is_ok());
+        set_authority(&store,Authority{hire:false,assign:true,updated_at:None}).unwrap();
+        assert!(require(&store,"hire","w","Hire a reviewer").is_err());
+        assert!(require(&store,"assign","w","Assign card").is_ok());
+        let entries=list(&store,10).unwrap();
+        assert_eq!(entries[0].outcome,"refused: permission revoked");
+        assert_eq!(entries[1].action,"authority");
+        assert!(!authority(&store).unwrap().hire);
+    }
+    #[test]
+    fn list_skips_damaged_lines_and_returns_newest_first(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        record(&store,"owner","hire","w","first","submitted").unwrap();
+        fs::OpenOptions::new().append(true).open(store.root.join("assistant/ledger.jsonl")).unwrap().write_all(b"not json\n").unwrap();
+        record(&store,"assistant","assign","w","second","submitted").unwrap();
+        let entries=list(&store,10).unwrap();
+        assert_eq!(entries.len(),2);assert_eq!(entries[0].summary,"second");
+    }
+}
