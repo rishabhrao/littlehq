@@ -4,12 +4,9 @@ import {OrbitControls,Text,ContactShadows,Environment} from '@react-three/drei';
 import * as THREE from 'three';
 import {Pane,Snapshot,Attention,World,AppearanceStyle,terminalSocket,decodeFrame,token} from './api';
 import {Terminal as XTerm} from '@xterm/xterm';
+import type {OfficeProps,Presentation,BoardPreviewTask,BoardGroup,ActiveTaskLink} from './sceneTypes';
 
 const colors:Record<string,string>={working:'#9ddeac',idle:'#a8bad3',done:'#f1c87b',blocked:'#f0a893',unknown:'#a7a7aa'};
-type Presentation={path:string;text:string|null;imageUrl:string|null};
-type BoardPreviewTask={id:string;title:string;state:string;group:string|null};
-type BoardGroup={id:string;name:string};
-type ActiveTaskLink={id:string;title:string;pane:string;assigned_at:number};
 const palettes:Record<AppearanceStyle['palette'],{ground:string;floor:string;room:string;wall:string;ceo:string;rug:string}>={
  sage:{ground:'#cbd4d0',floor:'#d5d5c8',room:'#bbc6c9',wall:'#e2e6dd',ceo:'#8c9e94',rug:'#647f76'},
  sunset:{ground:'#e4d5c9',floor:'#ead9c5',room:'#d9bba6',wall:'#f3e5d5',ceo:'#c69a7d',rug:'#a87363'},
@@ -247,7 +244,7 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
   <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,boardTasks,boardGroups,taskLinks,assistantConnected,appearance,previewActive,presentation,onEnter,onGlance,onWorkspace,onAttention,onDashboard,onBoard,onTopic,onTask,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;boardTasks:BoardPreviewTask[];boardGroups:BoardGroup[];taskLinks:ActiveTaskLink[];assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;presentation:Presentation|null;onEnter:(pane:Pane)=>void;onGlance:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onBoard:()=>void;onTopic:(id:string)=>void;onTask:(id:string)=>void;onArchive:()=>void;onAssistant:()=>void}){
+export function Office({world,snapshot,attention,history,boardCounts,boardTasks,boardGroups,taskLinks,assistantConnected,appearance,previewActive,presentation,onEnter,onGlance,onWorkspace,onAttention,onDashboard,onBoard,onTopic,onTask,onArchive,onAssistant}:OfficeProps){
  const [pageVisible,setPageVisible]=useState(()=>document.visibilityState==='visible');
  const [presentationTexture,setPresentationTexture]=useState<THREE.Texture|null>(null);
  const [presentationFailed,setPresentationFailed]=useState(false);

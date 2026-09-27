@@ -79,3 +79,20 @@
 .appearance-architect{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px;padding:12px 14px;border:1px solid #cbded9;border-radius:11px;background:#eaf2ef;color:#345b58;font-size:12px;font-weight:700}.appearance-architect button{flex:none;border:1px solid #bdd2cc;border-radius:7px;background:white;color:#315f5d;padding:8px 11px;font:inherit}
 
 .tv-clear{border:1px solid #b7cbb8;background:#eaf3e8;color:#315b45;padding:5px 8px;border-radius:7px;font-size:10px;font-weight:700;letter-spacing:0;white-space:nowrap}.tv-clear:hover{background:#d8ebd9}
+
+/* First-person office: controls stay available without covering the place. */
+.fpv-app{height:100vh;overflow:hidden;background:#111918}
+.fpv-app .rail,.fpv-app .topbar,.fpv-app .sidebar,.fpv-app .app-footer,.fpv-app .office-toolbar,.fpv-app .scene-caption{display:none}
+.fpv-app .content{width:100%;height:100vh;min-height:0}
+.fpv-app .workspace{display:block;padding:0;height:100vh;min-height:0}
+.fpv-app .office-wrap{height:100vh;min-height:0;border:0;border-radius:0;box-shadow:none;background:#151f20}
+.fpv-scene{position:absolute;inset:0;color:#f3eee4;font-family:'DM Sans',system-ui,sans-serif;overflow:hidden}
+.fpv-scene canvas{position:absolute;inset:0;width:100%;height:100%}
+.fpv-vignette{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(8,15,17,.64),transparent 19%,transparent 75%,rgba(8,15,17,.58)),radial-gradient(ellipse at center,transparent 50%,rgba(5,10,12,.27));z-index:1}
+.fpv-top,.fpv-bottom{position:absolute;left:0;right:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:20px;pointer-events:none}
+.fpv-top{top:0;padding:28px 34px}.fpv-top>div:first-child{display:grid;gap:4px}.fpv-kicker{font-size:10px;letter-spacing:.24em;color:#dec39c;font-weight:800}.fpv-top strong{font:700 clamp(20px,2vw,30px) Manrope,system-ui;letter-spacing:-.035em;text-shadow:0 2px 18px #061211}
+.fpv-top-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;pointer-events:auto}.fpv-top-actions button,.fpv-bottom button{border:1px solid #ffffff45;background:#17211fc7;color:#f2eee5;border-radius:5px;padding:8px 12px;font-size:11px;font-weight:700;backdrop-filter:blur(15px)}.fpv-top-actions button:hover,.fpv-bottom button:hover{background:#33443edf}.fpv-top-actions kbd{margin-left:5px;color:#bea981}
+.fpv-reticle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;font:300 24px/1 Menlo,monospace;color:#f4f0e8a8;pointer-events:none;text-shadow:0 1px 4px #14201a}
+.fpv-interact{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);z-index:3;max-width:min(470px,80vw);border:1px solid #d7c3a08c;background:#121c1acb;color:#f5f0e7;padding:11px 15px;border-radius:5px;backdrop-filter:blur(12px);font-size:12px;box-shadow:0 6px 25px #0005}.fpv-interact kbd{display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid #e4cfa2;border-radius:3px;margin-right:8px;color:#e4cfa2;font:800 11px Manrope}
+.fpv-bottom{bottom:0;padding:22px 34px 28px;font-size:11px;color:#e9e9dd}.fpv-bottom>div{display:flex;align-items:center;gap:13px;flex-wrap:wrap}.fpv-live{font-size:10px;font-weight:800;letter-spacing:.14em;color:#c5d9c7}.fpv-live::before{content:'';display:inline-block;width:6px;height:6px;background:#9cdbab;border-radius:50%;margin-right:8px;box-shadow:0 0 10px #8ddca7}.fpv-bottom>div:last-child span{color:#d5ded6b8}.fpv-bottom button{pointer-events:auto}
+@media(max-width:800px){.fpv-top{padding:17px}.fpv-top-actions{max-width:65%;gap:4px}.fpv-top-actions button{padding:7px 8px;font-size:10px}.fpv-bottom{padding:15px;align-items:flex-end}.fpv-bottom>div:last-child span{display:none}.fpv-bottom>div:first-child span:last-child{max-width:190px}}

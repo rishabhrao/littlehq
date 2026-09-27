@@ -28,6 +28,8 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 
 ## Motion and personality
 
+The new default scene is a first-person CEO office leading to Herdr-backed glass-fronted departments. It uses physical furniture, bundled PBR materials, a city-light environment, a desk status screen, and a read-only terminal screen on each visible desk. The CEO monitor, task pinboard, and direct HUD controls open the existing functional surfaces. Aim and press E, click an object, or use direct buttons. The older Overview mode remains available while its more detailed messenger, topic-board, appearance-preview, and presentation staging are brought into the first-person space. The first-person slice currently uses room/door collision and four staged desks per department; lifelike agent characters, animation, sound, and game-grade art direction remain future work.
+
 - Use movement to explain transitions, relationships, or attention needs.
 - Do not make frequent actions wait for a walk, camera movement, or decorative animation.
 - Allow interruption, skipping, reduced motion, and quieter presentation. Ambient activity must not steal focus.
