@@ -33,7 +33,7 @@ Possible duplicate task suggestions compare title words against the current worl
 External edits must be observed even when they bypass Little HQ. Reconnection must reconcile missed events. Commands need stable targets, duplicate protection where appropriate, cancellation semantics, and evidence of completion. Data access and control permissions must be separately expressible.
 
 Markdown-backed task boards must preserve their established format and stable task IDs. The maintainer's development backlog is outside the application boundary.
-Before reading or changing a world board, the service checks for duplicate task IDs across the active and completed Markdown files. A duplicate is surfaced as an error and blocks writes, leaving both files intact for inspection. This includes the copy-before-remove interruption window of an archive move; automatic conflict repair is still pending because two copies may have diverged through external edits.
+Before reading or changing a world board, the service checks for duplicate task IDs across the active and completed Markdown files. A duplicate is surfaced as an error and blocks writes, leaving both files intact for inspection. The assistant briefing names the board error instead of silently omitting its tasks. This includes the copy-before-remove interruption window of an archive move; automatic conflict repair is still pending because two copies may have diverged through external edits.
 
 ## Still unsettled
 

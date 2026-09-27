@@ -87,7 +87,10 @@ impl Assistant {
                 }
                 out.push('\n')
             }
-            if let Ok(board)=boards.board(store,&world.id){if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{out.push_str(&format!("- {} [{}] #{}\n",task.title.replace('\n'," "),task.state,task.id))}out.push('\n')}}
+            match boards.board(store,&world.id){
+                Ok(board)=>if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{out.push_str(&format!("- {} [{}] #{}\n",task.title.replace('\n'," "),task.state,task.id))}out.push('\n')},
+                Err(error)=>out.push_str(&format!("Board unavailable: {error}. Do not assume there are no tasks.\n\n")),
+            }
         }
         let path=self.root.join("briefing.md");
         if fs::read_to_string(&path).ok().as_deref()!=Some(&out){private_write(&path,out.as_bytes())?}
@@ -263,5 +266,17 @@ mod tests {
         assert!(briefing.contains("Review intake"));
         assert!(briefing.contains("needs your attention"));
         assert!(briefing.contains("Investigated the issue"));
+    }
+    #[test]
+    fn briefing_reports_board_conflicts_instead_of_hiding_tasks(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Studio","lab").unwrap();let boards=Boards::new();
+        let task=boards.add(&store,&world.id,"Review evidence").unwrap();
+        let archive=store.root.join("worlds").join(&world.id).join("Backlog.completed.md");
+        fs::write(archive,format!("# Completed work\n\n## Completed\n\n- [x] Review evidence\n  🗂 hqrt 🔗 {}\n",task.id)).unwrap();
+        let assistant=Assistant::new(&store).unwrap();assistant.briefing(&store,&boards,&[]).unwrap();
+        let briefing=fs::read_to_string(assistant.root.join("briefing.md")).unwrap();
+        assert!(briefing.contains("Board unavailable: Duplicate task ID"));
+        assert!(briefing.contains("Do not assume there are no tasks"));
     }
 }
