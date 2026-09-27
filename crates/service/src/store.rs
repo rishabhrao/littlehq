@@ -156,13 +156,13 @@ impl Store {
         Ok(())
     }
     pub fn attention(&self, world: &str) -> Result<Vec<Value>> {
-        self.attention_rows(world,false,100)
+        self.attention_rows(world,false,-1)
     }
     pub fn recent_attention(&self,world:&str,limit:usize)->Result<Vec<Value>>{
         anyhow::ensure!(limit<=100,"Attention history limit is too large");
-        self.attention_rows(world,true,limit)
+        self.attention_rows(world,true,limit as i64)
     }
-    fn attention_rows(&self,world:&str,include_resolved:bool,limit:usize)->Result<Vec<Value>>{
+    fn attention_rows(&self,world:&str,include_resolved:bool,limit:i64)->Result<Vec<Value>>{
         let db = self.db.lock().unwrap();
         let sql=if include_resolved {
             "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state='resolved' ORDER BY r.resolved_at DESC LIMIT ?"
@@ -170,7 +170,7 @@ impl Store {
             "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created LIMIT ?"
         };
         let mut statement=db.prepare(sql)?;
-        let rows = statement.query_map(params![world,limit as i64], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?)))?;
+        let rows = statement.query_map(params![world,limit], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?)))?;
         rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options,"resolution":resolution,"resolved_at":resolved_at}))}).collect()
     }
     pub fn report_attention(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str)->Result<Value>{
