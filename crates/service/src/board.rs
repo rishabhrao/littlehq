@@ -33,6 +33,7 @@ impl Boards {
         let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
         let active=Self::read(&path,&Self::template(store,world)?)?;
         let completed=Self::read(&archive,Self::archive_template())?;
+        ensure_unique_ids_with_locations(&active,&path,&completed,&archive)?;
         let mut tasks=parse(&active);
         tasks.extend(parse(&completed));
         ensure_unique_ids(&tasks)?;
@@ -218,6 +219,30 @@ fn ensure_unique_ids(tasks:&[Task])->Result<()> {
     for task in tasks {anyhow::ensure!(seen.insert(&task.id),"Duplicate task ID #{} in the Markdown board; inspect Backlog.md and Backlog.completed.md before changing tasks",task.id)}
     Ok(())
 }
+fn task_id_locations(source:&str)->Vec<(String,usize)>{
+    let mut found:Vec<(String,usize)>=Vec::new();let mut start:Option<usize>=None;let mut id:Option<String>=None;
+    for (index,line) in source.lines().enumerate(){
+        if line.starts_with("# 🗂"){break}
+        if line.starts_with("- [")&&line.len()>=6&&line.as_bytes()[4]==b']'{
+            if let (Some(start),Some(id))=(start.take(),id.take()){if valid_id(&id){found.push((id,start))}}
+            start=Some(index+1);id=extract_id(line);
+        }else if start.is_some()&&id.is_none(){id=extract_id(line)}
+    }
+    if let (Some(start),Some(id))=(start,id){if valid_id(&id){found.push((id,start))}}
+    found
+}
+fn ensure_unique_ids_with_locations(active:&str,active_path:&PathBuf,archive:&str,archive_path:&PathBuf)->Result<()>{
+    let mut seen=std::collections::HashMap::new();
+    for (source,path) in [(active,active_path),(archive,archive_path)]{
+        for (id,line) in task_id_locations(source){
+            let here=format!("{}:{line}",path.display());
+            if let Some(previous)=seen.insert(id.clone(),here.clone()){
+                anyhow::bail!("Duplicate task ID #{id} at {previous} and {here}; repair the Markdown before changing tasks")
+            }
+        }
+    }
+    Ok(())
+}
 fn extract_id(line:&str)->Option<String>{line.split('🔗').nth(1)?.split_whitespace().next().map(str::to_owned)}
 fn valid_id(id:&str)->bool{id.len()==4&&id.chars().all(|character|character.is_ascii_alphanumeric())}
 fn task_id_warnings(source:&str,file:&str)->Vec<String>{
@@ -390,7 +415,7 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         let original=fs::read_to_string(&active).unwrap();
         let duplicate=format!("# Completed work\n\n## Completed\n\n- [x] Review evidence\n  🗂 hqrt 🔗 {}\n",task.id);
         fs::write(&archive,&duplicate).unwrap();
-        let error=boards.board(&store,&world.id).err().unwrap().to_string();assert!(error.contains("Duplicate task ID"));
+        let error=boards.board(&store,&world.id).err().unwrap().to_string();assert!(error.contains("Duplicate task ID"));assert!(error.contains("Backlog.md:"));assert!(error.contains("Backlog.completed.md:"));
         assert!(boards.move_task(&store,&world.id,&task.id,"completed").is_err());
         assert!(boards.add(&store,&world.id,"Another task").is_err());
         assert_eq!(fs::read_to_string(active).unwrap(),original);
