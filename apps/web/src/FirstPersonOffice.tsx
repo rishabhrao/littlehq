@@ -21,7 +21,7 @@ const moods:Record<AppearanceStyle['palette'],{wall:string;ceiling:string;light:
 };
 const viewTurn:Record<string,number>={city:Math.PI*.55,mountains:0,coast:Math.PI};
 type Action={id:string;label:string;run:()=>void};
-type Focus={position:THREE.Vector3;target:THREE.Vector3;then:()=>void};
+type Focus={position:THREE.Vector3;target:THREE.Vector3;then:()=>void;stay?:boolean};
 
 function useReducedMotion(){
  const [reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -338,6 +338,22 @@ function MeetingTable({decision,wood,onOpen}:{decision:Attention|null;wood:THREE
   {[0,1,2].map(index=>{const angle=index*2.1+.4;return <Model key={index} name="modern_arm_chair_01" position={[Math.cos(angle)*1.15,0,Math.sin(angle)*1.15]} rotation={[0,Math.atan2(-Math.cos(angle),-Math.sin(angle)),0]} scale={.82} center/>})}
  </group>;
 }
+function PlanningTable({layout,panes,onJump}:{layout:OfficeLayout;panes:Pane[];onJump:(room:RoomLayout)=>void}){
+ const depth=9-layout.hallEnd;const fit=Math.min(1.55/depth,.9/16);const middle=(9+layout.hallEnd)/2;
+ return <group position={[3.9,0,1.65]}>
+  <RoundedBox args={[1.75,.06,1.02]} radius={.02} smoothness={3} position={[0,.76,0]} castShadow receiveShadow><meshStandardMaterial color="#2f2a26" roughness={.4} metalness={.2}/></RoundedBox>
+  <mesh position={[0,.38,0]} castShadow><cylinderGeometry args={[.05,.07,.74,12]}/><meshStandardMaterial color="#2e2a27" metalness={.6} roughness={.35}/></mesh>
+  <group position={[0,.79,0]} rotation={[0,-Math.PI/2,0]} scale={[fit,fit*.6,fit]}><group position={[0,0,-middle]}>
+   <mesh position={[0,0,4.5]}><boxGeometry args={[11,.3,9]}/><meshStandardMaterial color="#c9b48e"/></mesh>
+   <mesh position={[0,0,layout.hallEnd/2]}><boxGeometry args={[3.2,.3,-layout.hallEnd]}/><meshStandardMaterial color="#8d8a80"/></mesh>
+   {layout.rooms.map(room=>{const staff=room.deskPanes.filter(pane=>pane.agent);return <group key={room.workspace.workspace_id} position={[room.centerX,0,room.centerZ]} userData={{action:`plan:${room.workspace.workspace_id}`}} onClick={event=>{event.stopPropagation();onJump(room)}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+    <mesh position={[0,.4,0]} userData={{action:`plan:${room.workspace.workspace_id}`}}><boxGeometry args={[6,.8,room.depth-.3]}/><meshStandardMaterial color="#e9e4d8" transparent opacity={.85}/></mesh>
+    {staff.map((pane,index)=><mesh key={pane.pane_id} position={[0,1.2,(index-(staff.length-1)/2)*1.6]}><sphereGeometry args={[.55,12,8]}/><meshStandardMaterial color={statusColor[panes.find(item=>item.pane_id===pane.pane_id)?.agent_status||'unknown']||statusColor.unknown} emissive={statusColor[pane.agent_status]||statusColor.unknown} emissiveIntensity={.35}/></mesh>)}
+   </group>})}
+  </group></group>
+  <Text position={[0,.795,.46]} rotation={[-Math.PI/2,0,0]} fontSize={.035} color="#d6c39c">PLANNING TABLE · click a room to go there</Text>
+ </group>;
+}
 function HallEnd({z,wall,name}:{z:number;wall:THREE.Material;name:string}){
  return <group>
   <Block position={[0,1.75,z]} size={[3.44,3.5,.14]} material={wall}/>
@@ -384,7 +400,7 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
  useEffect(()=>{if(active&&home.current){const back=home.current;home.current=null;travel(back.position,back.yaw,back.pitch)}},[active,travel]);
  useFrame((_,delta)=>{
   const request=focus.current;
-  if(request){focus.current=null;home.current={position:camera.position.clone(),yaw:yaw.current,pitch:pitch.current};const d=request.target.clone().sub(request.position);travel(request.position,Math.atan2(-d.x,-d.z),Math.atan2(d.y,Math.hypot(d.x,d.z)),request.then)}
+  if(request){focus.current=null;if(!request.stay)home.current={position:camera.position.clone(),yaw:yaw.current,pitch:pitch.current};const d=request.target.clone().sub(request.position);travel(request.position,Math.atan2(-d.x,-d.z),Math.atan2(d.y,Math.hypot(d.x,d.z)),request.then)}
   const motion=tween.current;
   if(motion){const t=motion.duration?Math.min(1,(performance.now()-motion.start)/motion.duration):1;const ease=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;camera.position.lerpVectors(motion.from,motion.to,ease);yaw.current=motion.fromYaw+(motion.toYaw-motion.fromYaw)*ease;pitch.current=motion.fromPitch+(motion.toPitch-motion.fromPitch)*ease;if(t>=1){tween.current=null;motion.then?.()}}
   camera.rotation.set(pitch.current,yaw.current,0,'YXZ');
@@ -439,6 +455,7 @@ function Scene({props,layout,actions,live,focus,reducedMotion,perf,onPerf,onNear
   <ambientLight intensity={mood.ambient}/><hemisphereLight args={['#dce8ee','#756d5f',.55]}/>
   <LightPool fixtures={fixtures} color={mood.light} intensity={mood.lamp}/>
   {fixtures.map((fixture,index)=><Fixture key={index} position={[fixture.x,fixture.y+.08,fixture.z]}/>)}
+  <PlanningTable layout={layout} panes={props.snapshot.panes} onJump={room=>{focus.current={position:new THREE.Vector3(room.side*.55,1.68,room.centerZ),target:new THREE.Vector3(room.centerX,1.3,room.centerZ),then:()=>{},stay:true}}}/>
   <CEO props={props} pending={pending.length} working={working} wall={wall} wood={wood} floor={floor} ceiling={mood.ceiling} lush={lush}/>
   <Block position={[0,-.09,hallEnd/2]} size={[3.2,.18,-hallEnd]} material={floor}/><Block position={[0,3.48,hallEnd/2]} size={[3.32,.15,-hallEnd]} color={mood.ceiling}/>
   {hallWalls.map(segment=><Block key={`${segment.side}:${segment.from}`} position={[segment.side*1.66,1.75,(segment.from+segment.to)/2]} size={[.12,3.5,segment.from-segment.to]} material={wall}/>)}
@@ -482,6 +499,7 @@ export function FirstPersonOffice(props:OfficeProps){
   for(const item of props.attention)add(`visit:${item.id}`,`Review: ${item.title}`,()=>props.onAttention(item));
   for(const target of layout.rooms){
    const lead=target.panes.find(pane=>pane.pane_id===target.lead&&pane.agent);if(lead&&props.onTeamUpdate){const ring=props.onTeamUpdate;add(`bell:${target.workspace.workspace_id}`,`Ring for a team update from ${lead.label||lead.agent}`,()=>ring(target.workspace.workspace_id,lead))}
+   add(`plan:${target.workspace.workspace_id}`,`Walk to ${target.workspace.label||'department'}`,()=>{focus.current={position:new THREE.Vector3(target.side*.55,1.68,target.centerZ),target:new THREE.Vector3(target.centerX,1.3,target.centerZ),then:()=>{},stay:true}});
    add(`room:${target.workspace.workspace_id}`,`Open ${target.workspace.label||'department'} workspace`,()=>props.onWorkspace(target.workspace.workspace_id));
    target.deskPanes.forEach((pane,index)=>{const name=pane.agent||pane.label||'terminal';add(`status:${pane.pane_id}`,`Glance at ${name}`,()=>onDesk(target,pane,index,'status'));add(`terminal:${pane.pane_id}`,`Enter ${name} live pane`,()=>onDesk(target,pane,index,'terminal'));add(`person:${pane.pane_id}`,`Ask ${name} for a quick update`,()=>props.onGlance(pane))});
   }

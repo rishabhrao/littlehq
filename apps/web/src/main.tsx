@@ -184,7 +184,7 @@ function App(){
   ...attention.slice(0,10).map(item=>({id:`attention:${item.id}`,kind:'Needs you',label:item.title,detail:attentionLabel(item.kind),open:()=>{hideLayers();openAttention(item)}})),
  ];
  const staleScene=sceneState==='disconnected'&&!!lastSnapshot;
- const firstPerson=sceneMode==='walk'&&!!world&&(sceneState==='live'&&!!snapshot||staleScene)&&!appearanceOpen&&!previewAppearance;
+ const firstPerson=sceneMode==='walk'&&!!world&&(sceneState==='live'&&!!snapshot||staleScene);
  const Scene=firstPerson?FirstPersonOffice:Office;
  return <main className={'app'+(firstPerson?' fpv-app':'')}>
   <aside className="rail"><div className="logo"><span className="logo-mark"><Layers3 size={20}/></span><div><strong>littlehq</strong><small>YOUR LIVING OFFICE</small></div></div>
