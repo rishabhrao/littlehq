@@ -15,3 +15,11 @@ The first-person office bundles locally cached [Poly Haven](https://polyhaven.co
 | Canary Wharf | exterior light and city backdrop | https://polyhaven.com/a/canary_wharf |
 
 Every `.gltf` model keeps its `.bin` and referenced texture files beside it. Do not move or rename an include without updating the glTF paths. No branded television, show, or game assets are included.
+
+## Additional Poly Haven assets (2026-09-28)
+
+Same CC0 licence, 1K glTF / 2K HDR, MD5-checked against the Poly Haven files API: Book Encyclopedia Set 01, Potted Plant 01 and 04, Mid Century Lounge Chair, Modern Coffee Table 01, Modern Ceiling Lamp 01, Wall Clock, Office Notepads, Binder Notebook, Ceramic Vase 03, Standing Picture Frame 01, Drawer Cabinet, Planter Box 01, Classic Laptop, Side Table 01 (`https://polyhaven.com/a/<name>`). Window views: [Fouriesburg Mountain Lookout 2](https://polyhaven.com/a/fouriesburg_mountain_lookout_2) for **mountains** and [Illovo Beach Balcony](https://polyhaven.com/a/illovo_beach_balcony) for **coast**.
+
+## People
+
+`apps/web/public/assets/fpv/people/*.glb` are eight office workers generated with [MPFB 2](https://github.com/makehumancommunity/mpfb2) v2.0.17 in Blender 5.2 (from Nix) using only CC0 [MakeHuman asset packs](https://static.makehumancommunity.org/assets/assetpacks.html): `makehuman_system_assets`, `suits01`, `suits02`, `shoes01`, `system_clothes_materials01`. The characters use MPFB's `game_engine` rig and 1K/512 px JPEG textures. MPFB's code is GPL, but its output characters and these asset packs are CC0; no GPL code ships in Little HQ. `scripts/assets/make_people.py` regenerates them: install MPFB as an extension into an isolated `BLENDER_USER_RESOURCES`, link the unpacked packs into its `data/` directory, then run `blender -b --factory-startup --python scripts/assets/make_people.py -- <out-dir>`. Poses are procedural in `apps/web/src/people.tsx`; no motion-capture data is bundled.

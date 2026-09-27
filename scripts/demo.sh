@@ -58,6 +58,9 @@ world_id=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '
 curl -fsS -H "$auth" "$api/worlds/$world_id/snapshot" >/dev/null
 curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"Design a clear launch page"}' "$api/worlds/$world_id/rooms/w1" >/dev/null
 curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"Find useful product examples"}' "$api/worlds/$world_id/rooms/w2" >/dev/null
+curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"Keep the build and API healthy"}' "$api/worlds/$world_id/rooms/w3" >/dev/null
+curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"Answer every customer question within a day"}' "$api/worlds/$world_id/rooms/w4" >/dev/null
+curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"pane":"w1:p1"}' "$api/worlds/$world_id/rooms/w1/lead" >/dev/null
 curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Review the launch-page concept","group":"hqrt","priority":"high"}' "$api/worlds/$world_id/tasks" >/dev/null
 curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Decide on the first public demo","group":"hqrt","priority":"medium"}' "$api/worlds/$world_id/tasks" >/dev/null
 research_group=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"name":"Research"}' "$api/worlds/$world_id/groups" | jq -r '.id')
@@ -136,6 +139,10 @@ with open(sys.argv[1], 'wb') as output:
 PY
 chmod 600 "$data_dir/sample-preview.png"
 "$service" --data-dir "$data_dir" report --world "$world_id" --pane w1:p2 --kind decision --title 'Choose the demo direction' --summary 'The simulated reviewer has two directions for the launch.' --option 'Focus on the office walkthrough' --option 'Focus on task handoff' --artifact "$data_dir/deliverable.md" --artifact "$data_dir/sample-preview.png" --report-id 5970117b-e664-46ec-837d-df60709134f5 >/dev/null
+"$service" --data-dir "$data_dir" report --world "$world_id" --pane w1:p3 --kind blocked --title 'Need the final product name' --summary 'The simulated copywriter cannot finish headlines without a name.' --report-id 8d1f7a52-3c55-4f1e-9a61-2f0c4b8e7d11 >/dev/null
+"$service" --data-dir "$data_dir" report --world "$world_id" --pane w3:p2 --kind review --title 'API changes ready for review' --summary 'The simulated API engineer finished the endpoint cleanup.' --report-id 1b6e2c90-7f4a-4a8e-b5d3-6c2e9f1a0b44 >/dev/null
+parked_id=$(curl -fsS -H "$auth" "$api/worlds/$world_id/attention" | jq -r '.[] | select(.title=="API changes ready for review") | .id')
+curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"state":"dismissed"}' "$api/worlds/$world_id/attention/$parked_id" >/dev/null
 "$service" --data-dir "$data_dir" appearance-propose --world "$world_id" --pane w1:p1 --id 342a9f32-e27c-47ce-aa84-9120824d39c2 --label 'Warm, leafy launch studio' --palette sunset --greenery lush --wall-art "$data_dir/sample-preview.png" --room w2:left --room w1:right >/dev/null
 
 printf '\nLittle HQ synthetic demo: http://127.0.0.1:%s/#token=%s\n' "$port" "$token"

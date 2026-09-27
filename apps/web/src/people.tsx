@@ -1,0 +1,185 @@
+import {useEffect,useMemo,useRef,type ReactNode} from 'react';
+import {useFrame} from '@react-three/fiber';
+import {Billboard,useGLTF} from '@react-three/drei';
+import * as THREE from 'three';
+import {clone as cloneRig} from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+// CC0 MakeHuman people (see docs/first-person-assets.md), posed procedurally from observed agent state.
+export const PEOPLE=['exec_m1','exec_f1','eng_m2','eng_f2','exec_m3','eng_f3','eng_m4','exec_f4'];
+const asset='/assets/fpv/people';
+export function personModel(key:string){let hash=2166136261;for(const char of key){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619)}return PEOPLE[(hash>>>0)%PEOPLE.length]}
+export function preloadPeople(){for(const name of PEOPLE)useGLTF.preload(`${asset}/${name}.glb`)}
+
+export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying';
+export type Place={x:number;z:number;facing:number;pose:Pose};
+export function poseForStatus(status:string):Pose{return ({working:'typing',idle:'break',done:'finished',blocked:'stuck',waiting:'waiting'} as Record<string,Pose>)[status]||'still'}
+const seatedPoses=new Set<Pose>(['typing','break','finished','stuck','waiting','still']);
+
+type Rest={local:THREE.Quaternion;parent:THREE.Quaternion;parentInv:THREE.Quaternion;dir:THREE.Vector3|null;parentName:string|null};
+type RigInfo={rest:Map<string,Rest>;order:string[];hipY:number;shin:number;ankle:number};
+const AIM:Record<string,string>={upperarm_l:'lowerarm_l',upperarm_r:'lowerarm_r',lowerarm_l:'hand_l',lowerarm_r:'hand_r',hand_l:'middle_01_l',hand_r:'middle_01_r',thigh_l:'calf_l',thigh_r:'calf_r',calf_l:'foot_l',calf_r:'foot_r',foot_l:'ball_l',foot_r:'ball_r'};
+const KEY=['pelvis','spine_01','spine_02','spine_03','neck_01','head','clavicle_l','clavicle_r','upperarm_l','upperarm_r','lowerarm_l','lowerarm_r','hand_l','hand_r','thigh_l','thigh_r','calf_l','calf_r','foot_l','foot_r'];
+const identity=new THREE.Quaternion();
+const infoCache=new WeakMap<THREE.Object3D,RigInfo>();
+
+function rigInfo(scene:THREE.Object3D):RigInfo{
+ const cached=infoCache.get(scene);if(cached)return cached;
+ scene.updateMatrixWorld(true);
+ const rootInv=scene.matrixWorld.clone().invert();
+ const local=(object:THREE.Object3D)=>new THREE.Matrix4().multiplyMatrices(rootInv,object.matrixWorld);
+ const worldQ=(object:THREE.Object3D)=>{const q=new THREE.Quaternion();local(object).decompose(new THREE.Vector3(),q,new THREE.Vector3());return q};
+ const worldP=(object:THREE.Object3D)=>new THREE.Vector3().setFromMatrixPosition(local(object));
+ const bones=new Map<string,THREE.Bone>();const order:string[]=[];
+ scene.traverse(object=>{if((object as THREE.Bone).isBone&&!bones.has(object.name)){bones.set(object.name,object as THREE.Bone);order.push(object.name)}});
+ const rest=new Map<string,Rest>();
+ for(const name of order){
+  const bone=bones.get(name)!;const parent=bone.parent?worldQ(bone.parent):new THREE.Quaternion();const child=bones.get(AIM[name]);
+  rest.set(name,{local:bone.quaternion.clone(),parent,parentInv:parent.clone().invert(),dir:child?worldP(child).sub(worldP(bone)).normalize():null,parentName:bone.parent&&(bone.parent as THREE.Bone).isBone?bone.parent.name:null});
+ }
+ const at=(name:string)=>bones.get(name)?worldP(bones.get(name)!):new THREE.Vector3();
+ const info={rest,order,hipY:at('thigh_l').y,shin:at('calf_l').distanceTo(at('foot_l')),ankle:at('foot_l').y};
+ infoCache.set(scene,info);return info;
+}
+
+type Target={q:Map<string,THREE.Quaternion>;lift:number};
+const v=new THREE.Vector3();const axis=new THREE.Quaternion();
+function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride:number):Target{
+ const q=new Map<string,THREE.Quaternion>();
+ const aim=(name:string,x:number,y:number,z:number,twist=0)=>{const rest=info.rest.get(name);if(!rest?.dir)return;v.set(x,y,z).normalize();const result=new THREE.Quaternion().setFromUnitVectors(rest.dir,v);if(twist)result.premultiply(axis.setFromAxisAngle(v,twist));q.set(name,result)};
+ const rot=(name:string,x:number,y=0,z=0)=>q.set(name,new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'YXZ')));
+ const both=(fn:(side:1|-1,suffix:'l'|'r')=>void)=>{fn(1,'l');fn(-1,'r')};
+ const t=time+seed*7.3;const breathe=Math.sin(t*1.7)*.012;
+ const seated=pose!=='walk'&&seatedPoses.has(pose as Pose);
+ if(seated)both((s,x)=>{aim(`thigh_${x}`,.13*s,-.1,1);aim(`calf_${x}`,.05*s,-1,.14);aim(`foot_${x}`,.05*s,-.25,1)});
+ switch(pose){
+  case 'typing':{
+   const glance=Math.sin(t*.37)>.85?.35:0;
+   rot('spine_01',.1+breathe);rot('spine_02',.14+breathe);rot('spine_03',.18);rot('neck_01',.2,glance*.5);rot('head',.14,glance);
+   both((s,x)=>{const tap=Math.max(0,Math.sin(t*(s>0?11:9.6)+s))*.12;aim(`upperarm_${x}`,.3*s,-.85,.42);aim(`lowerarm_${x}`,-.28*s,-.05,1,-.9*s);aim(`hand_${x}`,-.12*s,-.18-tap,1,-.9*s)});
+   break}
+  case 'break':{
+   const look=Math.sin(t*.21)*.25;
+   rot('spine_01',-.08+breathe);rot('spine_02',-.1);rot('spine_03',-.1);rot('neck_01',.3,look*.3);rot('head',.45,look);
+   aim('upperarm_l',.24,-1,.05);aim('lowerarm_l',-.3,-.4,1);aim('hand_l',-.35,-.5,1);
+   aim('upperarm_r',-.2,-.95,.25);aim('lowerarm_r',.35,.65,.75,-.6);aim('hand_r',.35,.35,.85,-.6);
+   break}
+  case 'finished':{
+   rot('spine_01',-.16+breathe);rot('spine_02',-.18);rot('spine_03',-.12);rot('neck_01',-.05);rot('head',-.12,Math.sin(t*.3)*.2);
+   both((s,x)=>{aim(`upperarm_${x}`,.62*s,.7,-.25);aim(`lowerarm_${x}`,-.85*s,.15,-.5);aim(`hand_${x}`,-.6*s,-.5,-.6)});
+   both((s,x)=>{aim(`thigh_${x}`,.16*s,-.05,1);aim(`calf_${x}`,.08*s,-.8,.6)});
+   break}
+  case 'stuck':{
+   const sigh=Math.sin(t*.8)*.04;
+   rot('spine_01',.22+sigh);rot('spine_02',.28);rot('spine_03',.22);rot('neck_01',.3,0,-.1);rot('head',.25,.1,-.25);
+   aim('upperarm_l',.1,-.45,.9);aim('lowerarm_l',-.3,.9,.3);aim('hand_l',-.3,.9,-.1);
+   aim('upperarm_r',-.3,-.85,.42);aim('lowerarm_r',.25,-.1,1,.9);aim('hand_r',.1,-.3,1,.9);
+   break}
+  case 'waiting':{
+   rot('spine_01',-.05+breathe);rot('spine_02',-.04);rot('neck_01',.05,.35);rot('head',0,.35);
+   both((s,x)=>{aim(`upperarm_${x}`,.22*s,-1,.18);aim(`lowerarm_${x}`,-1*s,.12,.45,-.6*s);aim(`hand_${x}`,-1*s,.05,.2)});
+   break}
+  case 'still':{
+   rot('spine_01',.02);rot('spine_02',.02);rot('neck_01',.1);rot('head',.05);
+   both((s,x)=>{aim(`upperarm_${x}`,.25*s,-.95,.3);aim(`lowerarm_${x}`,-.15*s,-.35,1,-.9*s);aim(`hand_${x}`,-.1*s,-.4,1,-.9*s)});
+   break}
+  case 'standing':case 'carrying':{
+   const sway=Math.sin(t*.9)*.02;
+   rot('pelvis',0,0,sway);rot('spine_01',breathe,0,-sway);rot('neck_01',.05);rot('head',.02,Math.sin(t*.25)*.2);
+   aim('upperarm_l',.14,-1,.02);aim('lowerarm_l',.06,-1,.1);aim('hand_l',.05,-1,.05);
+   if(pose==='carrying'){aim('upperarm_r',-.12,-1,.2);aim('lowerarm_r',.45,.2,1,-1.2);aim('hand_r',.5,.1,1,-1.2)}
+   else{aim('upperarm_r',-.14,-1,.02);aim('lowerarm_r',-.06,-1,.1);aim('hand_r',-.05,-1,.05)}
+   both((s,x)=>{aim(`thigh_${x}`,.06*s,-1,0);aim(`calf_${x}`,.03*s,-1,-.02);aim(`foot_${x}`,.04*s,-.3,1)});
+   break}
+  case 'walk':{
+   const phase=stride*Math.PI*2/1.3;
+   rot('spine_01',.04,Math.sin(phase)*.06);rot('neck_01',.02);rot('head',0,-Math.sin(phase)*.05);
+   both((s,x)=>{const swing=Math.sin(phase+(s>0?0:Math.PI));const lift=Math.max(0,Math.cos(phase+(s>0?0:Math.PI)));
+    aim(`thigh_${x}`,.06*s,-1,.42*swing);aim(`calf_${x}`,.03*s,-1,.42*swing-.55*lift);aim(`foot_${x}`,.04*s,-.25,1);
+    aim(`upperarm_${x}`,.14*s,-1,-.32*swing);aim(`lowerarm_${x}`,.06*s,-1,-.32*swing+.28);aim(`hand_${x}`,.05*s,-1,-.3*swing+.25)});
+   break}
+ }
+ // Fill unspecified key bones so every pose blends over the same set.
+ const effective=new Map<string,THREE.Quaternion>();
+ for(const name of info.order){const rest=info.rest.get(name)!;const own=q.get(name);const inherited=rest.parentName?effective.get(rest.parentName):undefined;const value=own||inherited||identity;effective.set(name,value);if(!own&&KEY.includes(name))q.set(name,value.clone())}
+ const lift=seated?(info.ankle+info.shin)-info.hipY+.02:pose==='walk'?Math.abs(Math.sin(stride*Math.PI*2/1.3))*.025:0;
+ return {q,lift};
+}
+
+function applyPose(bones:Map<string,THREE.Bone>,info:RigInfo,current:Map<string,THREE.Quaternion>){
+ const effective=new Map<string,THREE.Quaternion>();const tmp=new THREE.Quaternion();
+ for(const name of info.order){
+  const rest=info.rest.get(name)!;const bone=bones.get(name);if(!bone)continue;
+  const parent=rest.parentName?effective.get(rest.parentName)||identity:identity;const own=current.get(name)||parent;effective.set(name,own);
+  tmp.copy(parent).invert().multiply(own);
+  bone.quaternion.copy(rest.parentInv).multiply(tmp).multiply(rest.parent).multiply(rest.local);
+ }
+}
+
+function tuneMaterials(root:THREE.Object3D){
+ root.traverse(object=>{
+  const mesh=object as THREE.Mesh;if(!mesh.isMesh)return;
+  mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.raycast=()=>{};
+  const name=(mesh.name+' '+(Array.isArray(mesh.material)?'':mesh.material.name)).toLowerCase();
+  const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+  mesh.material=materials.map(source=>{const material=(source as THREE.MeshStandardMaterial).clone();
+   const cutout=/eyebrow|eyelash|hair|short0|long0|bob0|braid|ponytail|afro/.test(name);
+   material.transparent=false;material.depthWrite=true;material.alphaTest=cutout?.45:0;material.opacity=1;
+   if(cutout)material.side=THREE.DoubleSide;
+   material.roughness=/body|skin/.test(name)?.52:cutout?.7:.82;material.metalness=0;material.envMapIntensity=.7;
+   return material})[0];
+ });
+}
+
+export type PersonProps={id:string;model:string;place:Place;route:(from:THREE.Vector3,to:Place)=>THREE.Vector3[];action?:string;onClick?:()=>void;reducedMotion:boolean;children?:ReactNode;label?:ReactNode;labelY?:number};
+export function Person({id,model,place,route,action,onClick,reducedMotion,label,labelY=2.12}:PersonProps){
+ const gltf=useGLTF(`${asset}/${model}.glb`);
+ const info=useMemo(()=>rigInfo(gltf.scene),[gltf.scene]);
+ const {figure,bones,phone,folder}=useMemo(()=>{
+  const figure=cloneRig(gltf.scene);tuneMaterials(figure);
+  const bones=new Map<string,THREE.Bone>();figure.traverse(object=>{if((object as THREE.Bone).isBone)bones.set(object.name,object as THREE.Bone)});
+  const phone=new THREE.Mesh(new THREE.BoxGeometry(.075,.15,.009),new THREE.MeshStandardMaterial({color:'#15191c',roughness:.25,metalness:.6}));
+  const folder=new THREE.Mesh(new THREE.BoxGeometry(.24,.31,.018),new THREE.MeshStandardMaterial({color:'#e8dfcc',roughness:.8}));
+  for(const item of [phone,folder]){item.castShadow=true;item.visible=false;item.raycast=()=>{}}
+  return {figure,bones,phone,folder};
+ },[gltf.scene]);
+ useEffect(()=>{
+  const hand=bones.get('hand_r');if(!hand)return;
+  const scale=new THREE.Vector3();hand.getWorldScale(scale);const inverse=1/Math.max(scale.x,1e-4);
+  phone.scale.setScalar(inverse);folder.scale.setScalar(inverse);phone.position.set(0,.09*inverse,.03*inverse);folder.position.set(.02*inverse,.12*inverse,.05*inverse);
+  hand.add(phone,folder);
+  return()=>{hand.remove(phone,folder);phone.geometry.dispose();(phone.material as THREE.Material).dispose();folder.geometry.dispose();(folder.material as THREE.Material).dispose()};
+ },[bones,phone,folder]);
+ const group=useRef<THREE.Group>(null);const lift=useRef<THREE.Group>(null);
+ const state=useRef({position:new THREE.Vector3(place.x,0,place.z),facing:place.facing,path:[] as THREE.Vector3[],stride:0,current:new Map<string,THREE.Quaternion>(),lift:0,key:'',initialized:false});
+ const seed=useMemo(()=>{let hash=0;for(const char of id)hash=(hash*31+char.charCodeAt(0))|0;return (hash>>>0)%1000/1000},[id]);
+ const placeKey=`${place.x.toFixed(2)}:${place.z.toFixed(2)}`;
+ useEffect(()=>{
+  const s=state.current;
+  if(!s.initialized||reducedMotion){s.position.set(place.x,0,place.z);s.facing=place.facing;s.path=[];s.initialized=true;return}
+  if(s.key!==placeKey)s.path=route(s.position.clone(),place);
+  s.key=placeKey;
+ },[placeKey,reducedMotion]);// eslint-disable-line react-hooks/exhaustive-deps
+ useFrame(({clock},delta)=>{
+  const s=state.current;const dt=Math.min(delta,.05);
+  let walking=false;
+  if(s.path.length){
+   const next=s.path[0];const dx=next.x-s.position.x,dz=next.z-s.position.z;const distance=Math.hypot(dx,dz);const step=1.35*dt;
+   if(distance<=step){s.position.set(next.x,0,next.z);s.path.shift();s.stride+=distance}else{s.position.x+=dx/distance*step;s.position.z+=dz/distance*step;s.stride+=step}
+   const heading=Math.atan2(dx,dz);let turn=heading-s.facing;turn=Math.atan2(Math.sin(turn),Math.cos(turn));s.facing+=turn*Math.min(1,dt*9);walking=true;
+  }else{let turn=place.facing-s.facing;turn=Math.atan2(Math.sin(turn),Math.cos(turn));s.facing+=turn*Math.min(1,dt*5)}
+  const pose=walking?'walk':place.pose;
+  const target=poseTarget(info,pose,reducedMotion?0:clock.elapsedTime,seed,s.stride);
+  const blend=s.current.size?1-Math.exp(-dt*(walking?12:5)):1;
+  for(const [name,value] of target.q){const now=s.current.get(name);if(now)now.slerp(value,blend);else s.current.set(name,value.clone())}
+  s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
+  applyPose(bones,info,s.current);
+  phone.visible=!walking&&place.pose==='break';folder.visible=walking?place.pose==='carrying':place.pose==='carrying';
+  if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing}
+  if(lift.current)lift.current.position.y=s.lift;
+ });
+ return <group ref={group} userData={action?{action}:undefined} onClick={onClick?event=>{event.stopPropagation();onClick()}:undefined} onPointerOver={onClick?()=>{document.body.style.cursor='pointer'}:undefined} onPointerOut={onClick?()=>{document.body.style.cursor='auto'}:undefined}>
+  <group ref={lift}><primitive object={figure}/></group>
+  <mesh position={[0,seatedPoses.has(place.pose)?.7:.95,0]} scale={seatedPoses.has(place.pose)?[1,.72,1]:[1,1,1]} userData={action?{action}:undefined}><boxGeometry args={[.62,1.9,.5]}/><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false}/></mesh>
+  {label&&<Billboard position={[0,labelY,0]} scale={.72}>{label}</Billboard>}
+ </group>;
+}
