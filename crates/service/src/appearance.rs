@@ -48,6 +48,15 @@ fn lock(dir:&Path)->Result<fs::File>{
     file.lock()?;
     Ok(file)
 }
+async fn lock_requests(dir:&Path)->Result<fs::File>{
+    use std::os::unix::fs::OpenOptionsExt;
+    let path=dir.join(".appearance-requests.lock");
+    tokio::task::spawn_blocking(move||{
+        let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600).open(path)?;
+        file.lock()?;
+        Ok::<_,std::io::Error>(file)
+    }).await.context("Appearance request lock task failed")?.context("Could not lock appearance requests")
+}
 fn proposal_path(dir:&Path,id:&str)->Result<PathBuf>{
     anyhow::ensure!(canonical_uuid(id),"Appearance proposal ID must be a canonical lowercase UUID");
     Ok(dir.join("appearance-proposals").join(format!("{id}.json")))
@@ -123,6 +132,7 @@ pub async fn request(store:&Store,herdr:&Herdr,world:&str,input:RequestInput)->R
     anyhow::ensure!(!input.pane.is_empty()&&input.pane.len()<=100&&!input.pane.contains(['\n','\r']),"Choose an agent pane");
     anyhow::ensure!(!input.brief.trim().is_empty()&&input.brief.len()<=1000,"Describe the desired look in at most 1,000 characters");
     let dir=world_dir(store,world)?;let path=request_path(&dir,&input.id)?;
+    let _lock=lock_requests(&dir).await?;
     if path.exists(){let previous=read_request(&path)?;anyhow::ensure!(previous.input==input,"Appearance request ID belongs to different details");return Ok(previous)}
     let session=store.world(world)?.session;
     let snapshot=herdr.snapshot(&session).await?;
@@ -224,5 +234,9 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert_eq!(request(&store,&herdr,&world.id,input.clone()).await.unwrap().state,"submitted");
         assert_eq!(fs::read_to_string(log).unwrap().matches("agent prompt").count(),1);
         assert_eq!(list(&store,&world.id).unwrap().requests[0].input,input);
+        let concurrent=RequestInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),brief:"Calm studio".into()};
+        let (left,right)=tokio::join!(request(&store,&herdr,&world.id,concurrent.clone()),request(&store,&herdr,&world.id,concurrent));
+        assert_eq!(left.unwrap().state,"submitted");assert_eq!(right.unwrap().state,"submitted");
+        assert_eq!(fs::read_to_string(root.path().join("prompts.txt")).unwrap().matches("agent prompt").count(),2);
     }
 }
