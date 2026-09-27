@@ -27,4 +27,6 @@ The authenticated `POST /api/worlds/{id}/staff` operation accepts a UUID `reques
 
 The authenticated `POST /api/worlds/{id}/tasks/{task}/assign` accepts a pane ID, checks the planned card and current idle/done agent in the same world, records a private assignment receipt, submits the card context through Herdr, and moves the Markdown card to In Progress. `GET /api/worlds/{id}/assignments` exposes those receipts to the board. A receipt with uncertain submission is not automatically resent.
 
+Worklog intake results are proposals until the owner selects them. `POST /api/worlds/{world_id}/intakes/{intake_id}/tasks` accepts `{ "numbers": [1, 2], "edits": [{ "number": 1, "title": "owner-edited title", "details": "context for the engineer" }] }`. Edits are optional and must reference selected numbers; the title is one line up to 240 characters and details are at most 4,000 characters. Each created Markdown card retains a link to the intake's local `source.md`, and a replay for the same intake number returns the existing task rather than duplicating it. The office intake view lets the owner edit titles and context before adding selected proposals.
+
 Design the interface alongside real features; avoid empty commands or speculative compatibility layers. An eventual agent skill must document the actual implemented interface.

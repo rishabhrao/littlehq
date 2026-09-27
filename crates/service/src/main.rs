@@ -151,7 +151,8 @@ async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,Str
 async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Board>{Ok(Json(app.boards.board(&app.store,&id)?))}
 #[derive(Deserialize)]struct NewTask{title:String}
 async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add(&app.store,&id,&input.title)?))}
-#[derive(Deserialize)]struct IntakeSelection{numbers:Vec<u32>}
+#[derive(Deserialize)]struct CuratedAction{number:u32,title:String,details:String}
+#[derive(Deserialize)]struct IntakeSelection{numbers:Vec<u32>,#[serde(default)]edits:Vec<CuratedAction>}
 async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(String,String)>,Json(input):Json<IntakeSelection>)->ApiResult<Vec<board::Task>>{
     if input.numbers.is_empty()||input.numbers.len()>100{return Err(anyhow::anyhow!("Choose 1–100 actionables").into())}
     let result=app.assistant.intake(&intake)?;
@@ -162,11 +163,20 @@ async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(Strin
         if !numbers.insert(number){return Err(anyhow::anyhow!("Duplicate actionable number").into())}
         selected.push((number,result.actionables.iter().find(|a|a.number==number).ok_or_else(||anyhow::anyhow!("Actionable number not found"))?));
     }
+    if input.edits.len()>100{return Err(anyhow::anyhow!("Too many edited actionables").into())}
+    let mut edits=std::collections::HashMap::new();
+    for edit in input.edits{
+        if !numbers.contains(&edit.number){return Err(anyhow::anyhow!("Edited actionable is not selected").into())}
+        if edit.title.trim().is_empty()||edit.title.len()>240||edit.title.contains(['\n','\r']){return Err(anyhow::anyhow!("Edited title must be one line of at most 240 characters").into())}
+        if edit.details.len()>4000{return Err(anyhow::anyhow!("Edited details must be at most 4,000 characters").into())}
+        if edits.insert(edit.number,edit).is_some(){return Err(anyhow::anyhow!("Duplicate actionable edit").into())}
+    }
     let mut added=Vec::new();
     for (number,action) in selected {
         let source=format!("Source: [Worklog intake #{number}](../../assistant/intakes/{intake}/source.md)");
-        let notes=if action.details.trim().is_empty(){source.clone()}else{format!("{source}\n\n{}",action.details.trim())};
-        added.push(app.boards.add_with_notes(&app.store,&world,&action.title,&notes,Some(&source))?);
+        let edited=edits.get(&number);let title=edited.map(|edit|edit.title.trim()).unwrap_or(&action.title);let details=edited.map(|edit|edit.details.trim()).unwrap_or(&action.details);
+        let notes=if details.is_empty(){source.clone()}else{format!("{source}\n\n{details}")};
+        added.push(app.boards.add_with_notes(&app.store,&world,title,&notes,Some(&source))?);
     }
     Ok(Json(added))
 }
