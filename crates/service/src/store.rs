@@ -281,7 +281,7 @@ impl Store {
         anyhow::ensure!(!title.trim().is_empty()&&title.len()<=200&&!title.contains(['\n','\r']),"Title must be one line of at most 200 characters");
         anyhow::ensure!(!summary.trim().is_empty()&&summary.len()<=4000,"Summary must be 1–4,000 characters");
         anyhow::ensure!(options.len()<=4&&options.iter().all(|value|!value.trim().is_empty()&&value.len()<=500),"Provide at most four concise options");
-        anyhow::ensure!(artifacts.len()<=4&&artifacts.iter().all(|value|value.len()<=500&&!value.contains(['\n','\r'])&&(value.starts_with("https://")||value.starts_with("http://")||value.starts_with('/')||value.starts_with("~/"))),"Provide at most four HTTP links or absolute file paths, each under 500 characters");
+        anyhow::ensure!(artifacts.len()<=4&&artifacts.iter().all(|value|value.len()<=500&&!value.contains(['\n','\r'])&&(value.starts_with("https://")||value.starts_with("http://")||value.starts_with('/'))),"Provide at most four HTTP links or absolute file paths, each under 500 characters");
         let mut db=self.db.lock().unwrap();let tx=db.transaction()?;
         if let Some(id)=tx.query_row("SELECT attention_id FROM attention_details WHERE world=? AND report_key=?",params![world,report_key],|r|r.get::<_,String>(0)).optional()? {
             tx.commit()?;return Ok(json!({"id":id,"duplicate":true}))
