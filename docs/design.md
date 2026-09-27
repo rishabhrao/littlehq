@@ -8,6 +8,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 - Support a glance, an expanded summary, and the underlying work surface without losing context.
 - Preserve stable room locations and identities. Do not surprise users by rearranging their environment during navigation.
 - Pair spatial actions with direct selection and keyboard equivalents. Maintain clear focus and a reliable exit from embedded surfaces.
+- Clicking a room or its direct “Open workspace” action opens a tiled view of its real Herdr panes. Expanding one pane releases the tiled connections first; Back returns to the workspace. More than four panes use explicit pages so the app does not open unbounded controller streams at once.
 - Clearly separate observed state from an agent's interpretation. Display stale or disconnected information honestly.
 - Every asynchronous action needs visible progress, a terminal outcome, and recovery where possible.
 

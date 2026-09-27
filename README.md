@@ -5,7 +5,7 @@ A living office for your AI agents.
 Little HQ is a spatial workspace where you can see what your Herdr agents are doing, notice who needs you, and step into their real terminals. Each Herdr session is a world, each workspace is a department, and each pane gets a desk.
 Department identity and goal labels are saved in the world’s local JSON file, so a workspace keeps its place when Herdr changes the order of its workspaces.
 
-**Status: early runnable prototype.** The live office, authenticated local service, macOS shell, terminal entry, agent quick updates, basic attention queue, and Markdown task board work. Worklog intake and an optional Herdr-pane assistant have first usable flows. Richer office design, agent staffing, durable intake history, and broader lifecycle handling are in progress. There is no public release yet.
+**Status: early runnable prototype.** The live office, authenticated local service, macOS shell, individual and tiled department terminal entry, agent quick updates, basic attention queue, and Markdown task board work. Worklog intake, direct agent hiring, and an optional Herdr-pane assistant have first usable flows. Richer office design, autonomous staffing, and broader lifecycle handling are in progress. There is no public release yet.
 
 ## Start here
 

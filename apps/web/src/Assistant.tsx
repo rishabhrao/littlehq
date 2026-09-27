@@ -20,6 +20,6 @@ export function Assistant({onClose}:{onClose:()=>void}){
    {config&&<div className="assistant-card"><h3>Talk to your assistant</h3><p>Ask for a quick summary, a decision, or a scoped action. Your request goes to the selected Herdr pane and opens the live conversation.</p><div className="assistant-compose"><textarea value={message} onChange={e=>setMessage(e.target.value)} placeholder="What should your assistant do?" rows={3} maxLength={10000}/><button className="primary" disabled={busy||!message.trim()} onClick={send}>Send to assistant <ChevronRight size={16}/></button></div></div>}
    {config&&<div className="assistant-card"><h3>Live context</h3><p>Updated while Little HQ's service runs, even when you interact with agents elsewhere.</p><code>{summary?.briefing_path}</code><button className="subtle" onClick={load}><RefreshCw size={14}/> Refresh connection</button></div>}
   </div>
-  {terminalOpen&&config&&<Terminal world="" pane={terminal} assistant onClose={()=>setTerminalOpen(false)}/>}
+  {terminalOpen&&config&&<Terminal world="" pane={terminal} assistant backLabel="Back to assistant" onClose={()=>setTerminalOpen(false)}/>}
  </section>
 }
