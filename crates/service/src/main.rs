@@ -34,7 +34,7 @@ struct Args {
     /// Send a planned Markdown task to an idle or finished agent pane.
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
     /// Submit a bounded office appearance proposal from a visible Herdr pane.
-    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String},
+    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String,#[arg(long)] wall_art:Option<PathBuf>},
 }
 #[derive(Clone)]
 struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>}
@@ -72,9 +72,9 @@ async fn main()->anyhow::Result<()> {
                 let result=assignments::assign(&store,&board::Boards::new(),&herdr,&world,&task,&pane).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
-            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view}=>{
-                let input=appearance::ProposalInput{id,pane,label,appearance:appearance::Appearance{version:1,palette,greenery,view}};
-                let result=verified_appearance_proposal(&store,&herdr,&world,input).await?;
+            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view,wall_art}=>{
+                let input=appearance::ProposalInput{id:id.clone(),pane,label,appearance:appearance::Appearance{version:1,palette,greenery,view,wall_art:wall_art.as_ref().map(|_|id)}};
+                let result=verified_appearance_proposal(&store,&herdr,&world,input,wall_art.as_deref()).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
         }
@@ -95,6 +95,7 @@ async fn main()->anyhow::Result<()> {
         .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/appearance",get(appearance_listing))
+        .route("/worlds/{id}/appearance/assets/{asset}",get(appearance_asset))
         .route("/worlds/{id}/appearance/requests",axum::routing::post(appearance_request))
         .route("/worlds/{id}/appearance/restore",axum::routing::post(appearance_restore))
         .route("/worlds/{id}/appearance/proposals/{proposal}/apply",axum::routing::post(appearance_apply))
@@ -204,6 +205,10 @@ async fn create_world(State(app):State<App>,Json(input):Json<NewWorld>)->ApiResu
 }
 async fn snapshot(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;let world=app.store.reconcile_rooms(&id,&workspace_ids(&snapshot))?;app.store.save_observation(&id,&snapshot)?;Ok(Json(json!({"world":world,"snapshot":snapshot,"observed_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()})))}
 async fn appearance_listing(State(app):State<App>,Path(id):Path<String>)->ApiResult<appearance::Listing>{Ok(Json(appearance::list(&app.store,&id)?))}
+async fn appearance_asset(State(app):State<App>,Path((id,asset)):Path<(String,String)>)->Result<Response,ApiError>{
+    let store=app.store.clone();let bytes=tokio::task::spawn_blocking(move||appearance::asset(&store,&id,&asset)).await??;
+    Ok(([(header::CONTENT_TYPE,"image/png"),(header::CACHE_CONTROL,"no-store"),(header::X_CONTENT_TYPE_OPTIONS,"nosniff")],bytes).into_response())
+}
 async fn appearance_request(State(app):State<App>,Path(id):Path<String>,Json(input):Json<appearance::RequestInput>)->ApiResult<appearance::Request>{let _guard=app.agent_action_lock.lock().await;Ok(Json(appearance::request(&app.store,&app.herdr,&id,input).await?))}
 async fn appearance_restore(State(app):State<App>,Path(id):Path<String>,Json(input):Json<appearance::RestoreInput>)->ApiResult<appearance::Active>{Ok(Json(appearance::restore(&app.store,&id,input)?))}
 async fn appearance_apply(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Active>{let active=appearance::apply(&app.store,&id,&proposal)?;close_appearance_attention(&app.store,&id,&proposal,"Applied office look")?;Ok(Json(active))}
@@ -214,12 +219,12 @@ fn close_appearance_attention(store:&Store,world:&str,proposal:&str,outcome:&str
     }}
     Ok(())
 }
-async fn verified_appearance_proposal(store:&Store,herdr:&herdr::Herdr,id:&str,input:appearance::ProposalInput)->anyhow::Result<appearance::Proposal>{
-    let saved=if appearance::list(store,id)?.proposals.iter().any(|proposal|proposal.id==input.id){appearance::propose(store,id,input,None)?}else{
+async fn verified_appearance_proposal(store:&Store,herdr:&herdr::Herdr,id:&str,input:appearance::ProposalInput,art_path:Option<&FilePath>)->anyhow::Result<appearance::Proposal>{
+    let saved=if appearance::list(store,id)?.proposals.iter().any(|proposal|proposal.id==input.id){appearance::propose_with_art(store,id,input,None,art_path)?}else{
         let world=store.world(id)?;let snapshot=herdr.snapshot(&world.session).await?;
         let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())).ok_or_else(||anyhow::anyhow!("Choose a live architect pane in this world"))?;
         let terminal=pane["terminal_id"].as_str().ok_or_else(||anyhow::anyhow!("Architect terminal missing"))?;
-        appearance::propose(store,id,input,Some(terminal))?
+        appearance::propose_with_art(store,id,input,Some(terminal),art_path)?
     };
     if saved.state=="pending"&&!saved.terminal.is_empty(){
         store.report_attention(id,&saved.terminal,&saved.pane,"review","Office appearance ready for review",&format!("{}: {} palette, {} greenery, {} window. Open World style to preview proposal {}.",saved.label,saved.appearance.palette,saved.appearance.greenery,saved.appearance.view,saved.id),&[],&saved.id,None)?;

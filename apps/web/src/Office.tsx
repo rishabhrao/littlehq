@@ -2,7 +2,7 @@ import {Suspense,useEffect,useMemo,useRef,useState} from 'react';
 import {Canvas,useFrame} from '@react-three/fiber';
 import {OrbitControls,Text,ContactShadows,Environment} from '@react-three/drei';
 import * as THREE from 'three';
-import {Pane,Snapshot,Attention,World,AppearanceStyle,terminalSocket,decodeFrame} from './api';
+import {Pane,Snapshot,Attention,World,AppearanceStyle,terminalSocket,decodeFrame,token} from './api';
 import {Terminal as XTerm} from '@xterm/xterm';
 
 const colors:Record<string,string>={working:'#9ddeac',idle:'#a8bad3',done:'#f1c87b',blocked:'#f0a893',unknown:'#a7a7aa'};
@@ -109,7 +109,11 @@ function Room({world,workspace,goal,role,panes,index,onEnter,onOpen,position,dep
  {greenery==='lush'&&<Plant position={[-width/2+.4,0,depth/2-.5]}/>}
  </group>
 }
-function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard,onBoard,theme,greenery,view}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;onDashboard:()=>void;onBoard:()=>void;theme:(typeof palettes)['sage'];greenery:AppearanceStyle['greenery'];view:AppearanceStyle['view']}){
+function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard,onBoard,theme,greenery,view,wallArt,artUnavailable}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;onDashboard:()=>void;onBoard:()=>void;theme:(typeof palettes)['sage'];greenery:AppearanceStyle['greenery'];view:AppearanceStyle['view'];wallArt:THREE.Texture|null;artUnavailable:boolean}){
+ const artImage=wallArt?.image as HTMLImageElement|undefined;
+ const artRatio=artImage?.width&&artImage?.height?artImage.width/artImage.height:1;
+ const artWidth=Math.min(1.32,1.16*artRatio);
+ const artHeight=Math.min(1.16,1.32/artRatio);
  const working=snapshot.panes.filter(p=>p.agent_status==='working').length;
  const finished=snapshot.panes.filter(p=>p.agent_status==='done').length;
  const pending=attention.filter(item=>item.state==='pending');
@@ -128,6 +132,11 @@ function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDas
   {[-1.63,0,1.63].map(x=><Box key={x} position={[x,0,.015]} size={[.08,1.78,.12]} color="#e2e9df"/>)}
   <mesh position={[0,0,.025]}><planeGeometry args={[3.15,1.72]}/><meshPhysicalMaterial color="#d3f1ed" transparent opacity={.12} roughness={.08} depthWrite={false}/></mesh>
  </group>
+ {(wallArt||artUnavailable)&&<group position={[-3.19,1.55,-1.15]} rotation={[0,Math.PI/2,0]}>
+  <Box position={[0,0,0]} size={[1.5,1.35,.085]} color="#745b45"/>
+  <Box position={[0,0,.049]} size={[1.37,1.22,.012]} color="#f3efe6"/>
+  {wallArt?<mesh position={[0,0,.062]}><planeGeometry args={[artWidth,artHeight]}/><meshBasicMaterial map={wallArt} toneMapped={false}/></mesh>:<Text position={[0,0,.065]} fontSize={.1} maxWidth={1.18} color="#825a52">WALL ART UNAVAILABLE</Text>}
+ </group>}
  <Box position={[0,.78,0]} size={[3.1,.13,1.15]} color="#9b785a"/>
  <Box position={[-1.2,.38,0]} size={[.22,.76,.8]} color="#243f3d"/><Box position={[1.2,.38,0]} size={[.22,.76,.8]} color="#243f3d"/>
  <group position={[0,0,-1]}>
@@ -190,6 +199,19 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
 }
 export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,appearance,previewActive,onEnter,onWorkspace,onAttention,onDashboard,onBoard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onBoard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
  const [pageVisible,setPageVisible]=useState(()=>document.visibilityState==='visible');
+ const [wallArt,setWallArt]=useState<THREE.Texture|null>(null);
+ const [artUnavailable,setArtUnavailable]=useState(false);
+ useEffect(()=>{
+  let disposed=false;let loaded:THREE.Texture|null=null;let objectUrl:string|null=null;
+  setWallArt(null);setArtUnavailable(false);
+  if(appearance.wall_art){
+   fetch(`/api/worlds/${encodeURIComponent(world.id)}/appearance/assets/${encodeURIComponent(appearance.wall_art)}`,{headers:{Authorization:`Bearer ${token()}`},cache:'no-store'})
+    .then(response=>{if(!response.ok)throw Error('Wall art unavailable');return response.blob()})
+    .then(blob=>{if(disposed)return;objectUrl=URL.createObjectURL(blob);loaded=new THREE.TextureLoader().load(objectUrl,texture=>{if(disposed){texture.dispose();return}texture.colorSpace=THREE.SRGBColorSpace;texture.needsUpdate=true;setWallArt(texture);URL.revokeObjectURL(objectUrl!);objectUrl=null},undefined,()=>{if(!disposed)setArtUnavailable(true);if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}})})
+    .catch(()=>{if(!disposed)setArtUnavailable(true)});
+  }
+  return()=>{disposed=true;loaded?.dispose();if(objectUrl)URL.revokeObjectURL(objectUrl)};
+ },[world.id,appearance.wall_art]);
  useEffect(()=>{const changed=()=>setPageVisible(document.visibilityState==='visible');document.addEventListener('visibilitychange',changed);return()=>document.removeEventListener('visibilitychange',changed)},[]);
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].filter(space=>!world.rooms.find(room=>room.workspace_id===space.workspace_id)?.archived_at).sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
  const archivedCount=world.rooms.filter(room=>room.archived_at).length;
@@ -208,6 +230,6 @@ export function Office({world,snapshot,attention,history,boardCounts,assistantCo
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
  {assistantConnected&&<AssistantFigure position={[-2.25,0,layout.end+1.8]} onOpen={onAssistant}/>}
- <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} onBoard={onBoard} position={[0,0,layout.end+2.4]} theme={theme} greenery={appearance.greenery} view={appearance.view||'city'}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
+ <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} onBoard={onBoard} position={[0,0,layout.end+2.4]} theme={theme} greenery={appearance.greenery} view={appearance.view||'city'} wallArt={wallArt} artUnavailable={artUnavailable}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+2.4]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
