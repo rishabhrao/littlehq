@@ -26,11 +26,11 @@ PEOPLE = [
     # name, gender, age, weight, muscle, height, race, skin, hair, eyebrows, eyes, clothes
     ("exec_m1", 1.0, .52, .5, .55, .6, race(0, 1, 0), "middleage_caucasian_male", "short02", "eyebrow001", "brown", ["toigo_male_suit_tie_and_jacket", "shoes03"]),
     ("exec_f1", 0.0, .45, .45, .5, .55, race(0, 0, 1), "young_african_female", "bob02", "eyebrow010", "brown", ["toigo_female_suit", "toigo_ballet_flats"]),
-    ("eng_m2", 1.0, .4, .55, .5, .5, race(1, 0, 0), "young_asian_male", "short04", "eyebrow003", "brown", ["male_casualsuit04", "shoes02"]),
-    ("eng_f2", 0.0, .42, .5, .5, .5, race(0, 1, 0), "young_caucasian_female", "ponytail01", "eyebrow008", "bluegreen", ["female_casualsuit01", "toigo_flats"]),
+    ("eng_m2", 1.0, .4, .55, .5, .5, race(1, 0, 0), "young_asian_male", "short04", "eyebrow003", "brown", ["male_casualsuit03", "shoes02"]),
+    ("eng_f2", 0.0, .42, .5, .5, .5, race(0, 1, 0), "young_caucasian_female", "ponytail01", "eyebrow008", "bluegreen", ["female_elegantsuit01", "toigo_flats"]),
     ("exec_m3", 1.0, .62, .58, .5, .55, race(0, 0, 1), "middleage_african_male", "short01", "eyebrow002", "brown", ["toigo_male_suit_3", "shoes01"]),
     ("eng_f3", 0.0, .5, .5, .5, .52, race(1, 0, 0), "middleage_asian_female", "bob01", "eyebrow009", "brown", ["female_elegantsuit01", "toigo_ballet_flats"]),
-    ("eng_m4", 1.0, .45, .5, .5, .62, race(0, 1, 0), "young_caucasian_male", "short03", "eyebrow004", "blue", ["male_casualsuit06", "shoes02"]),
+    ("eng_m4", 1.0, .45, .5, .5, .62, race(0, 1, 0), "young_caucasian_male", "short03", "eyebrow004", "blue", ["toigo_male_double-breasted_suit", "shoes03"]),
     ("exec_f4", 0.0, .55, .5, .5, .58, race(0, .4, .6), "middleage_african_female", "braid01", "eyebrow011", "brown", ["toigo_female_double-breasted_suit", "toigo_flats"]),
 ]
 

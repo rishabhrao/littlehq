@@ -35,5 +35,6 @@ export type OfficeProps={
  onJump:()=>void;
  onStyle?:()=>void;
  onWorklog?:()=>void;
+ onAskFaster?:()=>void;
  onTeamUpdate?:(workspace:string,pane:Pane)=>void;
 };
