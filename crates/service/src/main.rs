@@ -94,6 +94,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/staff",axum::routing::post(hire_agent))
         .route("/worlds/{id}/attention",get(attention))
         .route("/worlds/{id}/attention/history",get(attention_history))
+        .route("/worlds/{id}/attention/task-reports",get(task_reports))
         .route("/worlds/{id}/attention/reports",axum::routing::post(report_attention))
         .route("/worlds/{id}/attention/{item}/revisions",get(attention_revisions))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
@@ -199,6 +200,7 @@ async fn room_archive(State(app):State<App>,Path((id,workspace)):Path<(String,St
 async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json<staff::HireInput>)->ApiResult<staff::HireResult>{let _guard=app.agent_action_lock.lock().await;Ok(Json(staff::hire(&app.store,&app.herdr,&id,input).await?))}
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 async fn attention_history(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.recent_attention(&id,30)?)))}
+async fn task_reports(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{Ok(Json(json!(app.store.task_reports(&id)?)))}
 async fn attention_revisions(State(app):State<App>,Path((id,item)):Path<(String,String)>)->ApiResult<Value>{Ok(Json(json!(app.store.attention_revisions(&id,&item)?)))}
 #[derive(Deserialize)]struct AttentionReport{report_id:String,pane:String,kind:String,title:String,summary:String,#[serde(default)]options:Vec<String>,#[serde(default)]task:Option<String>}
 async fn report_attention(State(app):State<App>,Path(id):Path<String>,Json(input):Json<AttentionReport>)->ApiResult<Value>{

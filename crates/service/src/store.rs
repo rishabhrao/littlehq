@@ -74,6 +74,7 @@ impl Store {
             id TEXT PRIMARY KEY, attention_id TEXT NOT NULL, note TEXT NOT NULL, recorded_at INTEGER NOT NULL);")?;
         let has_task_id=db.prepare("PRAGMA table_info(attention_details)")?.query_map([],|row|row.get::<_,String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?.iter().any(|column|column=="task_id");
         if !has_task_id{db.execute("ALTER TABLE attention_details ADD COLUMN task_id TEXT",[])?;}
+        db.execute("CREATE INDEX IF NOT EXISTS attention_details_world_task ON attention_details(world,task_id)",[])?;
         db.execute("INSERT OR IGNORE INTO attention_resolution_revisions(id,attention_id,note,recorded_at) SELECT 'initial:'||r.attention_id,r.attention_id,r.note,r.resolved_at FROM attention_resolutions r WHERE NOT EXISTS (SELECT 1 FROM attention_resolution_revisions h WHERE h.attention_id=r.attention_id)",[])?;
         Ok(Self { root, db: Mutex::new(db), worlds: Mutex::new(()) })
     }
@@ -212,6 +213,13 @@ impl Store {
     pub fn recent_attention(&self,world:&str,limit:usize)->Result<Vec<Value>>{
         anyhow::ensure!(limit<=100,"Attention history limit is too large");
         self.attention_rows(world,true,limit as i64)
+    }
+    pub fn task_reports(&self,world:&str)->Result<Vec<Value>>{
+        self.world(world)?;
+        let db=self.db.lock().unwrap();
+        let mut statement=db.prepare("WITH ranked AS (SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id,ROW_NUMBER() OVER (PARTITION BY d.task_id ORDER BY a.created DESC,a.id DESC) AS rank FROM attention a JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND d.task_id IS NOT NULL AND a.kind IN ('review','done')) SELECT id,terminal,pane,title,kind,state,created,summary,options_json,note,resolved_at,task_id FROM ranked WHERE rank=1 ORDER BY created DESC")?;
+        let rows=statement.query_map([world],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,i64>(6)?,row.get::<_,String>(7)?,row.get::<_,String>(8)?,row.get::<_,Option<String>>(9)?,row.get::<_,Option<i64>>(10)?,row.get::<_,String>(11)?)))?;
+        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id)=row?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary,"options":serde_json::from_str::<Vec<String>>(&options)?,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id}))}).collect()
     }
     fn attention_rows(&self,world:&str,include_resolved:bool,limit:i64)->Result<Vec<Value>>{
         let db = self.db.lock().unwrap();
@@ -391,6 +399,15 @@ mod tests {
         let restored=Store::open(temp.path().into()).unwrap();
         assert_eq!(restored.attention(&world.id).unwrap()[0]["task_id"],"a1b2");
         assert_eq!(restored.report_replay(&world.id,&key).unwrap().unwrap()["id"],report["id"]);
+    }
+    #[test] fn task_report_survives_recent_resolution_window(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        let report=store.report_attention(&world.id,"term1","w1:p1","review","Review original card","Ready for review",&[],&Uuid::new_v4().to_string(),Some("a1b2")).unwrap();
+        store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Accepted")).unwrap();
+        for number in 0..35{let later=store.report_attention(&world.id,"term2","w1:p2","fyi",&format!("Later {number}"),"Other work",&[],&Uuid::new_v4().to_string(),None).unwrap();store.attention_state(&world.id,later["id"].as_str().unwrap(),"resolved",Some("Seen")).unwrap()}
+        assert!(store.recent_attention(&world.id,30).unwrap().iter().all(|item|item["id"]!=report["id"]));
+        let task_reports=store.task_reports(&world.id).unwrap();
+        assert_eq!(task_reports.len(),1);assert_eq!(task_reports[0]["id"],report["id"]);assert_eq!(task_reports[0]["resolution"],"Accepted");
     }
     #[test] fn resolved_attention_retains_outcome_for_history(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();

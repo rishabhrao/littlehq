@@ -21,6 +21,7 @@ export function Board({world,panes,attention,focusTask,onClose,onEnter,onAttenti
  const [busy,setBusy]=useState(false);
  const [source,setSource]=useState<{id:string;text:string}|null>(null);
  const [assignments,setAssignments]=useState<Assignment[]>([]);
+ const [linkedReports,setLinkedReports]=useState<Attention[]>([]);
  const [assignmentIssue,setAssignmentIssue]=useState(false);
  const [assigning,setAssigning]=useState<string|null>(null);
  const [assignee,setAssignee]=useState('');
@@ -30,7 +31,17 @@ export function Board({world,panes,attention,focusTask,onClose,onEnter,onAttenti
  const [metaGroup,setMetaGroup]=useState('');
  const [metaPriority,setMetaPriority]=useState('');
  const lastFocused=useRef<string|null>(null);
- const refresh=useCallback(async()=>{const [board,assigned]=await Promise.allSettled([api<BoardData>(`/worlds/${world}/board`),api<Assignment[]>(`/worlds/${world}/assignments`)]);if(board.status==='fulfilled')setData(board.value);else setData(null);if(assigned.status==='fulfilled')setAssignments(assigned.value);else setAssignments([]);setAssignmentIssue(assigned.status==='rejected');if(board.status==='rejected')setError('Board: '+(board.reason instanceof Error?board.reason.message:String(board.reason)));else if(assigned.status==='rejected')setError('Assignment receipts: '+(assigned.reason instanceof Error?assigned.reason.message:String(assigned.reason)));else setError(current=>current.startsWith('Board: ')||current.startsWith('Assignment receipts: ')?'':current)},[world]);
+ const refresh=useCallback(async()=>{
+  const [board,assigned,reports]=await Promise.allSettled([api<BoardData>(`/worlds/${world}/board`),api<Assignment[]>(`/worlds/${world}/assignments`),api<Attention[]>(`/worlds/${world}/attention/task-reports`)]);
+  if(board.status==='fulfilled')setData(board.value);else setData(null);
+  if(assigned.status==='fulfilled')setAssignments(assigned.value);else setAssignments([]);
+  if(reports.status==='fulfilled')setLinkedReports(reports.value);else setLinkedReports([]);
+  setAssignmentIssue(assigned.status==='rejected');
+  if(board.status==='rejected')setError('Board: '+(board.reason instanceof Error?board.reason.message:String(board.reason)));
+  else if(assigned.status==='rejected')setError('Assignment receipts: '+(assigned.reason instanceof Error?assigned.reason.message:String(assigned.reason)));
+  else if(reports.status==='rejected')setError('Task reports: '+(reports.reason instanceof Error?reports.reason.message:String(reports.reason)));
+  else setError(current=>['Board: ','Assignment receipts: ','Task reports: '].some(prefix=>current.startsWith(prefix))?'':current);
+ },[world]);
  useEffect(()=>{refresh();const timer=setInterval(refresh,5000);return()=>clearInterval(timer)},[refresh]);
  useEffect(()=>{if(data?.groups.length&&!data.groups.some(group=>group.id===taskGroup))setTaskGroup(data.groups[0].id)},[data,taskGroup]);
  useEffect(()=>{if(!focusTask||focusTask===lastFocused.current||!data?.tasks.some(task=>task.id===focusTask))return;const frame=requestAnimationFrame(()=>{const card=document.getElementById(`task-${focusTask}`);if(card){card.scrollIntoView({block:'center'});card.focus({preventScroll:true});lastFocused.current=focusTask}});return()=>cancelAnimationFrame(frame)},[focusTask,data]);
@@ -55,7 +66,7 @@ export function Board({world,panes,attention,focusTask,onClose,onEnter,onAttenti
    <div className="board-cards">{tasks.length===0&&<div className="board-empty">Nothing here yet</div>}{tasks.map(task=>{
     const sourceId=task.notes.match(sourcePattern)?.[1];
     const assigned=assignments.find(item=>item.task_id===task.id);
-    const explicit=attention.filter(item=>item.task_id===task.id&&['review','done'].includes(item.kind)).sort((a,b)=>b.created-a.created)[0];
+    const explicit=[...attention,...linkedReports].filter(item=>item.task_id===task.id&&['review','done'].includes(item.kind)).sort((a,b)=>b.created-a.created)[0];
     const inferred=task.state==='in_progress'&&assigned&&['recorded','submitted'].includes(assigned.state)?attention.filter(item=>!item.task_id&&item.pane===assigned.pane_id&&item.created>=assigned.created_at&&['review','done'].includes(item.kind)).sort((a,b)=>Number(b.kind==='review')-Number(a.kind==='review')||b.created-a.created)[0]:undefined;
     const report=explicit||inferred;
     const detail=task.notes.replace(sourcePattern,'').trim();
