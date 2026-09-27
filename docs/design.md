@@ -34,6 +34,7 @@ The assistant panel refreshes the configured pane's live connection while open. 
 Provide readable typography, sufficient contrast, non-colour status cues, keyboard operation, focus visibility, and a non-spatial overview. Support reduced motion and adjustable visual density. Avoid making navigation or status depend on audio alone.
 
 Set measurable frame-time, interaction-latency, memory, and background-resource budgets when the target runtime is selected. Prioritize the active work surface; live monitors must not cause unbounded capture or rendering load.
+The 3D office module loads only when a live world is ready to render. This keeps the initial script smaller for disconnected and direct-control views; the office shows a brief loading state while its renderer chunk arrives. This code split does not replace runtime frame or memory profiling.
 
 ## Review a visible change
 
