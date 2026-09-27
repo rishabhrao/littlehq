@@ -114,6 +114,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/reports",axum::routing::post(report_attention))
         .route("/worlds/{id}/attention/{item}/revisions",get(attention_revisions))
         .route("/worlds/{id}/attention/{item}/artifacts/{index}",get(attention_artifact_preview))
+        .route("/worlds/{id}/attention/{item}/artifacts/{index}/image",get(attention_artifact_image))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/board/paths",get(board_paths))
@@ -263,6 +264,28 @@ async fn attention_artifact_preview(State(app):State<App>,Path((id,item,index)):
     let path=app.store.attention_artifact(&id,&item,index)?;
     let preview=tokio::task::spawn_blocking(move||read_text_artifact(&path)).await??;
     Ok(([(header::CACHE_CONTROL,"no-store")],Json(preview)).into_response())
+}
+fn read_image_artifact(path:&str)->anyhow::Result<(Vec<u8>,&'static str)>{
+    anyhow::ensure!(path.starts_with('/'),"Only local file artifacts can be previewed");
+    let path=FilePath::new(path).canonicalize()?;
+    anyhow::ensure!(path.is_file(),"Artifact is not a regular file");
+    let mime=match path.extension().and_then(|value|value.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
+        "png"=>"image/png","jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp",_=>anyhow::bail!("Preview supports PNG, JPEG, or WebP images"),
+    };
+    let file=std::fs::File::open(&path)?;let mut bytes=Vec::new();file.take(15_000_001).read_to_end(&mut bytes)?;
+    anyhow::ensure!(bytes.len()<=15_000_000,"Image is too large for an office preview (15 MB maximum)");
+    let matches=match mime{
+        "image/png"=>bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg"=>bytes.starts_with(b"\xff\xd8\xff"),
+        _=>bytes.len()>=12 && bytes.starts_with(b"RIFF") && &bytes[8..12]==b"WEBP",
+    };
+    anyhow::ensure!(matches,"Artifact contents do not match its image format");
+    Ok((bytes,mime))
+}
+async fn attention_artifact_image(State(app):State<App>,Path((id,item,index)):Path<(String,String,usize)>)->Result<Response,ApiError>{
+    let path=app.store.attention_artifact(&id,&item,index)?;
+    let (bytes,mime)=tokio::task::spawn_blocking(move||read_image_artifact(&path)).await??;
+    Ok(([(header::CONTENT_TYPE,mime),(header::CACHE_CONTROL,"no-store"),(header::X_CONTENT_TYPE_OPTIONS,"nosniff")],bytes).into_response())
 }
 async fn task_reports(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{Ok(Json(json!(app.store.task_reports(&id)?)))}
 async fn attention_revisions(State(app):State<App>,Path((id,item)):Path<(String,String)>)->ApiResult<Value>{Ok(Json(json!(app.store.attention_revisions(&id,&item)?)))}
@@ -456,5 +479,13 @@ async fn observe_worlds(app:App){
         assert!(read_text_artifact(temp.path().to_str().unwrap()).is_err());
         std::fs::write(&note,vec![b'x';200_001]).unwrap();assert!(read_text_artifact(note.to_str().unwrap()).is_err());
         std::fs::write(&note,[b'a',0,b'b']).unwrap();assert!(read_text_artifact(note.to_str().unwrap()).is_err());
+    }
+    #[test]fn image_artifact_preview_checks_format_and_size(){
+        let temp=tempfile::tempdir().unwrap();let image=temp.path().join("sample.png");
+        std::fs::write(&image,b"\x89PNG\r\n\x1a\nexample").unwrap();
+        assert_eq!(read_image_artifact(image.to_str().unwrap()).unwrap().1,"image/png");
+        std::fs::write(&image,b"<script>not a PNG</script>").unwrap();assert!(read_image_artifact(image.to_str().unwrap()).is_err());
+        std::fs::write(&image,vec![b'x';15_000_001]).unwrap();assert!(read_image_artifact(image.to_str().unwrap()).is_err());
+        let svg=temp.path().join("sample.svg");std::fs::write(&svg,"<svg/>").unwrap();assert!(read_image_artifact(svg.to_str().unwrap()).is_err());
     }
 }

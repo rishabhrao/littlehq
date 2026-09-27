@@ -6,7 +6,7 @@ service="$project_dir/target/debug/littlehq-service"
 web_dir="$project_dir/apps/web/dist"
 port="${LITTLEHQ_DEMO_PORT:-43240}"
 
-for command in curl jq base64; do
+for command in curl jq base64 python3; do
   if ! command -v "$command" >/dev/null 2>&1; then
     printf 'Missing %s. Run this script inside nix develop.\n' "$command" >&2
     exit 1
@@ -84,7 +84,41 @@ EOF
 chmod 600 "$sample_intake/source.md" "$sample_intake/actionables.json"
 
 printf '# Synthetic demo deliverable\n\nThis file exists only to exercise Little HQ review handoff.\n' > "$data_dir/deliverable.md"
-"$service" --data-dir "$data_dir" report --world "$world_id" --pane w1:p2 --kind decision --title 'Choose the demo direction' --summary 'The simulated reviewer has two directions for the launch.' --option 'Focus on the office walkthrough' --option 'Focus on task handoff' --artifact "$data_dir/deliverable.md" --report-id 5970117b-e664-46ec-837d-df60709134f5 >/dev/null
+python3 - "$data_dir/sample-preview.png" <<'PY'
+import struct
+import sys
+import zlib
+
+width, height = 240, 135
+pixels = bytearray()
+for y in range(height):
+    pixels.append(0)
+    for x in range(width):
+        color = (29, 63, 66)
+        if 12 < x < 228 and 12 < y < 123:
+            color = (234, 237, 223)
+        if 23 < x < 217 and 22 < y < 39:
+            color = (87, 135, 115)
+        if 23 < x < 113 and 50 < y < 110:
+            color = (176, 209, 185)
+        if 124 < x < 217 and 50 < y < 76:
+            color = (219, 170, 127)
+        if 124 < x < 217 and 84 < y < 110:
+            color = (143, 178, 194)
+        pixels.extend(color)
+
+def chunk(kind, data):
+    return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data) & 0xffffffff)
+
+png = b'\x89PNG\r\n\x1a\n'
+png += chunk(b'IHDR', struct.pack('!2I5B', width, height, 8, 2, 0, 0, 0))
+png += chunk(b'IDAT', zlib.compress(bytes(pixels)))
+png += chunk(b'IEND', b'')
+with open(sys.argv[1], 'wb') as output:
+    output.write(png)
+PY
+chmod 600 "$data_dir/sample-preview.png"
+"$service" --data-dir "$data_dir" report --world "$world_id" --pane w1:p2 --kind decision --title 'Choose the demo direction' --summary 'The simulated reviewer has two directions for the launch.' --option 'Focus on the office walkthrough' --option 'Focus on task handoff' --artifact "$data_dir/deliverable.md" --artifact "$data_dir/sample-preview.png" --report-id 5970117b-e664-46ec-837d-df60709134f5 >/dev/null
 "$service" --data-dir "$data_dir" appearance-propose --world "$world_id" --pane w1:p1 --id 342a9f32-e27c-47ce-aa84-9120824d39c2 --label 'Warm, leafy launch studio' --palette sunset --greenery lush >/dev/null
 
 printf '\nLittle HQ synthetic demo: http://127.0.0.1:%s/#token=%s\n' "$port" "$token"
