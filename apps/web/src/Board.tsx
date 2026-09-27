@@ -3,7 +3,7 @@ import {ArrowLeft,ArrowRight,CheckCircle2,ClipboardList,Plus,X} from 'lucide-rea
 import {api,Attention,Pane} from './api';
 
 type Task={id:string;title:string;state:'planned'|'in_progress'|'completed';notes:string;group:string|null;priority:'urgent'|'high'|'medium'|'low'|null};
-type BoardData={path:string;tasks:Task[];groups:{id:string;name:string}[]};
+type BoardData={path:string;tasks:Task[];groups:{id:string;name:string}[];warnings?:string[]};
 type Assignment={task_id:string;pane_id:string;agent:string;state:string;created_at:number};
 const columns=[{key:'planned',label:'Planned',tone:'plan'},{key:'in_progress',label:'In progress',tone:'progress'},{key:'completed',label:'Completed',tone:'complete'}] as const;
 const sourcePattern=/Source: \[Worklog intake #\d+\]\(\.\.\/\.\.\/assistant\/intakes\/([0-9a-f-]+)\/source\.md\)/;
@@ -47,6 +47,7 @@ export function Board({world,panes,attention,focusTask,onClose,onEnter,onAttenti
  return <section className="board-layer" aria-label="World task board">
   <header><button className="ghost" onClick={onClose}><X size={17}/> Close board</button><div><span className="eyebrow">YOUR WORLD, IN WRITING</span><h2>Task board</h2></div><span className="board-count"><ClipboardList size={16}/>{data?.tasks.length||0} tasks</span></header>
   <div className="board-intro">A Markdown pinboard for this office. Changes here are saved directly to <code>{data?.path||'Backlog.md'}</code>.</div>
+  {data?.warnings?.map((warning,index)=><div className="error" role="alert" key={index}>{warning}</div>)}
   <div className="board-filters"><label>Topic<select value={groupFilter} onChange={e=>setGroupFilter(e.target.value)}><option value="all">All topics</option>{groupOptions.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select></label><label>Priority<select value={priorityFilter} onChange={e=>setPriorityFilter(e.target.value)}><option value="all">All priorities</option><option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="none">Untriaged</option></select></label><span>{data?.tasks.filter(visible).length||0} visible of {data?.tasks.length||0} tasks</span></div>
   {error&&<div className="error" role="alert">{error}</div>}
   <div className="board-columns">{columns.map((column,index)=>{const tasks=data?.tasks.filter(t=>t.state===column.key&&visible(t))||[];return <div className={'board-column '+column.tone} key={column.key}>

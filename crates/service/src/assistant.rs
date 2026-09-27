@@ -90,13 +90,13 @@ impl Assistant {
             }
             let assignments=assignments::list(store,&world.id);
             match boards.board(store,&world.id){
-                Ok(board)=>if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{
+                Ok(board)=>{for warning in &board.warnings{out.push_str(&format!("Board Markdown warning: {warning}. This task is not included below until its ID is repaired.\n"))}if !board.warnings.is_empty(){out.push('\n')}if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{
                     out.push_str(&format!("- {} [{}] #{}",task.title.replace('\n'," "),task.state,task.id));
                     if let Some(group)=task.group.as_deref(){let name=board.groups.iter().find(|entry|entry.id==group).map(|entry|entry.name.as_str()).unwrap_or(group);out.push_str(&format!(" · topic: {}",name.replace('\n'," ")))}
                     if let Some(priority)=task.priority.as_deref(){out.push_str(&format!(" · priority: {}",priority))}
                     if let Ok(receipts)=&assignments {if let Some(receipt)=receipts.iter().find(|receipt|receipt.task_id==task.id){out.push_str(&format!(" · assignment: {} to {} (pane {})",receipt.state,receipt.agent,receipt.pane_id))}}
                     out.push('\n');
-                }out.push('\n')},
+                }out.push('\n')}},
                 Err(error)=>out.push_str(&format!("Board unavailable: {error}. Do not assume there are no tasks.\n\n")),
             }
             if let Err(error)=assignments{out.push_str(&format!("Assignment receipts unavailable: {error}. Do not infer assignment state from the board alone.\n\n"))}

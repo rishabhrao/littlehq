@@ -7,7 +7,7 @@ use uuid::Uuid;
 const SECTIONS:[(&str,&str);3]=[("in_progress","## In Progress"),("planned","## Planned"),("completed","## Completed")];
 #[derive(Serialize)]pub struct Task {pub id:String,pub title:String,pub state:String,pub notes:String,pub group:Option<String>,pub priority:Option<String>}
 #[derive(Clone,Serialize)]pub struct Group {pub id:String,pub name:String}
-#[derive(Serialize)]pub struct Board {pub path:String,pub archive_path:String,pub tasks:Vec<Task>,pub groups:Vec<Group>}
+#[derive(Serialize)]pub struct Board {pub path:String,pub archive_path:String,pub tasks:Vec<Task>,pub groups:Vec<Group>,pub warnings:Vec<String>}
 pub struct Boards {lock:Mutex<()>}
 impl Boards {
     pub fn new()->Self{Self{lock:Mutex::new(())}}
@@ -38,7 +38,8 @@ impl Boards {
         ensure_unique_ids(&tasks)?;
         let groups=parse_groups(&active);
         ensure_unique_groups(&groups,&tasks)?;
-        Ok(Board{path:path.to_string_lossy().into_owned(),archive_path:archive.to_string_lossy().into_owned(),tasks,groups})
+        let warnings=task_id_warnings(&active,"Backlog.md").into_iter().chain(task_id_warnings(&completed,"Backlog.completed.md")).collect();
+        Ok(Board{path:path.to_string_lossy().into_owned(),archive_path:archive.to_string_lossy().into_owned(),tasks,groups,warnings})
     }
     pub fn add(&self,store:&Store,world:&str,title:&str)->Result<Task>{
         self.add_with_notes(store,world,title,"",None)
@@ -218,6 +219,24 @@ fn ensure_unique_ids(tasks:&[Task])->Result<()> {
     Ok(())
 }
 fn extract_id(line:&str)->Option<String>{line.split('🔗').nth(1)?.split_whitespace().next().map(str::to_owned)}
+fn valid_id(id:&str)->bool{id.len()==4&&id.chars().all(|character|character.is_ascii_alphanumeric())}
+fn task_id_warnings(source:&str,file:&str)->Vec<String>{
+    let mut warnings=Vec::new();let mut in_tasks=false;
+    let mut pending:Option<(usize,String,Option<String>)>=None;
+    let finish=|pending:Option<(usize,String,Option<String>)>,warnings:&mut Vec<String>|{
+        if let Some((line,title,id))=pending{if !id.as_deref().is_some_and(valid_id){warnings.push(format!("{file}:{line}: task {title:?} has no valid four-character ID; add or repair its 🔗 field in Markdown"))}}
+    };
+    for (index,line) in source.lines().enumerate(){
+        if line.starts_with("# 🗂"){break}
+        if SECTIONS.iter().any(|(_,heading)|line.trim()==*heading){finish(pending.take(),&mut warnings);in_tasks=true;continue}
+        if !in_tasks{continue}
+        if line.starts_with("- [")&&line.len()>=6&&line.as_bytes()[4]==b']'{
+            finish(pending.take(),&mut warnings);
+            pending=Some((index+1,title_without_fields(&line[6..]),extract_id(line)));
+        }else if let Some((_,_,id))=pending.as_mut(){if id.is_none(){*id=extract_id(line)}}
+    }
+    finish(pending,&mut warnings);warnings
+}
 fn extract_group(line:&str)->Option<String>{line.split('🗂').nth(1)?.split_whitespace().next().map(str::to_owned)}
 fn extract_priority(line:&str)->Option<String>{[("🔺","urgent"),("⏫","high"),("🔼","medium"),("🔽","low")].into_iter().find(|(marker,_)|line.contains(marker)).map(|(_,name)|name.into())}
 fn title_without_fields(line:&str)->String{
@@ -257,7 +276,7 @@ fn parse(source:&str)->Vec<Task>{
             task.notes.push_str(line);task.notes.push('\n');
         }
     }
-    tasks.into_iter().filter(|t|t.id.len()==4).collect()
+    tasks.into_iter().filter(|t|valid_id(&t.id)).collect()
 }
 fn extract_block(source:&str,id:&str)->Result<(String,String,String)>{
     let mut lines:Vec<String>=source.split_inclusive('\n').map(str::to_owned).collect();
@@ -376,6 +395,17 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         assert!(boards.add(&store,&world.id,"Another task").is_err());
         assert_eq!(fs::read_to_string(active).unwrap(),original);
         assert_eq!(fs::read_to_string(archive).unwrap(),duplicate);
+    }
+    #[test]fn externally_broken_task_id_is_visible_as_a_warning(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let valid=boards.add(&store,&world.id,"Keep visible").unwrap();
+        let path=Boards::path(&store,&world.id).unwrap();let text=fs::read_to_string(&path).unwrap();
+        let broken=text.replace("## Planned\n","## Planned\n\n- [ ] Repair this external card\n  🗂 hqrt 🔗 ?bad\n");
+        fs::write(&path,&broken).unwrap();
+        let board=boards.board(&store,&world.id).unwrap();
+        assert_eq!(board.tasks.len(),1);assert_eq!(board.tasks[0].id,valid.id);
+        assert_eq!(board.warnings.len(),1);assert!(board.warnings[0].contains("Repair this external card"));
+        assert_eq!(fs::read_to_string(path).unwrap(),broken);
     }
     #[test]fn expected_state_prevents_reopening_a_card(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
