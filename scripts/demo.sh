@@ -61,6 +61,28 @@ curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"F
 curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Review the launch-page concept","group":"hqrt","priority":"high"}' "$api/worlds/$world_id/tasks" >/dev/null
 curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Decide on the first public demo","group":"hqrt","priority":"medium"}' "$api/worlds/$world_id/tasks" >/dev/null
 
+sample_intake="$data_dir/assistant/intakes/6fb026dc-576a-4d2f-a3c5-93859d31828a"
+mkdir -p "$sample_intake"
+cat > "$sample_intake/source.md" <<'EOF'
+# Synthetic Worklog intake
+
+This sample is invented for the Little HQ demo. It is not a Worklog recording or a personal conversation.
+
+## Transcript
+
+00:10 We should show the live office and how an agent asks for a decision.
+00:28 Let's compare the task-board handoff with a shorter desk walkthrough.
+00:47 The launch page should explain that Herdr workers continue when Little HQ closes.
+
+## Screen evidence
+
+No screenshots are included in this synthetic example.
+EOF
+cat > "$sample_intake/actionables.json" <<'EOF'
+{"actionables":[{"number":1,"title":"Show an office decision in the demo","details":"At 00:10, show how an agent brings a specific decision to the owner."},{"number":2,"title":"Compare the task handoff and desk walkthrough","details":"At 00:28, choose which sequence explains Little HQ best."},{"number":3,"title":"Explain that Herdr workers keep running","details":"At 00:47, make the launch copy clear about what happens when Little HQ closes."}]}
+EOF
+chmod 600 "$sample_intake/source.md" "$sample_intake/actionables.json"
+
 printf '# Synthetic demo deliverable\n\nThis file exists only to exercise Little HQ review handoff.\n' > "$data_dir/deliverable.md"
 "$service" --data-dir "$data_dir" report --world "$world_id" --pane w1:p2 --kind decision --title 'Choose the demo direction' --summary 'The simulated reviewer has two directions for the launch.' --option 'Focus on the office walkthrough' --option 'Focus on task handoff' --artifact "$data_dir/deliverable.md" --report-id 5970117b-e664-46ec-837d-df60709134f5 >/dev/null
 "$service" --data-dir "$data_dir" appearance-propose --world "$world_id" --pane w1:p1 --id 342a9f32-e27c-47ce-aa84-9120824d39c2 --label 'Warm, leafy launch studio' --palette sunset --greenery lush >/dev/null
