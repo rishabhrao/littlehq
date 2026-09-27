@@ -23,7 +23,7 @@
           };
         in {
           default = pkgs.mkShell {
-            packages = with pkgs; [ git gh curl jq ripgrep fd just python3 nodejs_24 pnpm rustc cargo pkg-config sqlite ]
+            packages = with pkgs; [ git gh curl jq coreutils ripgrep fd just python3 nodejs_24 pnpm rustc cargo pkg-config sqlite ]
               ++ lib.optionals stdenv.hostPlatform.isDarwin [ libiconv ]
               ++ lib.optional (system == "aarch64-darwin") herdr;
             shellHook = ''

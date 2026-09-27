@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_dir=$(cd "$(dirname "$0")/.." && pwd)
+service="$project_dir/target/debug/littlehq-service"
+web_dir="$project_dir/apps/web/dist"
+port="${LITTLEHQ_DEMO_PORT:-43240}"
+
+for command in curl jq base64; do
+  if ! command -v "$command" >/dev/null 2>&1; then
+    printf 'Missing %s. Run this script inside nix develop.\n' "$command" >&2
+    exit 1
+  fi
+done
+if [[ ! -x "$service" || ! -f "$web_dir/index.html" ]]; then
+  printf 'Build the demo first inside nix develop: cargo build -p littlehq-service && pnpm build\n' >&2
+  exit 1
+fi
+if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1024 || port > 65535 )); then
+  printf 'LITTLEHQ_DEMO_PORT must be an unused port from 1024 to 65535.\n' >&2
+  exit 1
+fi
+
+data_dir=$(mktemp -d "${LITTLEHQ_DEMO_TMP_ROOT:-/tmp}/littlehq-demo.XXXXXX")
+provider="$project_dir/scripts/demo-herdr.sh"
+export LITTLEHQ_HERDR="$provider"
+export LITTLEHQ_DEMO=1
+export LITTLEHQ_WORKLOG="$project_dir/scripts/demo-worklog.sh"
+export LITTLEHQ_WORKLOG_HOME="$data_dir/worklog"
+
+"$service" --data-dir "$data_dir" --print-url >/dev/null
+token=$(cat "$data_dir/auth.token")
+"$service" --data-dir "$data_dir" --port "$port" --web-dir "$web_dir" &
+service_pid=$!
+stop_demo() {
+  trap - EXIT INT TERM
+  if kill -0 "$service_pid" 2>/dev/null; then
+    curl -fsS -X POST -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/service/stop" >/dev/null 2>&1 || kill "$service_pid" 2>/dev/null || true
+    wait "$service_pid" 2>/dev/null || true
+  fi
+  printf '\nDemo service stopped. Synthetic data remains at %s\n' "$data_dir"
+}
+trap stop_demo EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+ready=false
+for _ in {1..50}; do
+  if curl -fsS "http://127.0.0.1:$port/health" >/dev/null 2>&1; then ready=true; break; fi
+  if ! kill -0 "$service_pid" 2>/dev/null; then break; fi
+  sleep .1
+done
+if [[ "$ready" != true ]]; then printf 'Demo service did not start.\n' >&2; exit 1; fi
+
+api="http://127.0.0.1:$port/api"
+auth="Authorization: Bearer $token"
+world_id=$(curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"name":"Demo office · simulated","session":"littlehq-demo"}' "$api/worlds" | jq -r '.id')
+curl -fsS -H "$auth" "$api/worlds/$world_id/snapshot" >/dev/null
+curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"Design a clear launch page"}' "$api/worlds/$world_id/rooms/w1" >/dev/null
+curl -fsS -X PATCH -H "$auth" -H 'Content-Type: application/json' -d '{"goal":"Find useful product examples"}' "$api/worlds/$world_id/rooms/w2" >/dev/null
+curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Review the launch-page concept","group":"hqrt","priority":"high"}' "$api/worlds/$world_id/tasks" >/dev/null
+curl -fsS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"Decide on the first public demo","group":"hqrt","priority":"medium"}' "$api/worlds/$world_id/tasks" >/dev/null
+
+printf '# Synthetic demo deliverable\n\nThis file exists only to exercise Little HQ review handoff.\n' > "$data_dir/deliverable.md"
+"$service" --data-dir "$data_dir" report --world "$world_id" --pane w1:p2 --kind decision --title 'Choose the demo direction' --summary 'The simulated reviewer has two directions for the launch.' --option 'Focus on the office walkthrough' --option 'Focus on task handoff' --artifact "$data_dir/deliverable.md" --report-id 5970117b-e664-46ec-837d-df60709134f5 >/dev/null
+
+printf '\nLittle HQ synthetic demo: http://127.0.0.1:%s/#token=%s\n' "$port" "$token"
+printf 'All demo data: %s\nNo real Herdr session, provider, or personal data is used. Ctrl-C stops only this demo service.\n' "$data_dir"
+wait "$service_pid"

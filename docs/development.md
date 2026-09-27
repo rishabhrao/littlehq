@@ -15,6 +15,16 @@ cargo run -p littlehq-service
 
 In another Nix shell, run `pnpm dev`. The service serves built assets on `127.0.0.1:43170`; Vite serves development assets on `127.0.0.1:43171` and proxies API/WebSocket traffic to the service. Get the service's private link with `cargo run -p littlehq-service -- --print-url`. The token is stored in `~/littlehq/auth.token` with owner-only permissions. Do not post the link or token in issues or logs.
 
+To explore the office without connecting to a real Herdr session, run this inside the Nix shell:
+
+```sh
+cargo build -p littlehq-service
+pnpm build
+./scripts/demo.sh
+```
+
+The script prints a private localhost link and keeps the synthetic service running until Ctrl-C. It makes a fresh owner-only data root under `/tmp`, two simulated departments, three simulated desks, Markdown cards, and a sample decision with a local example file. The included fake Herdr adapter cannot launch or control real workers; terminal panes explicitly identify themselves as simulated and accept no input. The demo disables the personal Worklog CLI and Chrome handoff. Ctrl-C stops only this demo service and leaves its printed data directory for inspection. Set `LITTLEHQ_DEMO_PORT` to another unused port if 43240 is occupied. Do not treat demo state as proof of real Herdr integration.
+
 To build the current unsigned macOS app:
 
 ```sh
@@ -37,7 +47,7 @@ The CEO dashboard's **Open real Chrome** button makes an authenticated, owner-cl
 apps/web/             React and Three.js office, xterm terminal surface
 crates/service/       Authenticated local HTTP/WebSocket service and durable state
 src-tauri/            Thin macOS window and bundled service resources
-scripts/              Bundle preparation
+scripts/              Bundle preparation and isolated synthetic demo
 docs/                 Product contracts and recorded architecture decisions
 ```
 

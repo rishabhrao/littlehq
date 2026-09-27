@@ -162,6 +162,7 @@ fn constant_equal(a:&[u8],b:&[u8])->bool{if a.len()!=b.len(){return false}a.iter
 async fn worlds(State(app):State<App>)->ApiResult<Vec<World>>{Ok(Json(app.store.worlds()?))}
 async fn sessions(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.herdr.json(None,&["session","list","--json"]).await?))}
 async fn open_chrome()->ApiResult<Value>{
+    if std::env::var("LITTLEHQ_DEMO").as_deref()==Ok("1") {return Err(anyhow::anyhow!("Chrome handoff is unavailable in the synthetic demo").into())}
     #[cfg(target_os="macos")]
     {
         let status=tokio::process::Command::new("/usr/bin/open").args(["-a","Google Chrome"]).status().await?;

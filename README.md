@@ -27,6 +27,8 @@ Worklog is optional. Install its CLI separately and leave its existing library a
 
 The debug app is for local development. It has been exercised with isolated synthetic Herdr/Worklog data; real-session terminal control, permission-gated Chrome mirroring, signed distribution, and clean-machine onboarding still need validation. Closing Little HQ leaves Herdr workers running.
 
+For a safe sample office without a Herdr session, follow the [synthetic demo steps](docs/development.md#run). Its simulated panes never launch real workers.
+
 ## Data and documentation
 
 Runtime data lives in `~/littlehq` by default and can be moved with `LITTLEHQ_DATA_DIR`. It contains a private token, readable world JSON files, and SQLite attention state. Maintainer planning and private backlogs live outside this repository. A user's in-world task boards are separate from the development backlog for Little HQ itself.
