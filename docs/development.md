@@ -33,7 +33,7 @@ nix develop --command pnpm exec tauri build --debug --bundles app
 
 The prepare step builds the web UI and Rust service, then bundles both with the pinned Herdr CLI. The `.app` is at `src-tauri/target/debug/bundle/macos/Little HQ.app`. It starts the local service if needed. Closing the app leaves the service and Herdr sessions running. On reopening, the app checks the service's binary fingerprint and authenticated data root; a matching older Little HQ service can hand off through its authenticated stop endpoint before the bundled service starts. An older build without that endpoint needs a manual service stop. See [ADR 0006](decisions/0006-service-handoff.md). There is no installer, signed release, or general update distribution yet.
 
-A department’s tiled panes are live read-only observations. Choose **Expand pane** to acquire an interactive controller for one terminal; **Back to workspace** releases it and returns to read-only tiles. The 3D desk monitors are also read-only until entered.
+A department’s tiled panes are live read-only observations. Choose **Expand pane** to acquire an interactive controller for one terminal; **Back to workspace** releases it and returns to read-only tiles. The 3D live desk monitor stays read-only until entered; the adjacent status monitor opens the agent glance view, where a quick update requires a separate owner click.
 
 On first launch, choose an existing running Herdr session in **New world**. If the list is empty, the dialog distinguishes a Herdr connection error, no running sessions, and sessions already linked to worlds; it offers **Refresh sessions** after Herdr is ready. Creating a world observes that session and does not start or stop its workers.
 
