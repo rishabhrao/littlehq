@@ -8,7 +8,7 @@ mod terminal;
 mod updates;
 mod worklog;
 use axum::{extract::{Path, Query, State, WebSocketUpgrade, Request}, http::{StatusCode, HeaderMap, HeaderValue, header}, middleware::{self, Next}, response::{IntoResponse, Response}, routing::{get,patch}, Json, Router};
-use clap::Parser;
+use clap::{Parser,Subcommand};
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -22,6 +22,11 @@ struct Args {
     #[arg(long)] data_dir:Option<PathBuf>,
     #[arg(long,default_value="apps/web/dist")] web_dir:PathBuf,
     #[arg(long)] print_url:bool,
+    #[command(subcommand)] command:Option<CliCommand>,
+}
+#[derive(Subcommand)]enum CliCommand {
+    /// Send an attributed attention item from a local Herdr agent pane.
+    Report {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] kind:String,#[arg(long)] title:String,#[arg(long)] summary:String,#[arg(long="option")] options:Vec<String>,#[arg(long)] report_id:Option<String>},
 }
 #[derive(Clone)]
 struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String}
@@ -35,12 +40,21 @@ async fn main()->anyhow::Result<()> {
     let args=Args::parse();
     let root=args.data_dir.or_else(||std::env::var_os("LITTLEHQ_DATA_DIR").map(PathBuf::from)).unwrap_or_else(||PathBuf::from(std::env::var_os("HOME").expect("HOME is required")).join("littlehq"));
     let store=Arc::new(Store::open(root)?);
+    let sibling_herdr=std::env::current_exe()?.with_file_name("herdr");
+    let herdr_binary=std::env::var("LITTLEHQ_HERDR").unwrap_or_else(|_|if sibling_herdr.is_file(){sibling_herdr.to_string_lossy().into_owned()}else{"herdr".into()});
+    let herdr=herdr::Herdr {binary:herdr_binary,config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()};
+    if let Some(CliCommand::Report{world,pane,kind,title,summary,options,report_id})=args.command {
+        let report_id=report_id.unwrap_or_else(||uuid::Uuid::new_v4().to_string());
+        let result=verified_report(&store,&herdr,&world,&AttentionReport{report_id,pane,kind,title,summary,options}).await?;
+        println!("{}",serde_json::to_string(&result)?);
+        return Ok(())
+    }
     let token=store.token()?;
     if args.print_url {println!("http://127.0.0.1:{}/#token={}",args.port,token);return Ok(())}
     let origin=format!("http://127.0.0.1:{}",args.port);
     let assistant=Arc::new(assistant::Assistant::new(&store)?);
     let updates=Arc::new(updates::Updates::new(&store));
-    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr:herdr::Herdr {binary:std::env::var("LITTLEHQ_HERDR").unwrap_or("herdr".into()),config:std::env::var("LITTLEHQ_HERDR_CONFIG").ok(),state:std::env::var("LITTLEHQ_HERDR_STATE").ok()}};
+    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/sessions",get(sessions))
@@ -119,11 +133,14 @@ async fn hire_agent(State(app):State<App>,Path(id):Path<String>,Json(input):Json
 async fn attention(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.attention(&id)?)))}
 #[derive(Deserialize)]struct AttentionReport{report_id:String,pane:String,kind:String,title:String,summary:String,#[serde(default)]options:Vec<String>}
 async fn report_attention(State(app):State<App>,Path(id):Path<String>,Json(input):Json<AttentionReport>)->ApiResult<Value>{
-    let world=app.store.world(&id)?;
-    let snapshot=app.herdr.snapshot(&world.session).await?;
+    Ok(Json(verified_report(&app.store,&app.herdr,&id,&input).await?))
+}
+async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&AttentionReport)->anyhow::Result<Value>{
+    let world=store.world(id)?;
+    let snapshot=herdr.snapshot(&world.session).await?;
     let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())).ok_or_else(||anyhow::anyhow!("Choose a live agent pane in this world"))?;
     let terminal=pane["terminal_id"].as_str().ok_or_else(||anyhow::anyhow!("Agent terminal missing"))?;
-    Ok(Json(app.store.report_attention(&id,terminal,&input.pane,&input.kind,&input.title,&input.summary,&input.options,&input.report_id)?))
+    store.report_attention(id,terminal,&input.pane,&input.kind,&input.title,&input.summary,&input.options,&input.report_id)
 }
 #[derive(Deserialize)]struct AttentionUpdate{state:String}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state)?;Ok(Json(json!({"ok":true})))}

@@ -1,4 +1,4 @@
-use crate::{herdr::Herdr,store::{private_write,Store}};
+use crate::{herdr::Herdr,store::{private_write,report_guide,Store}};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::Value;
@@ -94,7 +94,8 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
         .with_context(||format!("Workspace {workspace_id}, pane {pane_id} were created, but the agent did not start; inspect the shell pane before retrying"))?;
     receipt.state="agent_started".into();save(&path,&receipt)?;
     let goal=store.world(world_id)?.rooms.into_iter().find(|room|room.workspace_id==workspace_id).map(|room|room.goal).unwrap_or_default();
-    let prompt=if goal.is_empty(){input.task.clone()}else{format!("Department goal: {goal}\n\nFirst task:\n{}",input.task.trim())};
+    let task=if goal.is_empty(){input.task.clone()}else{format!("Department goal: {goal}\n\nFirst task:\n{}",input.task.trim())};
+    let prompt=format!("{task}\n\n{}",report_guide(store,world_id,&pane_id)?);
     herdr.json(Some(&world.session),&["agent","prompt",&input.name,&prompt]).await
         .with_context(||format!("Agent {} started in pane {pane_id}, but the task was not submitted; visit the pane to continue",input.name))?;
     receipt.state="prompt_submitted".into();save(&path,&receipt)?;

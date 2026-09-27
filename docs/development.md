@@ -23,6 +23,8 @@ nix develop --command pnpm exec tauri build --debug --bundles app
 
 The prepare step builds the web UI and Rust service, then bundles both with the pinned Herdr CLI. The `.app` is at `src-tauri/target/debug/bundle/macos/Little HQ.app`. It starts the local service if needed. Closing the app leaves the service and Herdr sessions running. There is no service installer or update mechanism yet.
 
+The same bundled service executable supports `report`: `littlehq-service --data-dir ~/littlehq report --world <world-id> --pane <pane-id> --kind review --title 'Ready for review' --summary 'What changed and where to inspect it' --report-id <UUID>`. Repeated `--option` arguments add proposed next steps. This command checks the live Herdr pane and writes to the local attention queue; it does not require the HTTP token. It finds the bundled Herdr executable beside itself when it is outside the Nix shell. Hire and task assignment prompts provide the actual executable path and context to the agent.
+
 ## Repository layout
 
 ```text

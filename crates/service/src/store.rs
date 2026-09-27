@@ -33,6 +33,13 @@ pub fn private_write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+pub fn report_guide(store:&Store,world:&str,pane:&str)->Result<String>{
+    let executable=std::env::current_exe()?;
+    let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
+    let executable=quote(&executable.to_string_lossy());let data_dir=quote(&store.root.to_string_lossy());let world=quote(world);let pane=quote(pane);
+    Ok(format!("When you need the owner to decide, unblock you, review a deliverable, or see important information, use Little HQ's local report command: {executable} --data-dir {data_dir} report --world {world} --pane {pane} --kind decision|blocked|review|fyi --title '<short title>' --summary '<specific reason or deliverable>' [--option '<suggested next step>'] [--report-id <UUID>]. Choose one kind (do not type the pipe-separated list literally). Use a fresh UUID for each distinct report and reuse that UUID on retries. The command saves an item in the owner's office; also explain it in this visible Herdr pane. Never include secrets or unnecessary private data in the report."))
+}
+
 impl Store {
     pub fn open(root: PathBuf) -> Result<Self> {
         use std::os::unix::fs::PermissionsExt;
