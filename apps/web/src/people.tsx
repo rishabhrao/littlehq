@@ -115,7 +115,9 @@ function applyPose(bones:Map<string,THREE.Bone>,info:RigInfo,current:Map<string,
  }
 }
 
-function tuneMaterials(root:THREE.Object3D){
+const clothTints=['#ffffff','#9fb0c8','#c9c1b3','#8a8f96','#b89a8e','#a7b59c','#d8cbb6','#7f8aa3'];
+const hairTints=['#ffffff','#6b4a35','#3a2a20','#c9a77a','#9a9a9a','#8a5a3a'];
+function tuneMaterials(root:THREE.Object3D,seed=0){
  root.traverse(object=>{
   const mesh=object as THREE.Mesh;if(!mesh.isMesh)return;
   mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.raycast=()=>{};
@@ -125,6 +127,9 @@ function tuneMaterials(root:THREE.Object3D){
    const cutout=/eyebrow|eyelash|hair|short0|long0|bob0|braid|ponytail|afro/.test(name);
    material.transparent=false;material.depthWrite=true;material.alphaTest=cutout?.45:0;material.opacity=1;
    if(cutout)material.side=THREE.DoubleSide;
+   const hair=/hair|short0|long0|bob0|braid|ponytail|afro/.test(name);const clothing=!cutout&&!/body|skin|eye|low-poly|teeth|tongue|shoe|boot|flat/.test(name);
+   if(hair)material.color.multiply(new THREE.Color(hairTints[Math.floor(seed*97)%hairTints.length]));
+   if(clothing)material.color.multiply(new THREE.Color(clothTints[Math.floor(seed*131)%clothTints.length]));
    material.roughness=/body|skin/.test(name)?.52:cutout?.7:.82;material.metalness=0;material.envMapIntensity=.7;
    return material})[0];
  });
@@ -135,14 +140,15 @@ export type PersonProps={id:string;model:string;place:Place;route:(from:THREE.Ve
 export function Person({id,model,place,route,action,onClick,reducedMotion,label,labelY=2.12}:PersonProps){
  const gltf=useGLTF(`${asset}/${model}.glb`);
  const info=useMemo(()=>rigInfo(gltf.scene),[gltf.scene]);
+ const seed=useMemo(()=>{let hash=0;for(const char of id)hash=(hash*31+char.charCodeAt(0))|0;return (hash>>>0)%1000/1000},[id]);
  const {figure,bones,phone,folder}=useMemo(()=>{
-  const figure=cloneRig(gltf.scene);tuneMaterials(figure);
+  const figure=cloneRig(gltf.scene);tuneMaterials(figure,seed);
   const bones=new Map<string,THREE.Bone>();figure.traverse(object=>{if((object as THREE.Bone).isBone)bones.set(object.name,object as THREE.Bone)});
   const phone=new THREE.Mesh(new THREE.BoxGeometry(.075,.15,.009),new THREE.MeshStandardMaterial({color:'#15191c',roughness:.25,metalness:.6}));
   const folder=new THREE.Mesh(new THREE.BoxGeometry(.24,.31,.018),new THREE.MeshStandardMaterial({color:'#e8dfcc',roughness:.8}));
   for(const item of [phone,folder]){item.castShadow=true;item.visible=false;item.raycast=()=>{}}
   return {figure,bones,phone,folder};
- },[gltf.scene]);
+ },[gltf.scene,seed]);
  useEffect(()=>{
   const hand=bones.get('hand_r');if(!hand)return;
   const scale=new THREE.Vector3();hand.getWorldScale(scale);const inverse=1/Math.max(scale.x,1e-4);
@@ -152,7 +158,6 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
  },[bones,phone,folder]);
  const group=useRef<THREE.Group>(null);const lift=useRef<THREE.Group>(null);const {camera}=useThree();
  const state=useRef({position:new THREE.Vector3(place.x,0,place.z),facing:place.facing,path:[] as THREE.Vector3[],stride:0,current:new Map<string,THREE.Quaternion>(),lift:0,key:'',initialized:false});
- const seed=useMemo(()=>{let hash=0;for(const char of id)hash=(hash*31+char.charCodeAt(0))|0;return (hash>>>0)%1000/1000},[id]);
  const placeKey=`${place.x.toFixed(2)}:${place.z.toFixed(2)}`;
  useEffect(()=>{
   const s=state.current;
