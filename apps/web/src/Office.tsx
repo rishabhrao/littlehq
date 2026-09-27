@@ -83,7 +83,7 @@ function Room({world,workspace,goal,panes,index,onEnter,position,depth,away}:any
  <Plant position={[width/2-.4,0,-depth/2+.5]}/>
  </group>
 }
-function CEO({dnd,position,snapshot,attention}: {dnd:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[]}){
+function CEO({dnd,position,snapshot,attention,boardCounts,onBoard}: {dnd:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];boardCounts:{planned:number;active:number}|null;onBoard:()=>void}){
  const working=snapshot.panes.filter(p=>p.agent_status==='working').length;
  const finished=snapshot.panes.filter(p=>p.agent_status==='done').length;
  const pending=attention.filter(item=>item.state==='pending');
@@ -95,20 +95,20 @@ function CEO({dnd,position,snapshot,attention}: {dnd:boolean;position:[number,nu
  <Box position={[0,1.22,-.12]} size={[1.75,.63,.08]} color="#22333a"/><Box position={[0,1.22,-.065]} size={[1.64,.51,.02]} color="#314e4f"/>
  <Text position={[0,1.23,-.044]} fontSize={.105} color="#c3dfc6">{dnd?'FOCUS TIME':'LITTLE HQ'}</Text>
  <Box position={[2.05,.92,-1.88]} size={[2.9,1.85,.12]} color="#dae3db"/>
- <group position={[2.05,1.17,-1.75]}>
+ <group position={[2.05,1.17,-1.75]} onClick={event=>{event.stopPropagation();onBoard()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
   <Box position={[0,0,0]} size={[2.65,1.55,.09]} color="#1e3133"/>
   <Box position={[0,0,.052]} size={[2.48,1.38,.012]} color="#173e38"/>
   <Text position={[-1.08,.53,.066]} anchorX="left" fontSize={.11} color="#a6d7b5">LIVE OFFICE</Text>
   <Text position={[-1.08,.24,.066]} anchorX="left" fontSize={.14} color="#ecf7e9">{working} WORKING   {finished} READY</Text>
   <Text position={[-1.08,-.04,.066]} anchorX="left" fontSize={.13} color={pending.length?'#f3c39c':'#c4d8c4'}>{pending.length} AT YOUR DOOR</Text>
-  {pending.slice(0,2).map((item,i)=><Text key={item.id} position={[-1.08,-.3-i*.19,.066]} anchorX="left" fontSize={.095} maxWidth={2.13} color="#d1e2d6">{`${item.kind.toUpperCase()} · ${item.title}`.slice(0,58)}</Text>)}
-  {pending.length===0&&<Text position={[-1.08,-.36,.066]} anchorX="left" fontSize={.095} color="#a2bfae">No one is waiting</Text>}
+  <Text position={[-1.08,-.29,.066]} anchorX="left" fontSize={.105} color="#a6d7b5">{boardCounts?`${boardCounts.planned} PLANNED   ${boardCounts.active} ACTIVE`:'BOARD UNAVAILABLE'}</Text>
+  {pending[0]?<Text position={[-1.08,-.52,.066]} anchorX="left" fontSize={.095} maxWidth={2.13} color="#d1e2d6">{`${pending[0].kind.toUpperCase()} · ${pending[0].title}`.slice(0,58)}</Text>:<Text position={[-1.08,-.52,.066]} anchorX="left" fontSize={.095} color="#a2bfae">No one is waiting</Text>}
  </group>
  <Lamp position={[-1.2,.85,0]}/><Plant position={[2.8,0,1.2]}/><Plant position={[-2.8,0,-1.3]}/>
  <Text position={[0,.04,1.6]} rotation={[-Math.PI/2,0,0]} fontSize={.17} color="#d0e0d0">YOUR OFFICE</Text>
  <Box position={[0,.42,-2]} size={[dnd?3:0.08,.84,.08]} color={dnd?'#b6ac85':'#526d63'}/>
  </group>}
-export function Office({world,snapshot,attention,onEnter,onAttention}: {world:World;snapshot:Snapshot;attention:Attention[];onEnter:(pane:Pane)=>void;onAttention:(item:Attention)=>void}){
+export function Office({world,snapshot,attention,boardCounts,onEnter,onAttention,onBoard}: {world:World;snapshot:Snapshot;attention:Attention[];boardCounts:{planned:number;active:number}|null;onEnter:(pane:Pane)=>void;onAttention:(item:Attention)=>void;onBoard:()=>void}){
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
  const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(6.6,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,goal:world.rooms.find(room=>room.workspace_id===workspace.workspace_id)?.goal||'',panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes,world.rooms]);
  const pending=attention.filter(item=>item.state==='pending'&&snapshot.panes.some(p=>p.terminal_id===item.terminal&&p.agent)).filter((item,index,items)=>items.findIndex(other=>other.terminal===item.terminal)===index);
@@ -121,6 +121,6 @@ export function Office({world,snapshot,attention,onEnter,onAttention}: {world:Wo
  {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter} away={away}/>)}
  {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} item={item} position={[(i%4-1.5)*1.35,0,layout.end+.55-Math.floor(i/4)*1.1]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);if(!room)return null;const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
- <CEO dnd={world.dnd} snapshot={snapshot} attention={attention} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
+ <CEO dnd={world.dnd} snapshot={snapshot} attention={attention} boardCounts={boardCounts} onBoard={onBoard} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
