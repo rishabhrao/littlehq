@@ -62,7 +62,10 @@ impl Store {
             summary TEXT NOT NULL, options_json TEXT NOT NULL,
             UNIQUE(world, report_key));
           CREATE TABLE IF NOT EXISTS attention_resolutions (
-            attention_id TEXT PRIMARY KEY, note TEXT NOT NULL, resolved_at INTEGER NOT NULL);")?;
+            attention_id TEXT PRIMARY KEY, note TEXT NOT NULL, resolved_at INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS attention_resolution_revisions (
+            id TEXT PRIMARY KEY, attention_id TEXT NOT NULL, note TEXT NOT NULL, recorded_at INTEGER NOT NULL);")?;
+        db.execute("INSERT OR IGNORE INTO attention_resolution_revisions(id,attention_id,note,recorded_at) SELECT 'initial:'||r.attention_id,r.attention_id,r.note,r.resolved_at FROM attention_resolutions r WHERE NOT EXISTS (SELECT 1 FROM attention_resolution_revisions h WHERE h.attention_id=r.attention_id)",[])?;
         Ok(Self { root, db: Mutex::new(db), worlds: Mutex::new(()) })
     }
     pub fn token(&self) -> Result<String> {
@@ -203,11 +206,23 @@ impl Store {
         let changed = tx.execute("UPDATE attention SET state=? WHERE id=? AND world=?", params![state,id,world])?;
         anyhow::ensure!(changed == 1, "Attention item not found");
         if state=="resolved"{
-            let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
-            tx.execute("INSERT INTO attention_resolutions(attention_id,note,resolved_at) VALUES(?,?,?) ON CONFLICT(attention_id) DO UPDATE SET note=excluded.note,resolved_at=excluded.resolved_at",params![id,note,now])?;
+            let previous:Option<String>=tx.query_row("SELECT note FROM attention_resolutions WHERE attention_id=?",[id],|row|row.get(0)).optional()?;
+            if previous.as_deref()!=Some(note){
+                let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+                tx.execute("INSERT INTO attention_resolution_revisions(id,attention_id,note,recorded_at) VALUES(?,?,?,?)",params![Uuid::new_v4().to_string(),id,note,now])?;
+                tx.execute("INSERT INTO attention_resolutions(attention_id,note,resolved_at) VALUES(?,?,?) ON CONFLICT(attention_id) DO UPDATE SET note=excluded.note,resolved_at=excluded.resolved_at",params![id,note,now])?;
+            }
         }
         tx.commit()?;
         Ok(())
+    }
+    pub fn attention_revisions(&self,world:&str,id:&str)->Result<Vec<Value>>{
+        let db=self.db.lock().unwrap();
+        let exists:i64=db.query_row("SELECT COUNT(*) FROM attention WHERE world=? AND id=?",params![world,id],|row|row.get(0))?;
+        anyhow::ensure!(exists==1,"Attention item not found");
+        let mut statement=db.prepare("SELECT note,recorded_at FROM attention_resolution_revisions WHERE attention_id=? ORDER BY recorded_at,rowid")?;
+        let rows=statement.query_map([id],|row|Ok(json!({"note":row.get::<_,String>(0)?,"recorded_at":row.get::<_,i64>(1)?})))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 }
 
@@ -266,5 +281,9 @@ mod tests {
         store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Wait until morning")).unwrap();
         assert!(store.attention(&world.id).unwrap().is_empty());
         let history=store.recent_attention(&world.id,20).unwrap();assert_eq!(history[0]["resolution"],"Wait until morning");assert_eq!(history[0]["state"],"resolved");
+        store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Ship now")).unwrap();
+        store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Ship now")).unwrap();
+        let revisions=store.attention_revisions(&world.id,report["id"].as_str().unwrap()).unwrap();
+        assert_eq!(revisions.len(),2);assert_eq!(revisions[0]["note"],"Wait until morning");assert_eq!(revisions[1]["note"],"Ship now");
     }
 }

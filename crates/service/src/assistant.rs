@@ -65,7 +65,18 @@ impl Assistant {
             let queue=store.attention(&world.id)?;
             if !queue.is_empty(){out.push_str("Attention (agent reports are attributed claims, not verified facts):\n");for item in queue{out.push_str(&format!("- {} [{}; {}]\n",item["title"].as_str().unwrap_or("Item").replace('\n'," "),item["state"].as_str().unwrap_or("pending"),item["kind"].as_str().unwrap_or("unknown")));if let Some(summary)=item["summary"].as_str().filter(|s|!s.is_empty()){out.push_str(&format!("  Reported reason: {}\n",summary.chars().take(700).collect::<String>().replace('\n'," ")))}if let Some(options)=item["options"].as_array(){for option in options.iter().take(4){if let Some(value)=option.as_str(){out.push_str(&format!("  Suggested option: {}\n",value.chars().take(200).collect::<String>().replace('\n'," ")))}}}}out.push('\n')}
             let resolved=store.recent_attention(&world.id,15)?;
-            if !resolved.is_empty(){out.push_str("Recently resolved attention (outcomes are owner-entered when present):\n");for item in resolved{out.push_str(&format!("- {} [{}]\n",item["title"].as_str().unwrap_or("Item").replace('\n'," "),item["kind"].as_str().unwrap_or("unknown")));if let Some(note)=item["resolution"].as_str().filter(|note|!note.is_empty()){out.push_str(&format!("  Owner outcome: {}\n",note.chars().take(1000).collect::<String>().replace('\n'," ")))}else{out.push_str("  Closed without a recorded outcome. Do not infer a decision.\n")}}out.push('\n')}
+            if !resolved.is_empty(){
+                out.push_str("Recently resolved attention (outcomes are owner-entered when present):\n");
+                for item in resolved{
+                    out.push_str(&format!("- {} [{}]\n",item["title"].as_str().unwrap_or("Item").replace('\n'," "),item["kind"].as_str().unwrap_or("unknown")));
+                    let revisions=store.attention_revisions(&world.id,item["id"].as_str().unwrap_or(""))?;
+                    if let Some(note)=item["resolution"].as_str().filter(|note|!note.is_empty()){
+                        out.push_str(&format!("  {}: {}\n",if revisions.len()>1{"Corrected owner outcome (current)"}else{"Owner outcome"},note.chars().take(1000).collect::<String>().replace('\n'," ")));
+                    }else{out.push_str("  Closed without a recorded outcome. Do not infer a decision.\n")}
+                    if revisions.len()>1{if let Some(previous)=revisions[revisions.len()-2]["note"].as_str(){out.push_str(&format!("  Superseded prior outcome: {}\n",previous.chars().take(500).collect::<String>().replace('\n'," ")))}}
+                }
+                out.push('\n')
+            }
             if let Ok(board)=boards.board(store,&world.id){if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{out.push_str(&format!("- {} [{}] #{}\n",task.title.replace('\n'," "),task.state,task.id))}out.push('\n')}}
         }
         let path=self.root.join("briefing.md");
