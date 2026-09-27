@@ -152,12 +152,37 @@ async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Bo
 #[derive(Deserialize)]struct NewTask{title:String}
 async fn add_task(State(app):State<App>,Path(id):Path<String>,Json(input):Json<NewTask>)->ApiResult<board::Task>{Ok(Json(app.boards.add(&app.store,&id,&input.title)?))}
 #[derive(Deserialize)]struct CuratedAction{number:u32,title:String,details:String}
-#[derive(Deserialize)]struct IntakeSelection{numbers:Vec<u32>,#[serde(default)]edits:Vec<CuratedAction>}
+#[derive(Deserialize)]struct DraftAction{draft_id:String,numbers:Vec<u32>,title:String,details:String}
+#[derive(Deserialize)]struct IntakeSelection{#[serde(default)]numbers:Vec<u32>,#[serde(default)]edits:Vec<CuratedAction>,#[serde(default)]drafts:Vec<DraftAction>}
 async fn add_intake_tasks(State(app):State<App>,Path((world,intake)):Path<(String,String)>,Json(input):Json<IntakeSelection>)->ApiResult<Vec<board::Task>>{
-    if input.numbers.is_empty()||input.numbers.len()>100{return Err(anyhow::anyhow!("Choose 1–100 actionables").into())}
     let result=app.assistant.intake(&intake)?;
     if result.state!="ready"{return Err(anyhow::anyhow!("Assistant actionables are not ready").into())}
     app.assistant.intake_source(&intake)?;
+    if !input.drafts.is_empty(){
+        if !input.numbers.is_empty()||!input.edits.is_empty(){return Err(anyhow::anyhow!("Submit drafts or numbered actionables, not both").into())}
+        if input.drafts.len()>100{return Err(anyhow::anyhow!("Choose at most 100 draft tasks").into())}
+        let mut ids=std::collections::HashSet::new();
+        for draft in &input.drafts{
+            let Ok(draft_id)=uuid::Uuid::parse_str(&draft.draft_id) else{return Err(anyhow::anyhow!("Invalid draft ID").into())};
+            if !ids.insert(draft_id){return Err(anyhow::anyhow!("Duplicate draft ID").into())}
+            if draft.numbers.is_empty()||draft.numbers.len()>100{return Err(anyhow::anyhow!("Draft needs 1–100 source numbers").into())}
+            let mut sources=std::collections::HashSet::new();
+            if draft.numbers.iter().any(|number|!sources.insert(*number)||!result.actionables.iter().any(|a|a.number==*number)){return Err(anyhow::anyhow!("Draft has a duplicate or unknown source number").into())}
+            if draft.title.trim().is_empty()||draft.title.len()>240||draft.title.contains(['\n','\r']){return Err(anyhow::anyhow!("Draft title must be one line of at most 240 characters").into())}
+            if draft.details.len()>4000{return Err(anyhow::anyhow!("Draft details must be at most 4,000 characters").into())}
+        }
+        let mut added=Vec::new();
+        for draft in input.drafts{
+            let mut numbers=draft.numbers;numbers.sort_unstable();
+            let labels=numbers.iter().map(|number|format!("#{number}")).collect::<Vec<_>>().join(", ");
+            let draft_id=uuid::Uuid::parse_str(&draft.draft_id).expect("validated draft UUID");
+            let source=format!("Source: [Worklog intake](../../assistant/intakes/{intake}/source.md) · Draft: {draft_id}");
+            let notes=if draft.details.trim().is_empty(){format!("{source}\nProposals: {labels}")}else{format!("{source}\nProposals: {labels}\n\n{}",draft.details.trim())};
+            added.push(app.boards.add_with_notes(&app.store,&world,&draft.title,&notes,Some(&source))?);
+        }
+        return Ok(Json(added))
+    }
+    if input.numbers.is_empty()||input.numbers.len()>100{return Err(anyhow::anyhow!("Choose 1–100 actionables").into())}
     let mut numbers=std::collections::HashSet::new();let mut selected=Vec::new();
     for number in input.numbers {
         if !numbers.insert(number){return Err(anyhow::anyhow!("Duplicate actionable number").into())}
