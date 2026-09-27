@@ -17,6 +17,15 @@ use tokio::process::Command;
 pub struct ScreenshotReview {pub found:Vec<ScreenshotEvidence>,pub missing:Vec<String>}
 impl Worklog {
     fn clip_receipts(store:&Store)->PathBuf{store.root.join("worklog").join("clip-requests")}
+    async fn lock_clips(store:&Store)->Result<fs::File>{
+        use std::os::unix::fs::OpenOptionsExt;
+        let dir=Self::clip_receipts(store);fs::create_dir_all(&dir)?;
+        tokio::task::spawn_blocking(move||{
+            let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600).open(dir.join(".lock"))?;
+            file.lock()?;
+            Ok::<_,std::io::Error>(file)
+        }).await.context("Clip lock task failed")?.context("Could not lock Worklog clip requests")
+    }
     fn clip_receipt_path(store:&Store,id:&str)->Result<PathBuf>{
         let parsed=uuid::Uuid::parse_str(id).context("Invalid clip request ID")?;
         anyhow::ensure!(parsed.to_string()==id,"Clip request ID must be a canonical lowercase UUID");
@@ -36,6 +45,7 @@ impl Worklog {
         validate_range(&input.from,&input.to)?;
         anyhow::ensure!(input.name.len()<=120&&!input.name.contains(['\n','\r']),"Clip name must be one line of at most 120 characters");
         let path=Self::clip_receipt_path(store,&input.request_id)?;
+        let _lock=Self::lock_clips(store).await?;
         if path.exists(){let receipt:ClipReceipt=serde_json::from_slice(&fs::read(path)?)?;anyhow::ensure!(receipt.input==input,"Clip request ID belongs to different details");return receipt.job.context("Clip start was not confirmed; inspect Worklog before starting a new request")}
         if let Some(receipt)=Self::saved_clips(store)?.into_iter().find(|receipt|receipt.input.from==input.from&&receipt.input.to==input.to&&receipt.input.name==input.name){return receipt.job.context("A clip for this range may have started; inspect Worklog before retrying")}
         fs::create_dir_all(path.parent().expect("clip receipt has parent"))?;
@@ -161,6 +171,11 @@ fn validate_range(from:&str,to:&str)->Result<(DateTime<FixedOffset>,DateTime<Fix
         assert_eq!(worklog.verified_clip(&store,&first.id,&input.from,&input.to).await.unwrap(),clip_id);
         assert!(worklog.verified_clip(&store,&first.id,&input.from,"2026-09-01T00:03:00+00:00").await.is_err());
         assert!(worklog.start_clip(&store,ClipRequest{name:"changed".into(),..input}).await.is_err());
+        let simultaneous=ClipRequest{request_id:uuid::Uuid::new_v4().to_string(),from:"2026-09-01T01:00:00+00:00".into(),to:"2026-09-01T01:02:00+00:00".into(),name:"Another range".into()};
+        let other=ClipRequest{request_id:uuid::Uuid::new_v4().to_string(),..simultaneous.clone()};
+        let (left,right)=tokio::join!(worklog.start_clip(&store,simultaneous),worklog.start_clip(&store,other));
+        assert_eq!(left.unwrap().id,right.unwrap().id);
+        assert_eq!(fs::read_to_string(temp.path().join("clip-calls")).unwrap(),"call\ncall\n");
     }
     #[tokio::test]async fn screenshot_review_confines_files_and_range(){
         use std::os::unix::fs::PermissionsExt;
