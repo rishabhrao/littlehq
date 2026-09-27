@@ -27,6 +27,11 @@ impl Assistant {
         let bytes=fs::read(path)?;anyhow::ensure!(bytes.len()<=20_000,"Assistant memory exceeds 20 KB");
         Ok(String::from_utf8(bytes).context("Assistant memory is not UTF-8")?)
     }
+    pub fn briefing_text(&self)->Result<Option<String>>{
+        let path=self.root.join("briefing.md");if !path.is_file(){return Ok(None)}
+        let bytes=fs::read(path)?;anyhow::ensure!(bytes.len()<=500_000,"Assistant briefing exceeds 500 KB");
+        Ok(Some(String::from_utf8(bytes).context("Assistant briefing is not UTF-8")?))
+    }
     pub fn save_memory(&self,expected:&str,text:&str)->Result<String>{
         anyhow::ensure!(text.len()<=20_000,"Assistant memory must be at most 20 KB");
         let _guard=self.lock.lock().unwrap();
@@ -247,10 +252,11 @@ mod tests {
     #[test]
     fn owner_memory_survives_restart_and_rejects_stale_save(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let boards=Boards::new();
-        let assistant=Assistant::new(&store).unwrap();assert_eq!(assistant.memory().unwrap(),"");
+        let assistant=Assistant::new(&store).unwrap();assert_eq!(assistant.memory().unwrap(),"");assert!(assistant.briefing_text().unwrap().is_none());
         assistant.save_memory("","Prefer concise progress updates.\n").unwrap();
         assistant.briefing(&store,&boards,&[]).unwrap();
         assert!(fs::read_to_string(assistant.root.join("briefing.md")).unwrap().contains("Prefer concise progress updates."));
+        assert!(assistant.briefing_text().unwrap().unwrap().contains("Prefer concise progress updates."));
         drop(assistant);
         let assistant=Assistant::new(&store).unwrap();assert_eq!(assistant.memory().unwrap(),"Prefer concise progress updates.\n");
         fs::write(assistant.root.join("memory.md"),"Edited directly on disk.\n").unwrap();

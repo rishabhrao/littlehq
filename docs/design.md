@@ -15,6 +15,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 - The Jump control (⌘K or Ctrl+K outside a live terminal) searches worlds, current departments and agents, Markdown task cards, attention items, and main views. A task result opens its card on the pinboard. Arrow keys choose, Enter opens, and Escape closes; terminal input keeps its own keyboard shortcuts.
 - Clicking a room or its direct “Open workspace” action opens a tiled view of its real Herdr panes. Expanding one pane releases the tiled connections first; Back returns to the workspace. More than four panes use explicit pages so the app does not open unbounded controller streams at once.
 - Clearly separate observed state from an agent's interpretation. Display stale or disconnected information honestly.
+- Let the owner inspect and refresh the assistant's actual saved briefing in the Assistant view. Show unavailable or not-yet-generated context explicitly rather than implying the agent has it.
 - A desk's terminal monitor clears its last frame when that individual stream ends or fails, so a frozen pane is not presented as live work. Entering the desk attempts a fresh connection.
 - Passive desk previews say when they are paused, including desks beyond the 12-preview budget. Opening any desk still connects to its actual terminal. Hidden app pages and full work surfaces suspend passive previews, so a background office does not keep capturing terminal frames.
 - Every asynchronous action needs visible progress, a terminal outcome, and recovery where possible.
