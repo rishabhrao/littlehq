@@ -512,6 +512,8 @@ export function FirstPersonOffice(props:OfficeProps){
  const canvas=useRef<HTMLDivElement>(null);const focus=useRef<Focus|null>(null);
  const [tour,setTour]=useState<{index:number;caption:string}|null>(null);
  const [follow,setFollow]=useState(false);
+ const [welcome,setWelcome]=useState(()=>localStorage.getItem('littlehq.fpv.welcomed')!=='1');
+ const closeWelcome=()=>{localStorage.setItem('littlehq.fpv.welcomed','1');setWelcome(false)};
  const [perf,setPerf]=useState(false);const [perfSample,setPerfSample]=useState('');
  useEffect(()=>{const toggle=(event:KeyboardEvent)=>{if(event.key==='`'&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))setPerf(value=>!value)};document.addEventListener('keydown',toggle);return()=>document.removeEventListener('keydown',toggle)},[]);
  const reducedMotion=useReducedMotion();const visible=usePageVisible();
@@ -563,6 +565,7 @@ export function FirstPersonOffice(props:OfficeProps){
   <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
+  {welcome&&<div className="fpv-welcome" role="dialog" aria-label="Welcome to your office"><span>WELCOME TO YOUR OFFICE</span><p>Every person here is an agent Herdr reports in this session; their pose is their observed state. Workers who need you wait at your door.</p><ul><li><kbd>W A S D</kbd> walk · <kbd>Shift</kbd> faster · drag or <b>Click to look</b></li><li><kbd>E</kbd> or click: use what the crosshair names</li><li><kbd>1–9</kbd> jump to a department · <kbd>H</kbd> your desk · <kbd>T</kbd> tour</li><li><kbd>⌘K</kbd> Jump anywhere without walking</li></ul><button onClick={closeWelcome}>Start</button></div>}
   {tour?.caption&&<div className="fpv-tour" role="status" aria-live="polite"><span>OFFICE TOUR · {tour.index+1}/{stops.length}</span>{tour.caption}<small>Any key stops the tour</small></div>}
   {perf&&<div className="fpv-perf">{perfSample||'Measuring…'} · {live.size} live previews</div>}
   {props.stale&&<div className="fpv-stale" role="status">Herdr disconnected · showing the last observation{props.lastObserved?` from ${new Date(props.lastObserved).toLocaleTimeString()}`:''}. Desks are not live.</div>}
