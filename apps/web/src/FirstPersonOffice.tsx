@@ -146,7 +146,7 @@ function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
   <Block position={[x-room.side*.08,.92,z]} size={[.2,.05,depth]} color="#cfc8b8" roughness={.4}/>
  </group>;
 }
-function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,wall,floor,ceiling}:{room:RoomLayout;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
+function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,wall,floor,ceiling}:{room:RoomLayout;onStyle?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
  const {centerX:x,centerZ:z,side,workspace,deskPanes,panes,depth}=room;
  const inner=side*INNER_X;const panel=depth/2-.94;const facing=side===-1?Math.PI/2:-Math.PI/2;
  const linked=(pane:Pane)=>taskLinks.find(task=>task.pane===pane.pane_id)?.title||null;
@@ -181,6 +181,12 @@ function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,o
   {deskPanes.map((pane,index)=><WorkDesk key={pane.terminal_id} world={world} room={room} pane={pane} index={index} task={linked(pane)} lead={room.lead===pane.pane_id} stale={stale} previewActive={previewActive&&live.has(pane.terminal_id)} onEnter={()=>onDesk(pane,index,'terminal')} onGlance={()=>onDesk(pane,index,'status')}/>)}
   {panes.length>deskPanes.length&&<Text position={[x,2.9,z+depth/2-.16]} rotation={[0,Math.PI,0]} fontSize={.15} color="#384947" userData={{action:roomAction}} onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}}>+ {panes.length-deskPanes.length} more panes in department view</Text>}
   {!panes.length&&<Text position={[x,1.4,z]} rotation={[0,facing,0]} fontSize={.18} color="#75887e">Room ready for work</Text>}
+  {room.role==='architect'&&onStyle&&<group position={[side*6.2,0,z-depth/2+1.6]} rotation={[0,side===-1?Math.PI/2:-Math.PI/2,0]} userData={{action:'style'}} onClick={event=>{event.stopPropagation();onStyle()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+   <mesh position={[0,.95,0]} rotation={[-.45,0,0]} castShadow userData={{action:'style'}}><boxGeometry args={[1.3,.04,.9]}/><meshStandardMaterial color="#d8d2c2" roughness={.6}/></mesh>
+   <mesh position={[0,.975,.01]} rotation={[-.45-Math.PI/2,0,0]}><planeGeometry args={[1.15,.75]}/><meshStandardMaterial color="#2c4a6b" roughness={.8}/></mesh>
+   <Text position={[0,1.0,.02]} rotation={[-.45-Math.PI/2+Math.PI,Math.PI,0]} fontSize={.06} color="#dbe7f2">DRAFTING DESK · World style</Text>
+   <mesh position={[0,.45,-.2]}><boxGeometry args={[.08,.9,.08]}/><meshStandardMaterial color="#303030" metalness={.6}/></mesh>
+  </group>}
   <Near center={[x,z]} radius={depth/2+14}>
   <Model name="drawer_cabinet" position={[side*6.9,0,z+depth/2-.55]} rotation={[0,Math.PI,0]} scale={.8}/>
   <Model name="potted_plant_02" position={[side*7.2,0,z-depth/2+.6]} scale={1.3}/>
@@ -462,7 +468,7 @@ function Scene({props,layout,actions,live,focus,reducedMotion,perf,onPerf,onNear
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
   <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
-  {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
+  {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={personModel(pane.terminal_id)} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={{x:3.1,z:5.4,facing:-2.3,pose:'standing'}} route={route} reducedMotion={reducedMotion} action="assistant" onClick={props.onAssistant}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
@@ -480,6 +486,7 @@ function Loading(){const {active,progress}=useProgress();return active?<div clas
 export function FirstPersonOffice(props:OfficeProps){
  const [near,setNear]=useState<Action|null>(null);const [locked,setLocked]=useState(false);const [lookFallback,setLookFallback]=useState(false);const [room,setRoom]=useState<string|null>(null);
  const canvas=useRef<HTMLDivElement>(null);const focus=useRef<Focus|null>(null);
+ const [tour,setTour]=useState<{index:number;caption:string}|null>(null);
  const [perf,setPerf]=useState(false);const [perfSample,setPerfSample]=useState('');
  useEffect(()=>{const toggle=(event:KeyboardEvent)=>{if(event.key==='`'&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))setPerf(value=>!value)};document.addEventListener('keydown',toggle);return()=>document.removeEventListener('keydown',toggle)},[]);
  const reducedMotion=useReducedMotion();const visible=usePageVisible();
@@ -494,6 +501,7 @@ export function FirstPersonOffice(props:OfficeProps){
   add('dashboard','View CEO dashboard',props.onDashboard);add('desk','View CEO operations screen',props.onDashboard);add('board','Open Markdown task board',props.onBoard);
   if(props.assistantConnected)add('assistant','Talk to assistant',props.onAssistant);
   add('archive','Take the lift to the archive floor',props.onArchive);
+  if(props.onStyle)add('style','Open the architect drafting desk',props.onStyle);
   const firstDelivered=props.attention.find(item=>item.state==='pending'&&(item.artifacts?.length||0)>0);if(firstDelivered)add('inbox',`Open deliverable: ${firstDelivered.title}`,()=>props.onAttention(firstDelivered));
   for(const group of props.boardGroups)add(`topic:${group.id}`,`Open ${group.name} topic cards`,()=>props.onTopic(group.id));
   for(const item of props.attention)add(`visit:${item.id}`,`Review: ${item.title}`,()=>props.onAttention(item));
@@ -505,6 +513,24 @@ export function FirstPersonOffice(props:OfficeProps){
   }
   return map;
  },[layout,props.attention,props.assistantConnected,props.boardGroups,props.onArchive,props.onTopic,props.onDashboard,props.onBoard,props.onAssistant,props.onAttention,props.onWorkspace,props.onGlance,onDesk]);
+ const stops=useMemo(()=>[{caption:'',at:null as RoomLayout|null},...layout.rooms.map(room=>({caption:'',at:room}))],[layout]);
+ const describe=useCallback((room:RoomLayout|null)=>{
+  if(!room){const waiting=props.attention.filter(item=>item.state==='pending');return waiting.length?`${waiting.length} waiting at your door. First: ${waiting[0].title}.`:'Nobody is waiting at your door.'}
+  const agents=room.panes.filter(pane=>pane.agent);const counts=agents.reduce<Record<string,number>>((all,pane)=>{all[pane.agent_status]=(all[pane.agent_status]||0)+1;return all},{});
+  const parts=Object.entries(counts).map(([status,count])=>`${count} ${(statusWords[status]||status).toLowerCase()}`);
+  return `${room.workspace.label||'Department'}${room.goal?` · ${room.goal}`:''}. ${agents.length?parts.join(', '):'No agents observed'}${props.stale?' (last observation)':''}.`;
+ },[props.attention,props.stale]);
+ useEffect(()=>{
+  if(!tour)return;const stop=stops[tour.index];if(!stop){setTour(null);return}
+  const room=stop.at;
+  focus.current=room?{position:new THREE.Vector3(room.side*.55,1.68,room.centerZ),target:new THREE.Vector3(room.centerX,1.3,room.centerZ),then:()=>{},stay:true}:{position:new THREE.Vector3(0,1.66,1.4),target:new THREE.Vector3(0,1.4,-2),then:()=>{},stay:true};
+  setTour(current=>current&&{...current,caption:describe(room)});
+  const timer=setTimeout(()=>setTour(current=>current&&{index:current.index+1,caption:''}),reducedMotion?6000:4500);
+  const stopTour=(event:KeyboardEvent)=>{if(event.key.toLowerCase()!=='t')setTour(null)};
+  document.addEventListener('keydown',stopTour);
+  return()=>{clearTimeout(timer);document.removeEventListener('keydown',stopTour)};
+ },[tour?.index]);// eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.key.toLowerCase()==='t'&&props.previewActive&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))setTour(current=>current?null:{index:0,caption:''})};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[props.previewActive]);
  const requestLook=()=>{const element=canvas.current?.querySelector('canvas');if(!element?.requestPointerLock){setLookFallback(true);return}try{Promise.resolve(element.requestPointerLock()).catch(()=>setLookFallback(true))}catch{setLookFallback(true)}};
  const mood=moods[props.appearance.palette]||moods.sage;
  const pending=props.attention.filter(item=>item.state==='pending').length;
@@ -512,9 +538,10 @@ export function FirstPersonOffice(props:OfficeProps){
   <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
+  {tour?.caption&&<div className="fpv-tour" role="status" aria-live="polite"><span>OFFICE TOUR · {tour.index+1}/{stops.length}</span>{tour.caption}<small>Any key stops the tour</small></div>}
   {perf&&<div className="fpv-perf">{perfSample||'Measuring…'} · {live.size} live previews</div>}
   {props.stale&&<div className="fpv-stale" role="status">Herdr disconnected · showing the last observation{props.lastObserved?` from ${new Date(props.lastObserved).toLocaleTimeString()}`:''}. Desks are not live.</div>}
-  <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions"><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
+  <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions"><button onClick={()=>setTour(current=>current?null:{index:0,caption:''})}>{tour?'Stop tour':'Tour'} <kbd>T</kbd></button><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
   <div className="fpv-reticle" aria-hidden="true">+</div>
   {near&&<button className="fpv-interact" onClick={near.run}><kbd>E</kbd> {near.label}</button>}
   <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{layout.rooms.length} departments · {props.snapshot.panes.length} desks · {pending} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><span>Esc release mouse</span></div></div>
