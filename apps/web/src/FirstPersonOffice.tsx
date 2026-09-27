@@ -85,6 +85,7 @@ function WorkDesk({world,room,pane,index,task,previewActive,onEnter,onGlance}:{w
   </DeskMonitor>
   <DeskMonitor position={[.55,1.23,-.16]} title="LIVE HERDR PANE" tone="#b7d3c4" onOpen={()=>onEnter(pane)}><TerminalScreen world={world} pane={pane} active={previewActive}/></DeskMonitor>
   <Block position={[.18,.82,.23]} size={[.5,.018,.16]} color="#343b3b" roughness={.58}/>
+  <Model name="stationery_supplies" position={[-.9,.82,.16]} scale={.78}/>
   <Model name="modern_arm_chair_01" position={[0,0,.9]} rotation={[0,Math.PI,0]} scale={.9}/>
   <Text position={[0,.02,1.39]} rotation={[-Math.PI/2,0,0]} fontSize={.09} maxWidth={1.8} color="#b2a281">{pane.label||pane.agent||pane.pane_id}</Text>
  </group>;
@@ -133,6 +134,7 @@ function CEO({worldName,pending,working,boardCounts,assistantConnected,onDashboa
    <Text position={[-.96,-.22,.025]} anchorX="left" fontSize={.095} color="#a9c8b5">{working} WORKING   ·   {pending} NEED YOU</Text>
   </FramedPanel>
   <Model name="desk_lamp_arm_01" position={[-1.37,.88,3.03]} rotation={[0,.4,0]} scale={.75}/>
+  <Model name="stationery_supplies" position={[1.24,.88,3.34]} rotation={[0,-.35,0]}/>
   <Model name="modern_arm_chair_01" position={[0,0,4.65]} rotation={[0,Math.PI,0]} scale={1.02}/>
   <Model name="sofa_02" position={[-2.65,0,7.2]} rotation={[0,-Math.PI/2,0]}/>
   <group position={[2.98,0,7.08]}><RoundedBox args={[1.15,.07,.68]} radius={.06} smoothness={4} position={[0,.42,0]} castShadow material={wood}/><Block position={[0,.2,0]} size={[.07,.4,.08]} color="#332f2d" metalness={.6}/><Block position={[0,.03,0]} size={[.66,.025,.34]} color="#332f2d" metalness={.6}/><Block position={[-.2,.48,-.08]} size={[.28,.08,.2]} color="#d5c3a3" roughness={.8}/></group>

@@ -8,6 +8,7 @@ The first-person office bundles locally cached [Poly Haven](https://polyhaven.co
 | Sofa 02 | CEO seating | https://polyhaven.com/a/sofa_02 |
 | Potted Plant 02 | CEO and department greenery | https://polyhaven.com/a/potted_plant_02 |
 | Desk Lamp Arm 01 | CEO desk fixture | https://polyhaven.com/a/desk_lamp_arm_01 |
+| Stationery Supplies | pens and desktop props | https://polyhaven.com/a/stationery_supplies |
 | Wood Floor | timber floor material | https://polyhaven.com/a/wood_floor |
 | Walnut Veneer | cabinetry and trim material | https://polyhaven.com/a/walnut_veneer |
 | Plastered Wall 02 | wall material | https://polyhaven.com/a/plastered_wall_02 |
