@@ -17,7 +17,7 @@ export function Board({world,panes,attention,focusTask,focusGroup,onClose,onEnte
  const [notes,setNotes]=useState('');
  const [newGroup,setNewGroup]=useState('');
  const [addingGroup,setAddingGroup]=useState(false);
- const [taskGroup,setTaskGroup]=useState('hqrt');
+ const [taskGroup,setTaskGroup]=useState(focusGroup||'hqrt');
  const [taskPriority,setTaskPriority]=useState('');
  const [groupFilter,setGroupFilter]=useState(focusGroup||'all');
  const [priorityFilter,setPriorityFilter]=useState('all');
@@ -72,7 +72,7 @@ export function Board({world,panes,attention,focusTask,focusGroup,onClose,onEnte
    {pathMessage&&<small role="status">{pathMessage}</small>}
   </div>
   {data?.warnings?.map((warning,index)=><div className="error" role="alert" key={index}>{warning}</div>)}
-  <div className="board-filters"><label>Topic<select value={groupFilter} onChange={e=>setGroupFilter(e.target.value)}><option value="all">All topics</option>{groupOptions.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select></label><label>Priority<select value={priorityFilter} onChange={e=>setPriorityFilter(e.target.value)}><option value="all">All priorities</option><option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="none">Untriaged</option></select></label><span>{data?`${data.tasks.filter(visible).length} visible of ${data.tasks.length} tasks`:'Cards unavailable'}</span></div>
+  <div className="board-filters"><label>Topic<select value={groupFilter} onChange={e=>{setGroupFilter(e.target.value);if(e.target.value!=='all')setTaskGroup(e.target.value)}}><option value="all">All topics</option>{groupOptions.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select></label><label>Priority<select value={priorityFilter} onChange={e=>setPriorityFilter(e.target.value)}><option value="all">All priorities</option><option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="none">Untriaged</option></select></label><span>{data?`${data.tasks.filter(visible).length} visible of ${data.tasks.length} tasks`:'Cards unavailable'}</span></div>
   {error&&<div className="error" role="alert">{error}</div>}
   <div className="board-columns">{columns.map((column,index)=>{const tasks=data?.tasks.filter(t=>t.state===column.key&&visible(t))||[];return <div className={'board-column '+column.tone} key={column.key}>
    <div className="board-column-head"><span className="board-pin"/><h3>{column.label}</h3><em>{tasks.length}</em></div>
