@@ -109,7 +109,7 @@ function Room({world,workspace,goal,role,panes,index,onEnter,onOpen,position,dep
  {greenery==='lush'&&<Plant position={[-width/2+.4,0,depth/2-.5]}/>}
  </group>
 }
-function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard,theme,greenery,view}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;onDashboard:()=>void;theme:(typeof palettes)['sage'];greenery:AppearanceStyle['greenery'];view:AppearanceStyle['view']}){
+function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDashboard,onBoard,theme,greenery,view}: {dnd:boolean;sleeping:boolean;position:[number,number,number];snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;onDashboard:()=>void;onBoard:()=>void;theme:(typeof palettes)['sage'];greenery:AppearanceStyle['greenery'];view:AppearanceStyle['view']}){
  const working=snapshot.panes.filter(p=>p.agent_status==='working').length;
  const finished=snapshot.panes.filter(p=>p.agent_status==='done').length;
  const pending=attention.filter(item=>item.state==='pending');
@@ -151,6 +151,18 @@ function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDas
   <Text position={[-1.08,-.29,.066]} anchorX="left" fontSize={.105} color={boardCounts?.warnings?'#f3c39c':'#a6d7b5'}>{boardCounts?boardCounts.warnings?`${boardCounts.warnings} BOARD WARNING${boardCounts.warnings===1?'':'S'} · OPEN BOARD`:`${boardCounts.planned} PLANNED   ${boardCounts.active} ACTIVE`:'BOARD UNAVAILABLE'}</Text>
   <Text position={[-1.08,-.52,.066]} anchorX="left" fontSize={.095} maxWidth={2.13} color={pending.length?'#d1e2d6':'#a2bfae'}>{pending[0]?`${pending[0].kind.toUpperCase()} · ${pending[0].title}`.slice(0,58):recentCompletion?`RECENTLY CLOSED · ${recentCompletion.title}`.slice(0,58):'No one is waiting'}</Text>
  </group>
+ <group position={[-3.18,1.15,.65]} rotation={[0,Math.PI/2,0]} onClick={event=>{event.stopPropagation();onBoard()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
+  <Box position={[0,0,0]} size={[2.2,1.72,.1]} color="#876a4f"/>
+  <Box position={[0,0,.055]} size={[2.02,1.54,.015]} color="#d6b58b"/>
+  <Text position={[0,.61,.07]} fontSize={.15} color="#334f48">TASK PINBOARD</Text>
+  <Box position={[-.49,.12,.075]} size={[.83,.62,.012]} color="#f3e6ad"/>
+  <Box position={[.49,.12,.075]} size={[.83,.62,.012]} color="#b8d7c4"/>
+  <Text position={[-.49,.24,.085]} fontSize={.09} color="#39554c">PLANNED</Text>
+  <Text position={[-.49,.01,.085]} fontSize={.22} color="#39554c">{boardCounts?.planned??'—'}</Text>
+  <Text position={[.49,.24,.085]} fontSize={.09} color="#39554c">ACTIVE</Text>
+  <Text position={[.49,.01,.085]} fontSize={.22} color="#39554c">{boardCounts?.active??'—'}</Text>
+  <Text position={[0,-.54,.07]} fontSize={.105} color={boardCounts?.warnings?'#8e3f38':'#38594c'}>{boardCounts?.warnings?`${boardCounts.warnings} MARKDOWN WARNING${boardCounts.warnings===1?'':'S'}`:'CLICK TO OPEN BOARD'}</Text>
+ </group>
  <Lamp position={[-1.2,.85,0]}/><Plant position={[2.8,0,1.2]}/><Plant position={[-2.8,0,-1.3]}/>
  {greenery==='lush'&&<Plant position={[-2.65,0,1.25]}/>}
  <Text position={[0,.04,1.6]} rotation={[-Math.PI/2,0,0]} fontSize={.17} color="#d0e0d0">YOUR OFFICE</Text>
@@ -176,7 +188,7 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
   <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,appearance,previewActive,onEnter,onWorkspace,onAttention,onDashboard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
+export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,appearance,previewActive,onEnter,onWorkspace,onAttention,onDashboard,onBoard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;assistantConnected:boolean;appearance:AppearanceStyle;previewActive:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onBoard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
  const [pageVisible,setPageVisible]=useState(()=>document.visibilityState==='visible');
  useEffect(()=>{const changed=()=>setPageVisible(document.visibilityState==='visible');document.addEventListener('visibilitychange',changed);return()=>document.removeEventListener('visibilitychange',changed)},[]);
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].filter(space=>!world.rooms.find(room=>room.workspace_id===space.workspace_id)?.archived_at).sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
@@ -196,6 +208,6 @@ export function Office({world,snapshot,attention,history,boardCounts,assistantCo
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
  {assistantConnected&&<AssistantFigure position={[-2.25,0,layout.end+1.8]} onOpen={onAssistant}/>}
- <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} position={[0,0,layout.end+2.4]} theme={theme} greenery={appearance.greenery} view={appearance.view||'city'}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
+ <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} onBoard={onBoard} position={[0,0,layout.end+2.4]} theme={theme} greenery={appearance.greenery} view={appearance.view||'city'}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
  </Suspense><OrbitControls makeDefault target={[0,0,center+2.4]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
