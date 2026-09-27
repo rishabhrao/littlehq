@@ -119,7 +119,7 @@ with open(sys.argv[1], 'wb') as output:
 PY
 chmod 600 "$data_dir/sample-preview.png"
 "$service" --data-dir "$data_dir" report --world "$world_id" --pane w1:p2 --kind decision --title 'Choose the demo direction' --summary 'The simulated reviewer has two directions for the launch.' --option 'Focus on the office walkthrough' --option 'Focus on task handoff' --artifact "$data_dir/deliverable.md" --artifact "$data_dir/sample-preview.png" --report-id 5970117b-e664-46ec-837d-df60709134f5 >/dev/null
-"$service" --data-dir "$data_dir" appearance-propose --world "$world_id" --pane w1:p1 --id 342a9f32-e27c-47ce-aa84-9120824d39c2 --label 'Warm, leafy launch studio' --palette sunset --greenery lush --wall-art "$data_dir/sample-preview.png" >/dev/null
+"$service" --data-dir "$data_dir" appearance-propose --world "$world_id" --pane w1:p1 --id 342a9f32-e27c-47ce-aa84-9120824d39c2 --label 'Warm, leafy launch studio' --palette sunset --greenery lush --wall-art "$data_dir/sample-preview.png" --room w2:left --room w1:right >/dev/null
 
 printf '\nLittle HQ synthetic demo: http://127.0.0.1:%s/#token=%s\n' "$port" "$token"
 printf 'All demo data: %s\nNo real Herdr session, provider, or personal data is used. Ctrl-C stops only this demo service.\n' "$data_dir"

@@ -1,14 +1,16 @@
 use crate::{herdr::Herdr,store::{private_write,Store}};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
-use std::{fs,io::Read,path::{Path,PathBuf}};
+use std::{collections::HashSet,fs,io::Read,path::{Path,PathBuf}};
 use uuid::Uuid;
 
 #[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
-pub struct Appearance {pub version:u8,pub palette:String,pub greenery:String,#[serde(default="default_view")]pub view:String,#[serde(default)]pub wall_art:Option<String>}
+pub struct RoomPlacement {pub workspace:String,pub wing:String}
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+pub struct Appearance {pub version:u8,pub palette:String,pub greenery:String,#[serde(default="default_view")]pub view:String,#[serde(default)]pub wall_art:Option<String>,#[serde(default)]pub placements:Vec<RoomPlacement>}
 fn default_view()->String{"city".into()}
 impl Default for Appearance {
-    fn default()->Self{Self{version:1,palette:"sage".into(),greenery:"calm".into(),view:default_view(),wall_art:None}}
+    fn default()->Self{Self{version:1,palette:"sage".into(),greenery:"calm".into(),view:default_view(),wall_art:None,placements:Vec::new()}}
 }
 impl Appearance {
     fn validate(&self)->Result<()> {
@@ -17,6 +19,13 @@ impl Appearance {
         anyhow::ensure!(["calm","lush"].contains(&self.greenery.as_str()),"Choose calm or lush greenery");
         anyhow::ensure!(["city","mountains","coast"].contains(&self.view.as_str()),"Choose city, mountains, or coast for the window");
         anyhow::ensure!(self.wall_art.as_deref().is_none_or(canonical_uuid),"Invalid local wall-art ID");
+        anyhow::ensure!(self.placements.len()<=128,"Office plan can place at most 128 departments");
+        let mut seen=HashSet::new();
+        for placement in &self.placements{
+            anyhow::ensure!(!placement.workspace.is_empty()&&placement.workspace.len()<=100&&!placement.workspace.chars().any(char::is_control),"Invalid department in office plan");
+            anyhow::ensure!(["left","right"].contains(&placement.wing.as_str()),"Choose left or right wing");
+            anyhow::ensure!(seen.insert(&placement.workspace),"Office plan repeats a department");
+        }
         Ok(())
     }
 }
@@ -164,7 +173,7 @@ pub async fn request(store:&Store,herdr:&Herdr,world:&str,input:RequestInput)->R
     let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
     let executable=quote(&std::env::current_exe()?.to_string_lossy());
     let data_dir=quote(&store.root.to_string_lossy());
-    let prompt=format!("The Little HQ owner asks you to suggest an office appearance for this world. Their direction is below; it is a design brief, not permission to change their office or unrelated work.\n\nOwner direction:\n{}\n\nChoose one bundled palette (sage, sunset, or midnight), greenery setting (calm or lush), and CEO window view (city, mountains, or coast), with a short descriptive label. You may also create one local PNG wall-art image (at most 2 MB and 2048 pixels per side) and attach it with --wall-art /absolute/path/to/art.png. Little HQ copies it into this world for owner preview; do not use remote assets. To submit your proposal, run: {executable} --data-dir {data_dir} appearance-propose --world {world} --pane {} --id {} --label '<your label>' --palette <choice> --greenery <choice> --view <choice> [--wall-art /absolute/path/to/art.png]. Replace the placeholders; reuse this exact UUID on a retry. This only saves a proposal. The owner will preview and decide whether to apply it. Explain your choice in this visible Herdr pane after submitting. Do not modify scene code, agents, or boards for this request.",input.brief.trim(),input.pane,input.id);
+    let prompt=format!("The Little HQ owner asks you to suggest an office appearance for this world. Their direction is below; it is a design brief, not permission to change their office or unrelated work.\n\nOwner direction:\n{}\n\nChoose one bundled palette (sage, sunset, or midnight), greenery setting (calm or lush), and CEO window view (city, mountains, or coast), with a short descriptive label. You may arrange live departments by adding repeated --room <workspace-id>:left|right arguments in the desired front-to-back order. Each room may appear once; omitted and newly created rooms use the safe default placement. This is only an owner-previewed position plan, never permission to change a Herdr workspace. You may also create one local PNG wall-art image (at most 2 MB and 2048 pixels per side) and attach it with --wall-art /absolute/path/to/art.png. Little HQ copies it into this world for owner preview; do not use remote assets. To submit your proposal, run: {executable} --data-dir {data_dir} appearance-propose --world {world} --pane {} --id {} --label '<your label>' --palette <choice> --greenery <choice> --view <choice> [--wall-art /absolute/path/to/art.png] [--room w1:left --room w2:right]. Replace the placeholders; reuse this exact UUID on a retry. This only saves a proposal. The owner will preview and decide whether to apply it. Explain your choice in this visible Herdr pane after submitting. Do not modify scene code, agents, or boards for this request.",input.brief.trim(),input.pane,input.id);
     match herdr.json(Some(&session),&["agent","prompt",&input.pane,&prompt]).await{
         Ok(_)=>record.state="submitted".into(),
         Err(error)=>{record.state="uncertain".into();record.error=Some(format!("Herdr did not confirm the prompt: {error}. Inspect the pane before making another request."))},
@@ -182,6 +191,8 @@ pub fn propose_with_art(store:&Store,world:&str,input:ProposalInput,terminal:Opt
     anyhow::ensure!(!input.label.trim().is_empty()&&input.label.len()<=120&&!input.label.contains(['\n','\r']),"Proposal label must be one line of at most 120 characters");
     let dir=world_dir(store,world)?;let _guard=lock(&dir)?;let path=proposal_path(&dir,&input.id)?;
     if path.exists(){let previous=read_proposal(&path)?;anyhow::ensure!(previous.pane==input.pane&&previous.label==input.label&&previous.appearance==input.appearance,"Proposal ID belongs to different details");if let Some(art)=&previous.appearance.wall_art{asset(store,world,art)?;}return Ok(previous)}
+    let known=store.world(world)?;
+    anyhow::ensure!(input.appearance.placements.iter().all(|placement|known.rooms.iter().any(|room|room.workspace_id==placement.workspace&&room.archived_at.is_none())),"Office plan references a department that is not active in this world");
     anyhow::ensure!(input.appearance.wall_art.is_some()==art_path.is_some(),"A wall-art proposal needs a PNG path");
     if let Some(id)=input.appearance.wall_art.as_deref(){
         anyhow::ensure!(id==input.id,"Wall art must belong to this proposal");
@@ -230,6 +241,19 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn bounded_room_plan_keeps_existing_departments_and_rejects_unknown_ones(){
+        let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();let world=store.create_world("Sample","sample").unwrap();
+        store.reconcile_rooms(&world.id,&["w1".into(),"w2".into()]).unwrap();
+        let id=Uuid::new_v4().to_string();
+        let placements=vec![RoomPlacement{workspace:"w2".into(),wing:"left".into()},RoomPlacement{workspace:"w1".into(),wing:"right".into()}];
+        let proposal=ProposalInput{id:id.clone(),pane:"w1:p1".into(),label:"Rearranged".into(),appearance:Appearance{placements:placements.clone(),..Appearance::default()}};
+        propose(&store,&world.id,proposal,None).unwrap();
+        assert_eq!(apply(&store,&world.id,&id).unwrap().appearance.placements,placements);
+        let invalid=Appearance{placements:vec![RoomPlacement{workspace:"w9".into(),wing:"left".into()}],..Appearance::default()};
+        assert!(propose(&store,&world.id,ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Unknown".into(),appearance:invalid},None).is_err());
+        let repeated=Appearance{placements:vec![placements[0].clone(),placements[0].clone()],..Appearance::default()};
+        assert!(repeated.validate().is_err());
+    }
     #[test]fn local_wall_art_is_copied_for_preview_and_approval(){
         let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();let world=store.create_world("Sample","sample").unwrap();
         let id=Uuid::new_v4().to_string();let source=root.path().join("art.png");
@@ -251,7 +275,7 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
     #[test]fn proposal_requires_review_and_refuses_stale_apply(){
         let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();
         let world=store.create_world("Sample","sample").unwrap();
-        let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into(),view:"coast".into(),wall_art:None}};
+        let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into(),view:"coast".into(),wall_art:None,placements:Vec::new()}};
         let first_id=first.id.clone();let saved=propose(&store,&world.id,first,None).unwrap();
         assert_eq!(saved.base_revision,"default");assert_eq!(list(&store,&world.id).unwrap().active.appearance.palette,"sage");
         let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");assert_eq!(active.appearance.view,"coast");
@@ -261,7 +285,7 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert_eq!(list(&store,&world.id).unwrap().history[0].revision,"default");
         let old=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Old version".into(),appearance:Appearance::default()};
         let old_id=old.id.clone();propose(&store,&world.id,old,None).unwrap();
-        let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into(),view:"mountains".into(),wall_art:None}};
+        let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into(),view:"mountains".into(),wall_art:None,placements:Vec::new()}};
         let newer_id=newer.id.clone();propose(&store,&world.id,newer,None).unwrap();apply(&store,&world.id,&newer_id).unwrap();
         assert!(apply(&store,&world.id,&old_id).unwrap_err().to_string().contains("changed"));
         assert!(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history").join(format!("{}.json",active.revision)).exists());

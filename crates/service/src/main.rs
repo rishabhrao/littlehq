@@ -34,7 +34,7 @@ struct Args {
     /// Send a planned Markdown task to an idle or finished agent pane.
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
     /// Submit a bounded office appearance proposal from a visible Herdr pane.
-    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String,#[arg(long)] wall_art:Option<PathBuf>},
+    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String,#[arg(long)] wall_art:Option<PathBuf>,#[arg(long="room")] rooms:Vec<String>},
 }
 #[derive(Clone)]
 struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>}
@@ -72,8 +72,9 @@ async fn main()->anyhow::Result<()> {
                 let result=assignments::assign(&store,&board::Boards::new(),&herdr,&world,&task,&pane).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
-            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view,wall_art}=>{
-                let input=appearance::ProposalInput{id:id.clone(),pane,label,appearance:appearance::Appearance{version:1,palette,greenery,view,wall_art:wall_art.as_ref().map(|_|id)}};
+            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view,wall_art,rooms}=>{
+                let placements=rooms.into_iter().map(|room|{let (workspace,wing)=room.rsplit_once(':').ok_or_else(||anyhow::anyhow!("Use --room <workspace-id>:left|right"))?;Ok(appearance::RoomPlacement{workspace:workspace.into(),wing:wing.into()})}).collect::<anyhow::Result<Vec<_>>>()?;
+                let input=appearance::ProposalInput{id:id.clone(),pane,label,appearance:appearance::Appearance{version:1,palette,greenery,view,wall_art:wall_art.as_ref().map(|_|id),placements}};
                 let result=verified_appearance_proposal(&store,&herdr,&world,input,wall_art.as_deref()).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
@@ -224,6 +225,8 @@ async fn verified_appearance_proposal(store:&Store,herdr:&herdr::Herdr,id:&str,i
         let world=store.world(id)?;let snapshot=herdr.snapshot(&world.session).await?;
         let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())).ok_or_else(||anyhow::anyhow!("Choose a live architect pane in this world"))?;
         let terminal=pane["terminal_id"].as_str().ok_or_else(||anyhow::anyhow!("Architect terminal missing"))?;
+        anyhow::ensure!(input.appearance.placements.iter().all(|placement|snapshot["workspaces"].as_array().is_some_and(|spaces|spaces.iter().any(|space|space["workspace_id"]==placement.workspace))),"Office plan references a department that is not live in this Herdr session");
+        store.reconcile_rooms(id,&workspace_ids(&snapshot))?;
         appearance::propose_with_art(store,id,input,Some(terminal),art_path)?
     };
     if saved.state=="pending"&&!saved.terminal.is_empty(){

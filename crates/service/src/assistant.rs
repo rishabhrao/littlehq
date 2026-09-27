@@ -67,10 +67,20 @@ impl Assistant {
             match appearance::list(store,&world.id){
                 Ok(styles)=>{
                     out.push_str(&format!("Approved office appearance: {} palette, {} greenery, {} window (revision {}).\n",styles.active.appearance.palette,styles.active.appearance.greenery,styles.active.appearance.view,styles.active.revision));
+                    if !styles.active.appearance.placements.is_empty(){
+                        let rooms=styles.active.appearance.placements.iter().take(12).map(|room|format!("{}: {}",room.workspace,room.wing)).collect::<Vec<_>>().join(", ");
+                        out.push_str(&format!("Approved department placement (ordered; unlisted rooms use the default layout): {rooms}{}\n",if styles.active.appearance.placements.len()>12{"; additional rooms are in the saved appearance"}else{""}));
+                    }
                     let pending:Vec<_>=styles.proposals.iter().filter(|proposal|proposal.state=="pending").collect();
                     if !pending.is_empty(){
                         out.push_str(&format!("Pending appearance proposals: {}. These are agent suggestions and need owner review; none changes the office until applied.\n",pending.len()));
-                        for proposal in pending.iter().take(10){out.push_str(&format!("- {} from pane {}: {} palette, {} greenery, {} window (proposal {})\n",proposal.label,proposal.pane,proposal.appearance.palette,proposal.appearance.greenery,proposal.appearance.view,proposal.id))}
+                        for proposal in pending.iter().take(10){
+                            out.push_str(&format!("- {} from pane {}: {} palette, {} greenery, {} window, {} planned department placements (proposal {})\n",proposal.label,proposal.pane,proposal.appearance.palette,proposal.appearance.greenery,proposal.appearance.view,proposal.appearance.placements.len(),proposal.id));
+                            if !proposal.appearance.placements.is_empty(){
+                                let rooms=proposal.appearance.placements.iter().take(12).map(|room|format!("{}: {}",room.workspace,room.wing)).collect::<Vec<_>>().join(", ");
+                                out.push_str(&format!("  Suggested order: {rooms}{}\n",if proposal.appearance.placements.len()>12{"; additional rooms are in the saved proposal"}else{""}));
+                            }
+                        }
                         if pending.len()>10{out.push_str("- More proposals are saved in Little HQ.\n")}
                     }
                     for request in &styles.requests{
