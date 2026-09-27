@@ -26,6 +26,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 The first desk poses now derive from Herdr's observed agent status: working agents reach toward the keyboard, idle agents hold a phone, finished agents lean back with feet up, and blocked agents slump with a visible marker. A pending or dismissed attention item moves the representative to the CEO door or department entrance instead of duplicating it at the desk. Ambient working motion follows `prefers-reduced-motion`; detailed status remains on the desk monitor and in the accessible roster. Failed and disconnected character treatments remain to do.
 
 When an assistant pane is configured, a small assistant figure appears in the CEO room and opens the existing assistant conversation on click. The top-bar Assistant button remains the direct keyboard path. Presence reflects configuration only, not a claim that the assistant is actively reading every agent turn; following the owner around the office is still a later interaction.
+The assistant panel refreshes the configured pane's live connection while open. Its saved configuration and local briefing remain visible through a Herdr outage; sending a message or opening the pane waits for a live connection.
 
 ## Accessibility and performance
 
