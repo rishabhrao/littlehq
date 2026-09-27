@@ -271,6 +271,15 @@ impl Store {
         let rows=statement.query_map([world],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,i64>(6)?,row.get::<_,String>(7)?,row.get::<_,String>(8)?,row.get::<_,Option<String>>(9)?,row.get::<_,Option<i64>>(10)?,row.get::<_,String>(11)?,row.get::<_,String>(12)?)))?;
         rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id,artifacts)=row?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary,"options":serde_json::from_str::<Vec<String>>(&options)?,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id,"artifacts":serde_json::from_str::<Vec<String>>(&artifacts)?}))}).collect()
     }
+    pub fn attention_artifact(&self,world:&str,item:&str,index:usize)->Result<String>{
+        self.world(world)?;
+        Uuid::parse_str(item).context("Invalid attention item ID")?;
+        anyhow::ensure!(index<4,"Artifact index is out of range");
+        let db=self.db.lock().unwrap();
+        let serialized:Option<String>=db.query_row("SELECT d.artifacts_json FROM attention a JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND a.id=?",params![world,item],|row|row.get(0)).optional()?;
+        let artifacts:Vec<String>=serde_json::from_str(&serialized.context("Attention report not found")?)?;
+        artifacts.get(index).cloned().context("Artifact not found")
+    }
     fn attention_rows(&self,world:&str,include_resolved:bool,limit:i64)->Result<Vec<Value>>{
         let db = self.db.lock().unwrap();
         let sql=if include_resolved {
@@ -419,9 +428,14 @@ mod tests {
         let report=store.report_attention_with_artifacts(&world.id,"term","w1:p1","review","Review card","Ready",&[],&key,Some("a1b2"),&artifacts).unwrap();
         assert_eq!(store.attention(&world.id).unwrap()[0]["artifacts"],json!(artifacts));
         assert_eq!(store.task_reports(&world.id).unwrap()[0]["artifacts"],json!(artifacts));
+        assert_eq!(store.attention_artifact(&world.id,report["id"].as_str().unwrap(),1).unwrap(),artifacts[1]);
+        let other=store.create_world("Other","other-lab").unwrap();
+        assert!(store.attention_artifact(&other.id,report["id"].as_str().unwrap(),1).is_err());
+        assert!(store.attention_artifact(&world.id,report["id"].as_str().unwrap(),2).is_err());
         assert!(store.report_attention_with_artifacts(&world.id,"term","w1:p1","review","Bad","Ready",&[],&Uuid::new_v4().to_string(),None,&["javascript:alert(1)".into()]).is_err());
         store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Accepted")).unwrap();
         assert_eq!(Store::open(temp.path().into()).unwrap().recent_attention(&world.id,1).unwrap()[0]["artifacts"],json!(artifacts));
+        assert_eq!(store.attention_artifact(&world.id,report["id"].as_str().unwrap(),1).unwrap(),artifacts[1]);
     }
     #[test] fn worlds_validate_and_do_not_duplicate_sessions() {
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();

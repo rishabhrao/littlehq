@@ -113,6 +113,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/task-reports",get(task_reports))
         .route("/worlds/{id}/attention/reports",axum::routing::post(report_attention))
         .route("/worlds/{id}/attention/{item}/revisions",get(attention_revisions))
+        .route("/worlds/{id}/attention/{item}/artifacts/{index}",get(attention_artifact_preview))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/board/paths",get(board_paths))
@@ -247,6 +248,22 @@ async fn attention_counts(State(app):State<App>)->ApiResult<Value>{Ok(Json(json!
 #[derive(Deserialize)]struct ReceptionQuery {#[serde(default)] q:String,#[serde(default)] offset:usize,#[serde(default)] history:bool}
 async fn reception(State(app):State<App>,Query(input):Query<ReceptionQuery>)->ApiResult<store::Reception>{Ok(Json(app.store.reception(&input.q,input.offset,50,input.history)?))}
 async fn attention_history(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{app.store.world(&id)?;Ok(Json(json!(app.store.recent_attention(&id,30)?)))}
+fn read_text_artifact(path:&str)->anyhow::Result<Value>{
+    anyhow::ensure!(path.starts_with('/'),"Only local file artifacts can be previewed");
+    let path=FilePath::new(path).canonicalize()?;
+    anyhow::ensure!(path.is_file(),"Artifact is not a regular file");
+    let file=std::fs::File::open(&path)?;
+    let mut bytes=Vec::new();file.take(200_001).read_to_end(&mut bytes)?;
+    anyhow::ensure!(bytes.len()<=200_000,"Artifact is too large for an office preview (200 KB maximum)");
+    let text=String::from_utf8(bytes)?;
+    anyhow::ensure!(!text.contains('\0'),"Artifact is not a text file");
+    Ok(json!({"path":path,"text":text}))
+}
+async fn attention_artifact_preview(State(app):State<App>,Path((id,item,index)):Path<(String,String,usize)>)->Result<Response,ApiError>{
+    let path=app.store.attention_artifact(&id,&item,index)?;
+    let preview=tokio::task::spawn_blocking(move||read_text_artifact(&path)).await??;
+    Ok(([(header::CACHE_CONTROL,"no-store")],Json(preview)).into_response())
+}
 async fn task_reports(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{Ok(Json(json!(app.store.task_reports(&id)?)))}
 async fn attention_revisions(State(app):State<App>,Path((id,item)):Path<(String,String)>)->ApiResult<Value>{Ok(Json(json!(app.store.attention_revisions(&id,&item)?)))}
 #[derive(Deserialize)]struct AttentionReport{report_id:String,pane:String,kind:String,title:String,summary:String,#[serde(default)]options:Vec<String>,#[serde(default)]artifacts:Vec<String>,#[serde(default)]task:Option<String>}
@@ -428,4 +445,16 @@ async fn observe_worlds(app:App){
         }
     }
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn exact_origins_and_tokens(){assert!(!origin_allowed("https://evil.example","http://127.0.0.1:43170"));assert!(!origin_allowed("http://127.0.0.1:43170.evil.example","http://127.0.0.1:43170"));assert!(constant_equal(b"abc",b"abc"));assert!(!constant_equal(b"abc",b"abd"));}}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn exact_origins_and_tokens(){assert!(!origin_allowed("https://evil.example","http://127.0.0.1:43170"));assert!(!origin_allowed("http://127.0.0.1:43170.evil.example","http://127.0.0.1:43170"));assert!(constant_equal(b"abc",b"abc"));assert!(!constant_equal(b"abc",b"abd"));}
+    #[test]fn text_artifact_preview_is_bounded_and_read_only(){
+        let temp=tempfile::tempdir().unwrap();let note=temp.path().join("deliverable.md");
+        std::fs::write(&note,"# Result\n\nReviewed.\n").unwrap();
+        assert_eq!(read_text_artifact(note.to_str().unwrap()).unwrap()["text"],"# Result\n\nReviewed.\n");
+        assert!(read_text_artifact("https://example.test/result.md").is_err());
+        assert!(read_text_artifact(temp.path().to_str().unwrap()).is_err());
+        std::fs::write(&note,vec![b'x';200_001]).unwrap();assert!(read_text_artifact(note.to_str().unwrap()).is_err());
+        std::fs::write(&note,[b'a',0,b'b']).unwrap();assert!(read_text_artifact(note.to_str().unwrap()).is_err());
+    }
+}
