@@ -17,7 +17,7 @@ pub struct World {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub archived_at:Option<u128>,#[serde(default)]pub handover:String,#[serde(default)]pub handover_updated_at:Option<u128>}
+pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub archived_at:Option<u128>,#[serde(default)]pub handover:String,#[serde(default)]pub handover_updated_at:Option<u128>,#[serde(default)]pub continued_from:Option<String>}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Observation {pub observed_at:u128,pub snapshot:Value}
@@ -122,7 +122,7 @@ impl Store {
         let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;let mut changed=false;
         for workspace_id in workspace_ids {
             anyhow::ensure!(!workspace_id.is_empty()&&workspace_id.len()<=100,"Invalid Herdr workspace ID");
-            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),archived_at:None,handover:String::new(),handover_updated_at:None});changed=true}
+            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),archived_at:None,handover:String::new(),handover_updated_at:None,continued_from:None});changed=true}
         }
         if changed{self.save_world(&world)?}
         Ok(world)
@@ -151,6 +151,16 @@ impl Store {
             room.handover_updated_at=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis());
             self.save_world(&world)?;
         }
+        Ok(world)
+    }
+    pub fn room_continuation(&self,id:&str,new_workspace:&str,source_workspace:&str)->Result<World>{
+        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        anyhow::ensure!(new_workspace!=source_workspace,"A department cannot continue itself");
+        let source=world.rooms.iter().find(|room|room.workspace_id==source_workspace).context("Archived source department not found")?;
+        anyhow::ensure!(source.archived_at.is_some()&&!source.handover.trim().is_empty(),"Source department needs an archived handover");
+        let room=world.rooms.iter_mut().find(|room|room.workspace_id==new_workspace).context("New department not found")?;
+        anyhow::ensure!(room.continued_from.as_deref().is_none_or(|prior|prior==source_workspace),"Department already continues another room");
+        if room.continued_from.is_none(){room.continued_from=Some(source_workspace.into());self.save_world(&world)?}
         Ok(world)
     }
     fn observation_path(&self,id:&str)->Result<PathBuf>{self.world(id)?;Ok(self.root.join("worlds").join(id).join("observation.json"))}
@@ -325,6 +335,17 @@ mod tests {
         let store=Store::open(temp.path().into()).unwrap();
         let restored=store.last_observation(&id).unwrap().unwrap();
         assert_eq!(restored.snapshot,first.snapshot);
+    }
+    #[test] fn continuation_keeps_archived_source_and_new_room_linked(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        store.reconcile_rooms(&world.id,&["old".into(),"new".into()]).unwrap();
+        assert!(store.room_continuation(&world.id,"new","old").is_err());
+        store.room_handover(&world.id,"old","Continue the review").unwrap();store.room_archive(&world.id,"old",true).unwrap();
+        store.room_continuation(&world.id,"new","old").unwrap();
+        let restored=Store::open(temp.path().into()).unwrap().world(&world.id).unwrap();
+        assert_eq!(restored.rooms.iter().find(|room|room.workspace_id=="new").unwrap().continued_from.as_deref(),Some("old"));
+        assert!(restored.rooms.iter().find(|room|room.workspace_id=="old").unwrap().archived_at.is_some());
+        assert!(store.room_continuation(&world.id,"old","new").is_err());
     }
     #[test] fn structured_report_enriches_automatic_alert_once(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
