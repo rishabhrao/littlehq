@@ -105,6 +105,15 @@ function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDas
  return <group position={position}>
  <Box position={[0,-.03,0]} size={[7,.1,4]} color="#8c9e94"/>
  <Box position={[0,.01,0]} size={[5.9,.015,3]} color="#647f76"/>
+ <group position={[-1.7,1.22,-1.94]}>
+  <Box position={[0,0,-.09]} size={[3.15,1.72,.04]} color="#9fc6d0"/>
+  <mesh position={[.92,.42,-.055]}><circleGeometry args={[.19,24]}/><meshBasicMaterial color="#f6e6bc"/></mesh>
+  {[-1.18,-.8,-.43,-.05,.34,.64,1.1].map((x,i)=><Box key={i} position={[x,-.52+(i%3)*.075,-.035]} size={[.28+i%2*.1,.4+(i%3)*.15,.025]} color={i%2?'#6e8f94':'#7ca2a5'}/>)}
+  <Box position={[0,.87,.015]} size={[3.32,.09,.12]} color="#e2e9df"/>
+  <Box position={[0,-.87,.015]} size={[3.32,.09,.12]} color="#e2e9df"/>
+  {[-1.63,0,1.63].map(x=><Box key={x} position={[x,0,.015]} size={[.08,1.78,.12]} color="#e2e9df"/>)}
+  <mesh position={[0,0,.025]}><planeGeometry args={[3.15,1.72]}/><meshPhysicalMaterial color="#d3f1ed" transparent opacity={.12} roughness={.08} depthWrite={false}/></mesh>
+ </group>
  <Box position={[0,.78,0]} size={[3.1,.13,1.15]} color="#9b785a"/>
  <Box position={[-1.2,.38,0]} size={[.22,.76,.8]} color="#243f3d"/><Box position={[1.2,.38,0]} size={[.22,.76,.8]} color="#243f3d"/>
  <group position={[0,0,-1]}>
@@ -122,7 +131,7 @@ function CEO({dnd,sleeping,position,snapshot,attention,history,boardCounts,onDas
  <group position={[2.05,1.17,-1.75]} onClick={event=>{event.stopPropagation();onDashboard()}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
   <Box position={[0,0,0]} size={[2.65,1.55,.09]} color="#1e3133"/>
   <Box position={[0,0,.052]} size={[2.48,1.38,.012]} color="#173e38"/>
-  <Text position={[-1.08,.53,.066]} anchorX="left" fontSize={.11} color="#a6d7b5">LIVE OFFICE</Text>
+  <Text position={[-1.08,.53,.066]} anchorX="left" fontSize={.11} color="#a6d7b5">{snapshot.demo?'SAMPLE OFFICE':'LIVE OFFICE'}</Text>
   <Text position={[-1.08,.24,.066]} anchorX="left" fontSize={.14} color="#ecf7e9">{working} WORKING   {finished} READY</Text>
   <Text position={[-1.08,-.04,.066]} anchorX="left" fontSize={.11} color={pending.length?'#f3c39c':'#c4d8c4'}>{pending.length} AT DOOR · {decisions} DECISIONS · {blockers} BLOCKED</Text>
   <Text position={[-1.08,-.29,.066]} anchorX="left" fontSize={.105} color={boardCounts?.warnings?'#f3c39c':'#a6d7b5'}>{boardCounts?boardCounts.warnings?`${boardCounts.warnings} BOARD WARNING${boardCounts.warnings===1?'':'S'} · OPEN BOARD`:`${boardCounts.planned} PLANNED   ${boardCounts.active} ACTIVE`:'BOARD UNAVAILABLE'}</Text>
@@ -163,7 +172,7 @@ export function Office({world,snapshot,attention,history,boardCounts,assistantCo
  const pendingTerminals=new Set(pending.map(item=>item.terminal));
  const parked=attention.filter(item=>item.state==='dismissed'&&!pendingTerminals.has(item.terminal)&&snapshot.panes.some(p=>p.terminal_id===item.terminal&&p.agent)).filter((item,index,items)=>items.findIndex(other=>other.terminal===item.terminal)===index);
  const away=new Set([...pending.slice(0,8),...parked.slice(0,12)].map(item=>item.terminal));
- const center=(layout.end-3)/2;const distance=Math.max(15,layout.end+10);
+ const center=(layout.end-3)/2;const distance=Math.max(14,layout.end+10);
  return <Canvas shadows frameloop={previewActive&&pageVisible?'always':'demand'} dpr={[1,1.7]} camera={{position:[distance*.65,distance*.7,center+distance*.95],fov:42}}><color attach="background" args={['#cbd4d0']}/><fog attach="fog" args={['#cbd4d0',45,100]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
  <Box position={[0,-.3,center+1.5]} size={[19,.4,Math.max(18,layout.end+10)]} color="#d5d5c8"/>
  {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter} onOpen={onWorkspace} away={away} previewTerminals={previewTerminals}/>)}
@@ -172,5 +181,5 @@ export function Office({world,snapshot,attention,history,boardCounts,assistantCo
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
  {assistantConnected&&<AssistantFigure position={[-2.25,0,layout.end+1.8]} onOpen={onAssistant}/>}
  <CEO dnd={world.dnd} sleeping={world.dnd&&world.away_mode==='sleep'} snapshot={snapshot} attention={attention} history={history} boardCounts={boardCounts} onDashboard={onDashboard} position={[0,0,layout.end+2.4]}/><ContactShadows position={[0,-.08,center]} opacity={.25} scale={Math.max(35,layout.end+12)} blur={2.5} far={10}/>
- </Suspense><OrbitControls makeDefault target={[0,0,center+1]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
+ </Suspense><OrbitControls makeDefault target={[0,0,center+2.4]} minDistance={7} maxDistance={Math.max(40,layout.end+24)} maxPolarAngle={Math.PI/2.2} enableDamping dampingFactor={.08}/></Canvas>
 }
