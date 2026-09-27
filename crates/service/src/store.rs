@@ -17,6 +17,9 @@ pub struct World {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RoomProfile {pub workspace_id:String,pub goal:String}
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Observation {pub observed_at:u128,pub snapshot:Value}
+
 pub struct Store { pub root: PathBuf, db: Mutex<Connection>, worlds: Mutex<()> }
 
 pub fn private_write(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -105,6 +108,22 @@ impl Store {
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         room.goal=goal.into();self.save_world(&world)?;Ok(world)
     }
+    fn observation_path(&self,id:&str)->Result<PathBuf>{self.world(id)?;Ok(self.root.join("worlds").join(id).join("observation.json"))}
+    pub fn last_observation(&self,id:&str)->Result<Option<Observation>>{
+        let path=self.observation_path(id)?;
+        if !path.is_file(){return Ok(None)}
+        Ok(Some(serde_json::from_slice(&fs::read(path)?)?))
+    }
+    pub fn save_observation(&self,id:&str,snapshot:&Value)->Result<Observation>{
+        let path=self.observation_path(id)?;
+        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis();
+        if let Ok(Some(previous))=self.last_observation(id) {
+            if previous.snapshot==*snapshot&&now.saturating_sub(previous.observed_at)<30_000{return Ok(previous)}
+        }
+        let observation=Observation{observed_at:now,snapshot:snapshot.clone()};
+        private_write(&path,&serde_json::to_vec(&observation)?)?;
+        Ok(observation)
+    }
     pub fn observe(&self, world: &str, agents: &[Value]) -> Result<()> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
@@ -165,5 +184,14 @@ mod tests {
         assert_eq!(reordered.rooms[0].goal,"Ship the office");
         drop(store);
         assert_eq!(Store::open(temp.path().into()).unwrap().world(&world.id).unwrap().rooms[0].goal,"Ship the office");
+    }
+    #[test] fn last_observation_survives_service_restart(){
+        let temp=tempfile::tempdir().unwrap();let id;let first;
+        {let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();id=world.id;
+         first=store.save_observation(&id,&json!({"panes":[{"pane_id":"w1:p1"}]})).unwrap();
+         assert_eq!(store.save_observation(&id,&first.snapshot).unwrap().observed_at,first.observed_at);}
+        let store=Store::open(temp.path().into()).unwrap();
+        let restored=store.last_observation(&id).unwrap().unwrap();
+        assert_eq!(restored.snapshot,first.snapshot);
     }
 }

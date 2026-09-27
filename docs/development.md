@@ -43,4 +43,4 @@ The maintainer's active implementation plan explicitly authorizes `cargo test --
 
 ## Data boundary
 
-Little HQ stores world JSON in `~/littlehq/worlds/<id>/world.json`, attention and observed agent states in `~/littlehq/state.sqlite`, and a local bearer token in `~/littlehq/auth.token`. The root can be changed via `LITTLEHQ_DATA_DIR`. The app never owns Herdr agent processes. Repository and private maintainer plans remain separate from runtime world data.
+Little HQ stores world JSON and a last-known Herdr observation in `~/littlehq/worlds/<id>/`, attention and observed agent states in `~/littlehq/state.sqlite`, and a local bearer token in `~/littlehq/auth.token`. The assistant briefing is at `~/littlehq/assistant/briefing.md`; it marks cached observations as stale during an outage. The root can be changed via `LITTLEHQ_DATA_DIR`. The app never owns Herdr agent processes. Repository and private maintainer plans remain separate from runtime world data.

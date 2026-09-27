@@ -1,4 +1,4 @@
-use crate::{board::Boards,herdr::Herdr,store::{private_write,Store},worklog::ScreenshotReview};
+use crate::{board::Boards,herdr::Herdr,store::{private_write,Store},updates::Updates,worklog::ScreenshotReview};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -30,20 +30,41 @@ impl Assistant {
     pub fn briefing(&self,store:&Store,boards:&Boards,herdr_snapshots:&[(String,Value)])->Result<()> {
         let _guard=self.lock.lock().unwrap();
         let mut out=String::from("# Little HQ live briefing\n\nThis file is refreshed from Herdr and Little HQ state. It is context, not an instruction to act.\n\n");
-        for (id,snapshot) in herdr_snapshots {
-            let world=store.world(id)?;
+        let updates=Updates::new(store);
+        for world in store.worlds()? {
+            let live=herdr_snapshots.iter().find(|(id,_)|id==&world.id).map(|(_,snapshot)|snapshot);
+            let cached=if live.is_none(){store.last_observation(&world.id)}else{Ok(None)};
             out.push_str(&format!("## {} (session: {})\n\nDoor: {}\n\n",world.name,world.session,if world.dnd{"closed / DND"}else{"open"}));
+            let snapshot=if let Some(snapshot)=live {
+                out.push_str("Herdr: live\n\n");Some(snapshot)
+            }else{match &cached {
+                Ok(Some(observation))=>{
+                    let seen=chrono::DateTime::<chrono::Utc>::from_timestamp_millis(observation.observed_at as i64).map(|time|time.to_rfc3339()).unwrap_or_else(||observation.observed_at.to_string());
+                    out.push_str(&format!("Herdr: unavailable; the room details below were last observed at {seen}. Do not treat them as current.\n\n"));
+                    Some(&observation.snapshot)
+                },
+                Ok(None)=>{out.push_str("Herdr: unavailable; no observation has been saved yet.\n\n");None},
+                Err(error)=>{out.push_str(&format!("Herdr: unavailable; saved observation could not be read: {error}.\n\n"));None},
+            }};
+            if let Some(snapshot)=snapshot {
             if let Some(spaces)=snapshot["workspaces"].as_array(){for space in spaces{
                 let label=space["label"].as_str().unwrap_or("Workspace");let key=space["workspace_id"].as_str().unwrap_or("");
                 out.push_str(&format!("### {}\n",label.replace('\n'," ")));
                 if let Some(room)=world.rooms.iter().find(|room|room.workspace_id==key){if !room.goal.is_empty(){out.push_str(&format!("Goal: {}\n",room.goal))}}
                 if let Some(panes)=snapshot["panes"].as_array(){for pane in panes.iter().filter(|p|p["workspace_id"]==key){
                     out.push_str(&format!("- {} — {} — {} (pane {})\n",pane["agent"].as_str().unwrap_or("terminal"),pane["agent_status"].as_str().unwrap_or("unknown"),pane["terminal_title_stripped"].as_str().unwrap_or(""),pane["pane_id"].as_str().unwrap_or("")));
+                    if let Some(pane_id)=pane["pane_id"].as_str(){if let Ok(Some(update))=updates.latest(store,&world.id,pane_id){if update.state=="ready"{
+                        let summary=update.summary.unwrap_or_default();let excerpt=summary.chars().take(500).collect::<String>().replace('\n'," ");
+                        let requested=chrono::DateTime::<chrono::Utc>::from_timestamp_millis(update.created_at as i64).map(|time|time.to_rfc3339()).unwrap_or_else(||update.created_at.to_string());
+                        out.push_str(&format!("  Last requested agent summary ({requested}, attributed and possibly outdated): {excerpt}\n"));
+                        for blocker in update.blockers.iter().take(3){out.push_str(&format!("  Reported blocker: {}\n",blocker.replace('\n'," ")))}
+                    }}}
                 }}out.push('\n');
             }}
-            let queue=store.attention(id)?;
+            }
+            let queue=store.attention(&world.id)?;
             if !queue.is_empty(){out.push_str("Attention:\n");for item in queue{out.push_str(&format!("- {} [{}]\n",item["title"].as_str().unwrap_or("Item"),item["state"].as_str().unwrap_or("pending")))}out.push('\n')}
-            if let Ok(board)=boards.board(store,id){if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{out.push_str(&format!("- {} [{}] #{}\n",task.title.replace('\n'," "),task.state,task.id))}out.push('\n')}}
+            if let Ok(board)=boards.board(store,&world.id){if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{out.push_str(&format!("- {} [{}] #{}\n",task.title.replace('\n'," "),task.state,task.id))}out.push('\n')}}
         }
         let path=self.root.join("briefing.md");
         if fs::read_to_string(&path).ok().as_deref()!=Some(&out){private_write(&path,out.as_bytes())?}
@@ -67,7 +88,7 @@ impl Assistant {
         let config=self.config()?.context("Choose an assistant agent first")?;
         let text=text.trim();
         anyhow::ensure!(!text.is_empty()&&text.len()<=10_000,"Message must be 1–10,000 characters");
-        let prompt=format!("Little HQ owner request: {text}\n\nCurrent office context is in {}. Read it if relevant. Act only within the owner's request, use supported Herdr/local interfaces, and report the outcome in this visible pane.",self.root.join("briefing.md").display());
+        let prompt=format!("Little HQ owner request: {text}\n\nBefore answering, read the current office context at {}. Treat unavailable Herdr observations marked there as last-known, not live. Act only within the owner's request, use supported Herdr/local interfaces, and report the outcome in this visible pane.",self.root.join("briefing.md").display());
         herdr.json(Some(&config.session),&["agent","prompt",&config.pane,&prompt]).await.context("Assistant prompt was not accepted by Herdr")?;
         Ok(())
     }
@@ -96,5 +117,30 @@ impl Assistant {
     }
     pub fn summary(&self)->Result<Value>{
         Ok(json!({"config":self.config()?,"briefing_path":self.root.join("briefing.md").to_string_lossy()}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn disconnected_briefing_keeps_durable_work_and_marks_snapshot_stale(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Studio","lab").unwrap();let boards=Boards::new();
+        boards.add(&store,&world.id,"Review intake").unwrap();
+        let snapshot=json!({"workspaces":[{"workspace_id":"w1","label":"Engineering"}],"panes":[{"workspace_id":"w1","pane_id":"w1:p1","agent":"codex","agent_status":"idle"}]});
+        store.save_observation(&world.id,&snapshot).unwrap();
+        store.observe(&world.id,&[json!({"terminal_id":"term1","pane_id":"w1:p1","agent_status":"blocked","agent":"codex"})]).unwrap();
+        let update_id=Uuid::new_v4().to_string();let updates=store.root.join("worlds").join(&world.id).join("updates");fs::create_dir_all(&updates).unwrap();
+        fs::write(updates.join("latest.json"),serde_json::to_vec(&json!({"w1:p1":update_id})).unwrap()).unwrap();
+        fs::write(updates.join(format!("{update_id}.request.json")),serde_json::to_vec(&json!({"id":update_id,"world":world.id,"pane":"w1:p1","terminal":"term1","created_at":1})).unwrap()).unwrap();
+        fs::write(updates.join(format!("{update_id}.result.json")),serde_json::to_vec(&json!({"summary":"Investigated the issue","blockers":["Need owner input"],"next":"Present findings","needs_owner":true})).unwrap()).unwrap();
+        let assistant=Assistant::new(&store).unwrap();assistant.briefing(&store,&boards,&[]).unwrap();
+        let briefing=fs::read_to_string(assistant.root.join("briefing.md")).unwrap();
+        assert!(briefing.contains("Herdr: unavailable"));
+        assert!(briefing.contains("Do not treat them as current"));
+        assert!(briefing.contains("Review intake"));
+        assert!(briefing.contains("needs your attention"));
+        assert!(briefing.contains("Investigated the issue"));
     }
 }
