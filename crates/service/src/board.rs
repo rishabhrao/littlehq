@@ -21,8 +21,11 @@ impl Boards {
     pub fn board(&self,store:&Store,world:&str)->Result<Board>{
         let _guard=self.lock.lock().unwrap();
         let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
-        let mut tasks=parse(&Self::read(&path,&Self::template(store,world)?)?);
-        tasks.extend(parse(&Self::read(&archive,Self::archive_template())?));
+        let active=Self::read(&path,&Self::template(store,world)?)?;
+        let completed=Self::read(&archive,Self::archive_template())?;
+        let mut tasks=parse(&active);
+        tasks.extend(parse(&completed));
+        ensure_unique_ids(&tasks)?;
         Ok(Board{path:path.to_string_lossy().into_owned(),archive_path:archive.to_string_lossy().into_owned(),tasks})
     }
     pub fn add(&self,store:&Store,world:&str,title:&str)->Result<Task>{
@@ -37,6 +40,7 @@ impl Boards {
         let previous=Self::read(&path,&Self::template(store,world)?)?;
         let archived=Self::read(&archive,Self::archive_template())?;
         let existing:Vec<Task>=parse(&previous).into_iter().chain(parse(&archived)).collect();
+        ensure_unique_ids(&existing)?;
         if let Some(source_key)=source_key {
             if let Some(task)=existing.iter().find(|t|t.notes.lines().find(|line|!line.trim().is_empty()).is_some_and(|line|line.trim()==source_key)) {
                 return Ok(Task{id:task.id.clone(),title:task.title.clone(),state:task.state.clone(),notes:task.notes.clone()})
@@ -60,6 +64,7 @@ impl Boards {
         let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
         let active=Self::read(&path,&Self::template(store,world)?)?;
         let completed=Self::read(&archive,Self::archive_template())?;
+        ensure_unique_ids(&parse(&active).into_iter().chain(parse(&completed)).collect::<Vec<_>>())?;
         let (target,previous)=if parse(&active).iter().any(|task|task.id==id){(path,active)}else if parse(&completed).iter().any(|task|task.id==id){(archive,completed)}else{anyhow::bail!("Task not found")};
         if let Some(existing)=parse(&previous).into_iter().find(|task|task.id==id&&task.notes.lines().any(|line|line.trim()==source)){return Ok(existing)}
         let (_,block,_)=extract_block(&previous,id)?;
@@ -76,6 +81,7 @@ impl Boards {
         let path=Self::path(store,world)?;let archive=Self::archive_path(store,world)?;
         let original=Self::read(&path,&Self::template(store,world)?)?;
         let archived=Self::read(&archive,Self::archive_template())?;
+        ensure_unique_ids(&parse(&original).into_iter().chain(parse(&archived)).collect::<Vec<_>>())?;
         let (source_path,source,target_path,target)=if parse(&original).iter().any(|t|t.id==id){
             (&path,&original,if state=="completed"{&archive}else{&path},if state=="completed"{&archived}else{&original})
         }else{(&archive,&archived,if state=="completed"{&archive}else{&path},if state=="completed"{&archived}else{&original})};
@@ -99,6 +105,11 @@ impl Boards {
         }
         Ok(Task{id:id.into(),title,state:state.into(),notes:String::new()})
     }
+}
+fn ensure_unique_ids(tasks:&[Task])->Result<()> {
+    let mut seen=std::collections::HashSet::new();
+    for task in tasks {anyhow::ensure!(seen.insert(&task.id),"Duplicate task ID #{} in the Markdown board; inspect Backlog.md and Backlog.completed.md before changing tasks",task.id)}
+    Ok(())
 }
 fn extract_id(line:&str)->Option<String>{line.split('🔗').nth(1)?.split_whitespace().next().map(str::to_owned)}
 fn parse(source:&str)->Vec<Task>{
@@ -176,5 +187,18 @@ fn save_if_unchanged(path:&PathBuf,previous:&str,next:&str)->Result<()> {
         boards.link_source(&store,&world.id,&task.id,source,"#1").unwrap();
         let board=boards.board(&store,&world.id).unwrap();assert_eq!(board.tasks.len(),1);
         assert_eq!(board.tasks[0].notes.matches(source).count(),1);assert_eq!(board.tasks[0].state,"completed");
+    }
+    #[test]fn duplicate_task_ids_fail_without_changing_either_file(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Test","lab").unwrap();let boards=Boards::new();
+        let task=boards.add(&store,&world.id,"Review evidence").unwrap();
+        let active=Boards::path(&store,&world.id).unwrap();let archive=Boards::archive_path(&store,&world.id).unwrap();
+        let original=fs::read_to_string(&active).unwrap();
+        let duplicate=format!("# Completed work\n\n## Completed\n\n- [x] Review evidence\n  🗂 hqrt 🔗 {}\n",task.id);
+        fs::write(&archive,&duplicate).unwrap();
+        let error=boards.board(&store,&world.id).err().unwrap().to_string();assert!(error.contains("Duplicate task ID"));
+        assert!(boards.move_task(&store,&world.id,&task.id,"completed").is_err());
+        assert!(boards.add(&store,&world.id,"Another task").is_err());
+        assert_eq!(fs::read_to_string(active).unwrap(),original);
+        assert_eq!(fs::read_to_string(archive).unwrap(),duplicate);
     }
 }
