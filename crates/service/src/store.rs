@@ -24,6 +24,8 @@ pub struct Observation {pub observed_at:u128,pub snapshot:Value}
 
 #[derive(Clone,Default,Serialize)]
 pub struct AttentionCount {pub pending:i64,pub parked:i64}
+#[derive(Serialize)]
+pub struct Reception {pub items:Vec<Value>,pub total:usize}
 
 pub struct Store { pub root: PathBuf, db: Mutex<Connection>, worlds: Mutex<()> }
 
@@ -221,6 +223,23 @@ impl Store {
         for row in rows{let (world,count)=row?;if counts.contains_key(&world){counts.insert(world,count);}}
         Ok(counts)
     }
+    pub fn reception(&self)->Result<Reception>{
+        let mut items=Vec::new();
+        for world in self.worlds()?{
+            for mut item in self.attention(&world.id)?{
+                item["world_id"]=json!(world.id);item["world_name"]=json!(world.name);
+                items.push(item);
+            }
+        }
+        let total=items.len();
+        let rank=|item:&Value|{
+            let state=if item["state"].as_str()==Some("pending"){0}else{1};
+            let kind=match item["kind"].as_str().unwrap_or(""){"decision"|"blocked"=>0,"review"=>1,"done"=>2,_=>3};
+            (state,kind,item["created"].as_i64().unwrap_or(i64::MAX))
+        };
+        items.sort_by_key(rank);items.truncate(100);
+        Ok(Reception{items,total})
+    }
     pub fn recent_attention(&self,world:&str,limit:usize)->Result<Vec<Value>>{
         anyhow::ensure!(limit<=100,"Attention history limit is too large");
         self.attention_rows(world,true,limit as i64)
@@ -324,6 +343,18 @@ mod tests {
         assert_eq!((counts[&second.id].pending,counts[&second.id].parked),(0,0));
         store.attention_state(&first.id,pending["id"].as_str().unwrap(),"resolved",Some("Done")).unwrap();
         let counts=store.attention_counts().unwrap();assert_eq!((counts[&first.id].pending,counts[&first.id].parked),(0,1));
+    }
+    #[test] fn reception_orders_pending_before_parked_across_worlds(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let first=store.create_world("First","one").unwrap();let second=store.create_world("Second","two").unwrap();
+        let parked=store.report_attention(&first.id,"term1","w1:p1","decision","Parked choice","Later",&[],&Uuid::new_v4().to_string(),None).unwrap();
+        store.attention_state(&first.id,parked["id"].as_str().unwrap(),"dismissed",None).unwrap();
+        let active=store.report_attention(&second.id,"term2","w1:p2","review","Review now","Ready",&[],&Uuid::new_v4().to_string(),None).unwrap();
+        let reception=store.reception().unwrap();assert_eq!(reception.total,2);
+        assert_eq!(reception.items[0]["id"],active["id"]);assert_eq!(reception.items[0]["world_name"],"Second");
+        assert_eq!(reception.items[1]["id"],parked["id"]);assert_eq!(reception.items[1]["world_id"],first.id);
+        store.attention_state(&second.id,active["id"].as_str().unwrap(),"resolved",Some("Accepted")).unwrap();
+        assert_eq!(store.reception().unwrap().total,1);
     }
     #[test] fn worlds_validate_and_do_not_duplicate_sessions() {
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
