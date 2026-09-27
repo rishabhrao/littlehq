@@ -172,7 +172,7 @@ impl Boards {
         }else{(&archive,&archived,if state=="completed"{&archive}else{&path},if state=="completed"{&archived}else{&original})};
         if let Some(expected)=expected {
             let current=parse(source).into_iter().find(|task|task.id==id).context("Task not found")?;
-            anyhow::ensure!(current.state==expected,"Task changed from {expected} to {}; refresh before assigning it",current.state);
+            anyhow::ensure!(current.state==expected,"Task changed from {expected} to {}; refresh before moving it",current.state);
         }
         let (mut removed,mut block,title)=extract_block(source,id)?;
         let marker=match state {"planned"=>"- [ ] ","in_progress"=>"- [/] ",_=>"- [x] "};

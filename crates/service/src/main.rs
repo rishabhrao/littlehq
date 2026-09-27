@@ -302,8 +302,11 @@ async fn link_intake_draft(State(app):State<App>,Path((world,intake,draft)):Path
     app.boards.link_source(&app.store,&world,&input.task_id,&assistant::draft_source(&intake,id),&labels)?;
     Ok(Json(app.assistant.review(&app.store,&app.boards,&world,&intake)?))
 }
-#[derive(Deserialize)]struct MoveTask{state:String}
-async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{Ok(Json(app.boards.move_task(&app.store,&id,&task,&input.state)?))}
+#[derive(Deserialize)]struct MoveTask{state:String,expected_state:Option<String>}
+async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{
+    let changed=if let Some(expected)=input.expected_state.as_deref(){app.boards.move_task_if_state(&app.store,&id,&task,expected,&input.state)?}else{app.boards.move_task(&app.store,&id,&task,&input.state)?};
+    Ok(Json(changed))
+}
 #[derive(Deserialize)]struct AssignTask{pane:String}
 async fn assign_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<AssignTask>)->ApiResult<assignments::Assignment>{let _guard=app.agent_action_lock.lock().await;Ok(Json(assignments::assign(&app.store,&app.boards,&app.herdr,&id,&task,&input.pane).await?))}
 async fn assignments(State(app):State<App>,Path(id):Path<String>)->ApiResult<Vec<assignments::Assignment>>{Ok(Json(assignments::list(&app.store,&id)?))}
