@@ -157,6 +157,7 @@ async fn main()->anyhow::Result<()> {
         .route("/assistant/briefing",get(assistant_briefing))
         .route("/assistant/authority",get(assistant_authority).put(save_assistant_authority))
         .route("/assistant/ledger",get(assistant_ledger))
+        .route("/worlds/{id}/panes/{pane}/interrupt",axum::routing::post(interrupt_pane))
         .route("/assistant/memory",get(assistant_memory).put(save_assistant_memory))
         .route("/assistant/message",axum::routing::post(assistant_message))
         .route("/assistant/intakes",axum::routing::post(assistant_intake))
@@ -436,6 +437,15 @@ async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotT
 }
 async fn assistant_summary(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.assistant.summary()?))}
 async fn assistant_briefing(State(app):State<App>)->ApiResult<Value>{Ok(Json(json!({"path":app.store.root.join("assistant/briefing.md"),"text":app.assistant.briefing_text()?})))}
+// Owner-clicked Ctrl-C to a live agent pane: stops the current turn, never kills the process.
+async fn interrupt_pane(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<Value>{
+    let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;
+    let found=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|item|item["pane_id"]==pane.as_str())).cloned().ok_or_else(||anyhow::anyhow!("That pane is not live in this office"))?;
+    let name=found["agent"].as_str().unwrap_or("terminal").to_owned();
+    let result=app.herdr.run(Some(&world.session),&["pane","send-keys",&pane,"C-c"]).await;
+    let _=ledger::record(&app.store,"owner","interrupt",&id,&format!("Sent Ctrl-C to {name} in pane {pane}"),if result.is_ok(){"sent"}else{"failed"});
+    result?;Ok(Json(json!({"sent":true})))
+}
 async fn assistant_authority(State(app):State<App>)->ApiResult<ledger::Authority>{Ok(Json(ledger::authority(&app.store)?))}
 async fn save_assistant_authority(State(app):State<App>,Json(input):Json<ledger::Authority>)->ApiResult<ledger::Authority>{Ok(Json(ledger::set_authority(&app.store,input)?))}
 async fn assistant_ledger(State(app):State<App>)->ApiResult<Vec<ledger::Entry>>{Ok(Json(ledger::list(&app.store,200)?))}

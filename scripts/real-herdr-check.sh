@@ -38,4 +38,14 @@ console.log(ok?'PASS: typed through Little HQ into a real Herdr pane and read th
 ws.close();process.exit(ok?0:1);
 JS
 "$wrapper" --session lhq-check pane read "$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/worlds/$world/snapshot" | jq -r '.snapshot.panes[0].pane_id')" 2>/dev/null | LC_ALL=C grep -a -q LITTLEHQ_PROOF_42 && echo "PASS: Herdr's own pane buffer shows the command output"
+pane_id=$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/worlds/$world/snapshot" | jq -r '.snapshot.panes[0].pane_id')
+"$wrapper" --session lhq-check pane send-text "$pane_id" 'sleep 300; echo NOT_INTERRUPTED' && "$wrapper" --session lhq-check pane send-keys "$pane_id" Enter
+sleep 1
+curl -fsS -X POST -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/worlds/$world/panes/$pane_id/interrupt" >/dev/null
+sleep 1
+"$wrapper" --session lhq-check pane send-text "$pane_id" 'echo STILL_ALIVE_$((2+2))' && "$wrapper" --session lhq-check pane send-keys "$pane_id" Enter
+sleep 1
+buffer=$("$wrapper" --session lhq-check pane read "$pane_id" 2>/dev/null | LC_ALL=C tr -cd '[:print:]\n')
+if grep -q STILL_ALIVE_4 <<<"$buffer" && ! grep -q '^NOT_INTERRUPTED' <<<"$buffer"; then echo "PASS: owner interrupt stopped the running command and the shell kept running"; else echo "FAIL: interrupt"; exit 1; fi
+curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$port/api/assistant/ledger" | jq -e '.[0].action=="interrupt"' >/dev/null && echo "PASS: interrupt recorded in the decision ledger"
 echo "Evidence kept in $root"

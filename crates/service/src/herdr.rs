@@ -24,6 +24,11 @@ impl Herdr {
         anyhow::ensure!(output.status.success(), "Herdr: {}", String::from_utf8_lossy(&output.stderr).chars().take(1200).collect::<String>());
         Ok(serde_json::from_slice(&output.stdout).context("Invalid Herdr JSON")?)
     }
+    pub async fn run(&self, session: Option<&str>, args: &[&str]) -> Result<()> {
+        let output=tokio::time::timeout(Duration::from_secs(8), self.command(session).args(args).stdin(Stdio::null()).output()).await.context("Herdr command timed out")??;
+        anyhow::ensure!(output.status.success(), "Herdr: {}", String::from_utf8_lossy(&output.stderr).chars().take(1200).collect::<String>());
+        Ok(())
+    }
     pub async fn snapshot(&self, session:&str)->Result<Value> {
         let output=self.json(Some(session), &["api","snapshot"]).await?;
         let snapshot=output.get("result").and_then(|r|r.get("snapshot")).cloned().context("Herdr snapshot missing")?;

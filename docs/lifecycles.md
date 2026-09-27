@@ -19,7 +19,7 @@ Status: describes the current implementation (2026-09-28). Proposals are marked 
 ## Lifecycles
 
 - **Department**: observed (appears in a Herdr snapshot) → saved profile (goal, role, point person) → optionally archived (hidden from the floor, workers untouched) → restored, or continued by a new hire that references the archived profile and handover. Removing a Herdr workspace never deletes the profile.
-- **Worker**: Herdr reports status (`working`, `idle`, `done`, `blocked`, `waiting`, `unknown`). Little HQ never infers progress beyond that status. Stopping or killing Herdr workers is not implemented; it remains a direct owner action in Herdr.
+- **Worker**: Herdr reports status (`working`, `idle`, `done`, `blocked`, `waiting`, `unknown`). Little HQ never infers progress beyond that status. The owner can **interrupt** a worker from its desk glance (a confirmed Ctrl-C through Herdr, recorded in the decision ledger); the process keeps running. Killing workers or closing panes is not implemented and remains a direct owner action in Herdr.
 - **Attention**: `pending` (at the CEO door) → `dismissed` (waiting by the department entrance, still open) → `resolved` (with an optional note and revision history). Resolving is separate from accepting a board card as done.
 - **Board card**: Planned → In Progress (on assignment) → reported complete (an attention item) → accepted done by the owner. Deletion is a separate explicit action.
 - **Observation**: the latest successful snapshot is saved as `observation.json`; when Herdr is unreachable the office shows it as a labelled last observation, never as live.
