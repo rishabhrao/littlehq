@@ -12,6 +12,7 @@ pub struct HireInput {
     #[serde(default)] pub continue_from: Option<String>,
     pub name: String,
     pub kind: String,
+    #[serde(default)] pub role: Option<String>,
     pub cwd: String,
     pub goal: String,
     pub task: String,
@@ -69,6 +70,7 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     }
     anyhow::ensure!(input.name.len()<=32&&input.name.chars().next().is_some_and(|c|c.is_ascii_lowercase())&&input.name.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c=='_'||c=='-'),"Agent name must be 1–32 lowercase letters, digits, hyphens or underscores, starting with a letter");
     anyhow::ensure!(["codex","claude"].contains(&input.kind.as_str()),"Choose Codex or Claude");
+    anyhow::ensure!(input.role.as_deref().is_none_or(|role|role=="architect"),"Unsupported agent role");
     anyhow::ensure!(!input.task.trim().is_empty()&&input.task.len()<=20_000,"Task must be 1–20,000 characters");
     anyhow::ensure!(input.goal.trim().len()<=240&&!input.goal.contains(['\n','\r']),"Goal must be one line of at most 240 characters");
     let cwd=PathBuf::from(&input.cwd).canonicalize().context("Working directory does not exist")?;
@@ -77,6 +79,10 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     let snapshot=herdr.snapshot(&world.session).await?;
     anyhow::ensure!(!snapshot["agents"].as_array().is_some_and(|agents|agents.iter().any(|agent|agent["name"]==input.name)),"Agent name is already in use");
     let new_room=input.workspace.as_deref().is_none_or(str::is_empty);
+    if input.role.as_deref()==Some("architect"){
+        anyhow::ensure!(new_room&&input.continue_from.is_none(),"An architect needs a new dedicated department");
+        anyhow::ensure!(!world.rooms.iter().any(|room|room.role.as_deref()==Some("architect")&&room.archived_at.is_none()),"This world already has an active architect department");
+    }
     let continuation=if let Some(source_id)=input.continue_from.as_deref(){
         anyhow::ensure!(new_room,"A continuation needs a new department");
         let source=world.rooms.iter().find(|room|room.workspace_id==source_id).context("Archived source department not found")?;
@@ -111,13 +117,18 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     };
     receipt.workspace_id=Some(workspace_id.clone());receipt.pane_id=Some(pane_id.clone());receipt.state="layout_created".into();save(&path,&receipt)?;
     store.reconcile_rooms(world_id,&[workspace_id.clone()])?;
-    if new_room {store.room_goal(world_id,&workspace_id,&input.goal)?;if let Some(source)=&continuation{store.room_continuation(world_id,&workspace_id,&source.workspace_id)?;}}
+    if new_room {store.room_goal(world_id,&workspace_id,&input.goal)?;if let Some(role)=input.role.as_deref(){store.room_role(world_id,&workspace_id,role)?;}if let Some(source)=&continuation{store.room_continuation(world_id,&workspace_id,&source.workspace_id)?;}}
     herdr.json_timeout(Some(&world.session),&["agent","start",&input.name,"--kind",&input.kind,"--pane",&pane_id],Duration::from_secs(90)).await
         .with_context(||format!("Workspace {workspace_id}, pane {pane_id} were created, but the agent did not start; inspect the shell pane before retrying"))?;
     receipt.state="agent_started".into();save(&path,&receipt)?;
     let goal=store.world(world_id)?.rooms.into_iter().find(|room|room.workspace_id==workspace_id).map(|room|room.goal).unwrap_or_default();
     let mut task=if goal.is_empty(){input.task.clone()}else{format!("Department goal: {goal}\n\nFirst task:\n{}",input.task.trim())};
     if let Some(source)=continuation {task=format!("This is a new worker continuing archived Little HQ department {}. Inspect the project before acting; do not assume the previous agent process or conversation was resumed.\n\nOwner handover:\n{}\n\n{task}",source.workspace_id,source.handover)}
+    if input.role.as_deref()==Some("architect"){
+        let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
+        let executable=quote(&std::env::current_exe()?.to_string_lossy());let data_dir=quote(&store.root.to_string_lossy());
+        task.push_str(&format!("\n\nYour Little HQ role is the office architect. You have a visible Herdr pane in a dedicated department. To propose a bounded look for owner preview, run {executable} --data-dir {data_dir} appearance-propose --world {world_id} --pane {pane_id} --id <new-UUID> --label '<short description>' --palette sage|sunset|midnight --greenery calm|lush. Choose one palette and one greenery value, not the pipe-separated list. Reuse the UUID on retries. This saves a proposal but does not apply it; only the owner can approve it. Keep identities, terminal connections, and boards untouched for cosmetic work. Explain your design in your visible pane."));
+    }
     let prompt=format!("{task}\n\n{}",report_guide(store,world_id,&pane_id)?);
     herdr.json(Some(&world.session),&["agent","prompt",&input.name,&prompt]).await
         .with_context(||format!("Agent {} started in pane {pane_id}, but the task was not submitted; visit the pane to continue",input.name))?;
@@ -129,11 +140,27 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
 mod tests {
     use super::*;
     #[tokio::test]
+    async fn architect_hire_creates_a_tagged_room_and_sends_proposal_guide(){
+        use std::os::unix::fs::PermissionsExt;
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        let world=store.create_world("Studio","lab").unwrap();let log=temp.path().join("architect-prompt.txt");
+        let fake=temp.path().join("fake-herdr");
+        let script=format!("#!/bin/sh\nif [ \"$1\" = '--session' ]; then shift 2; fi\ncase \"$1 $2\" in\n 'api snapshot') printf '%s\\n' '{{\"result\":{{\"snapshot\":{{\"agents\":[],\"workspaces\":[],\"panes\":[]}}}}}}';;\n 'workspace create') printf '%s\\n' '{{\"result\":{{\"workspace\":{{\"workspace_id\":\"w2\"}},\"root_pane\":{{\"pane_id\":\"w2:p1\"}}}}}}';;\n 'agent start') printf '%s\\n' '{{}}';;\n 'agent prompt') printf '%s\\n' \"$*\" > '{}'; printf '%s\\n' '{{}}';;\n *) exit 1;;\nesac\n",log.display());
+        fs::write(&fake,script).unwrap();fs::set_permissions(&fake,fs::Permissions::from_mode(0o700)).unwrap();
+        let herdr=Herdr{binary:fake.to_string_lossy().into(),config:None,state:None};
+        let input=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,continue_from:None,name:"architect".into(),kind:"codex".into(),role:Some("architect".into()),cwd:temp.path().to_string_lossy().into(),goal:"Design this office".into(),task:"Propose a look".into()};
+        let result=hire(&store,&herdr,&world.id,input).await.unwrap();
+        assert_eq!(result.pane_id,"w2:p1");
+        assert_eq!(store.world(&world.id).unwrap().rooms[0].role.as_deref(),Some("architect"));
+        let prompt=fs::read_to_string(log).unwrap();
+        assert!(prompt.contains("appearance-propose")&&prompt.contains("--pane w2:p1")&&prompt.contains("owner preview"));
+    }
+    #[tokio::test]
     async fn completed_hire_replay_does_not_call_herdr(){
         let temp=tempfile::tempdir().unwrap();
         let store=Store::open(temp.path().into()).unwrap();
         let world=store.create_world("Test","lab").unwrap();
-        let input=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,continue_from:None,name:"engineer".into(),kind:"codex".into(),cwd:"/tmp".into(),goal:"Test goal".into(),task:"Test task".into()};
+        let input=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,continue_from:None,name:"engineer".into(),kind:"codex".into(),role:None,cwd:"/tmp".into(),goal:"Test goal".into(),task:"Test task".into()};
         let path=receipt_path(&store,&world.id,&input.request_id).unwrap();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         save(&path,&Receipt{input:input.clone(),state:"prompt_submitted".into(),workspace_id:Some("w2".into()),pane_id:Some("w2:p1".into())}).unwrap();
@@ -148,7 +175,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
         let world=store.create_world("Test","lab").unwrap();
-        let first=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,continue_from:None,name:"engineer".into(),kind:"codex".into(),cwd:temp.path().to_string_lossy().into(),goal:"Test goal".into(),task:"Test task".into()};
+        let first=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,continue_from:None,name:"engineer".into(),kind:"codex".into(),role:None,cwd:temp.path().to_string_lossy().into(),goal:"Test goal".into(),task:"Test task".into()};
         let path=receipt_path(&store,&world.id,&first.request_id).unwrap();fs::create_dir_all(path.parent().unwrap()).unwrap();
         save(&path,&Receipt{input:first.clone(),state:"prompt_submitted".into(),workspace_id:Some("w2".into()),pane_id:Some("w2:p1".into())}).unwrap();
         let fake=temp.path().join("fake-herdr");fs::write(&fake,"#!/bin/sh\nprintf '%s\\n' '{\"result\":{\"snapshot\":{\"agents\":[],\"workspaces\":[]}}}'\n").unwrap();

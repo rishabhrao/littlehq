@@ -30,7 +30,7 @@ struct Args {
     /// Send an attributed attention item from a local Herdr agent pane.
     Report {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] kind:String,#[arg(long)] title:String,#[arg(long)] summary:String,#[arg(long="option")] options:Vec<String>,#[arg(long="artifact")] artifacts:Vec<String>,#[arg(long)] task:Option<String>,#[arg(long)] report_id:Option<String>},
     /// Hire a worker for a direct owner request, with a reusable request ID.
-    Hire {#[arg(long)] world:String,#[arg(long)] request_id:String,#[arg(long)] workspace:Option<String>,#[arg(long)] continue_from:Option<String>,#[arg(long)] name:String,#[arg(long,default_value="codex")] kind:String,#[arg(long)] cwd:String,#[arg(long,default_value="")] goal:String,#[arg(long)] task:String},
+    Hire {#[arg(long)] world:String,#[arg(long)] request_id:String,#[arg(long)] workspace:Option<String>,#[arg(long)] continue_from:Option<String>,#[arg(long)] name:String,#[arg(long,default_value="codex")] kind:String,#[arg(long)] role:Option<String>,#[arg(long)] cwd:String,#[arg(long,default_value="")] goal:String,#[arg(long)] task:String},
     /// Send a planned Markdown task to an idle or finished agent pane.
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
     /// Submit a bounded office appearance proposal from a visible Herdr pane.
@@ -64,8 +64,8 @@ async fn main()->anyhow::Result<()> {
                 let result=verified_report(&store,&herdr,&world,&AttentionReport{report_id,pane,kind,title,summary,options,artifacts,task}).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
-            CliCommand::Hire{world,request_id,workspace,continue_from,name,kind,cwd,goal,task}=>{
-                let result=staff::hire(&store,&herdr,&world,staff::HireInput{request_id,workspace,continue_from,name,kind,cwd,goal,task}).await?;
+            CliCommand::Hire{world,request_id,workspace,continue_from,name,kind,role,cwd,goal,task}=>{
+                let result=staff::hire(&store,&herdr,&world,staff::HireInput{request_id,workspace,continue_from,name,kind,role,cwd,goal,task}).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
             CliCommand::Assign{world,task,pane}=>{

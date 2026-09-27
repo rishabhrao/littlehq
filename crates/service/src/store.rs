@@ -17,7 +17,7 @@ pub struct World {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub archived_at:Option<u128>,#[serde(default)]pub handover:String,#[serde(default)]pub handover_updated_at:Option<u128>,#[serde(default)]pub continued_from:Option<String>,#[serde(default)]pub lead_pane:Option<String>}
+pub struct RoomProfile {pub workspace_id:String,pub goal:String,#[serde(default)]pub role:Option<String>,#[serde(default)]pub archived_at:Option<u128>,#[serde(default)]pub handover:String,#[serde(default)]pub handover_updated_at:Option<u128>,#[serde(default)]pub continued_from:Option<String>,#[serde(default)]pub lead_pane:Option<String>}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Observation {pub observed_at:u128,pub snapshot:Value}
@@ -132,7 +132,7 @@ impl Store {
         let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;let mut changed=false;
         for workspace_id in workspace_ids {
             anyhow::ensure!(!workspace_id.is_empty()&&workspace_id.len()<=100,"Invalid Herdr workspace ID");
-            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),archived_at:None,handover:String::new(),handover_updated_at:None,continued_from:None,lead_pane:None});changed=true}
+            if !world.rooms.iter().any(|room|room.workspace_id==*workspace_id){world.rooms.push(RoomProfile{workspace_id:workspace_id.clone(),goal:String::new(),role:None,archived_at:None,handover:String::new(),handover_updated_at:None,continued_from:None,lead_pane:None});changed=true}
         }
         if changed{self.save_world(&world)?}
         Ok(world)
@@ -144,6 +144,14 @@ impl Store {
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         room.goal=goal.into();self.save_world(&world)?;Ok(world)
     }
+    pub fn room_role(&self,id:&str,workspace_id:&str,role:&str)->Result<World>{
+        let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        anyhow::ensure!(role=="architect","Unsupported department role");
+        anyhow::ensure!(!world.rooms.iter().any(|room|room.role.as_deref()==Some(role)&&room.workspace_id!=workspace_id&&room.archived_at.is_none()),"This world already has an active architect department");
+        let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
+        anyhow::ensure!(room.role.as_deref().is_none_or(|previous|previous==role),"Department already has another role");
+        room.role=Some(role.into());self.save_world(&world)?;Ok(world)
+    }
     pub fn room_lead(&self,id:&str,workspace_id:&str,pane:Option<&str>)->Result<World>{
         let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
         anyhow::ensure!(pane.is_none_or(|value|!value.is_empty()&&value.len()<=100),"Invalid point-person pane");
@@ -152,6 +160,9 @@ impl Store {
     }
     pub fn room_archive(&self,id:&str,workspace_id:&str,archived:bool)->Result<World>{
         let _guard=self.worlds.lock().unwrap();let mut world=self.world(id)?;
+        if !archived&&world.rooms.iter().any(|room|room.workspace_id==workspace_id&&room.role.as_deref()==Some("architect")){
+            anyhow::ensure!(!world.rooms.iter().any(|room|room.workspace_id!=workspace_id&&room.role.as_deref()==Some("architect")&&room.archived_at.is_none()),"This world already has an active architect department");
+        }
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         if archived&&room.archived_at.is_none(){room.archived_at=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis())}
         if !archived{room.archived_at=None}
@@ -334,6 +345,20 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn architect_department_survives_restart_and_archival(){
+        let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().into()).unwrap();
+        let world=store.create_world("Studio","test").unwrap();
+        store.reconcile_rooms(&world.id,&["w1".into(),"w2".into()]).unwrap();
+        store.room_role(&world.id,"w1","architect").unwrap();
+        assert!(store.room_role(&world.id,"w2","architect").is_err());
+        store.room_archive(&world.id,"w1",true).unwrap();
+        store.room_role(&world.id,"w2","architect").unwrap();
+        assert!(store.room_archive(&world.id,"w1",false).is_err());
+        drop(store);
+        let restored=Store::open(root.path().into()).unwrap().world(&world.id).unwrap();
+        assert_eq!(restored.rooms.iter().filter(|room|room.role.as_deref()==Some("architect")).count(),2);
+        assert!(restored.rooms.iter().find(|room|room.workspace_id=="w1").unwrap().archived_at.is_some());
+    }
     #[test] fn attention_survives_dismissal_and_reopen() {
         let temp = tempfile::tempdir().unwrap();
         let id;
