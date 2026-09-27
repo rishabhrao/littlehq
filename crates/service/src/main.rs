@@ -122,6 +122,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worklog/jobs/{id}",get(worklog_job))
         .route("/worklog/screenshot",get(worklog_screenshot))
         .route("/assistant",get(assistant_summary).put(configure_assistant))
+        .route("/assistant/memory",get(assistant_memory).put(save_assistant_memory))
         .route("/assistant/message",axum::routing::post(assistant_message))
         .route("/assistant/intakes",axum::routing::post(assistant_intake))
         .route("/assistant/intakes/recent",get(recent_intakes))
@@ -325,6 +326,9 @@ async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotT
     Ok(([(header::CONTENT_TYPE,mime),(header::CACHE_CONTROL,"no-store")],bytes).into_response())
 }
 async fn assistant_summary(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.assistant.summary()?))}
+async fn assistant_memory(State(app):State<App>)->ApiResult<Value>{Ok(Json(json!({"path":app.store.root.join("assistant/memory.md"),"text":app.assistant.memory()?})))}
+#[derive(Deserialize)]struct AssistantMemoryUpdate{expected:String,text:String}
+async fn save_assistant_memory(State(app):State<App>,Json(input):Json<AssistantMemoryUpdate>)->ApiResult<Value>{Ok(Json(json!({"path":app.store.root.join("assistant/memory.md"),"text":app.assistant.save_memory(&input.expected,&input.text)?})))}
 #[derive(Deserialize)]struct AssistantMessage{text:String}
 async fn assistant_message(State(app):State<App>,Json(input):Json<AssistantMessage>)->ApiResult<Value>{app.assistant.message(&app.herdr,&input.text).await?;Ok(Json(json!({"submitted":true})))}
 #[derive(Deserialize)]struct AssistantChoice{session:String,pane:String}
