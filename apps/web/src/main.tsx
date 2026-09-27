@@ -17,6 +17,7 @@ const Office=React.lazy(()=>import('./Office').then(module=>({default:module.Off
 type Session={name:string;running:boolean};
 type TaskLink={id:string;title:string;pane:string;assigned_at:number};
 type BoardTask={id:string;title:string;state:string};
+type AttentionCount={pending:number;parked:number};
 const storageKey='littlehq.world';
 function App(){
  const [connected,setConnected]=useState(Boolean(token()));
@@ -28,6 +29,7 @@ function App(){
  const [sceneState,setSceneState]=useState<'loading'|'live'|'disconnected'>('loading');
  const [lastObserved,setLastObserved]=useState<number|null>(null);
  const [attention,setAttention]=useState<Attention[]>([]);
+ const [worldAttentionCounts,setWorldAttentionCounts]=useState<Record<string,AttentionCount>>({});
  const [attentionHistory,setAttentionHistory]=useState<Attention[]>([]);
  const [awayDigest,setAwayDigest]=useState<{since:number;items:Attention[];total:number}|null>(null);
  const [historyOpen,setHistoryOpen]=useState(false);
@@ -84,6 +86,7 @@ function App(){
  const refreshAssistant=useCallback(async()=>{try{const info=await api<{config:unknown|null}>('/assistant');setAssistantConnected(Boolean(info.config))}catch{setAssistantConnected(false)}},[]);
  useEffect(()=>{refresh()},[refresh,connected]);
  useEffect(()=>{if(connected)refreshAssistant()},[connected,refreshAssistant]);
+ useEffect(()=>{if(!connected)return;let active=true;const load=()=>api<Record<string,AttentionCount>>('/attention/world-counts').then(counts=>{if(active)setWorldAttentionCounts(counts)}).catch(()=>{});load();const timer=setInterval(load,10000);return()=>{active=false;clearInterval(timer)}},[connected]);
  useEffect(()=>{if(sceneState==='disconnected')setSelectedWorkspace(null)},[sceneState]);
  useEffect(()=>{if(sceneState!=='disconnected'||!worldId)return;let active=true;api<{observed_at:number;snapshot:Snapshot}|null>(`/worlds/${worldId}/observation`).then(saved=>{if(active&&saved){setLastSnapshot(saved.snapshot);setLastObserved(saved.observed_at)}}).catch(()=>{});return()=>{active=false}},[sceneState,worldId]);
  useEffect(()=>{if(!worldId||!connected)return;let active=true;let inFlight=false;
@@ -132,7 +135,7 @@ function App(){
  ];
  return <main className="app">
   <aside className="rail"><div className="logo"><span className="logo-mark"><Layers3 size={20}/></span><div><strong>littlehq</strong><small>YOUR LIVING OFFICE</small></div></div>
-   <div className="rail-label">YOUR WORLDS</div><nav className="world-list">{worlds.map(w=><button key={w.id} className={'world-link '+(worldId===w.id?'selected':'')} onClick={()=>switchWorld(w.id)}><span className="world-symbol"><BriefcaseBusiness size={16}/></span><span><b>{w.name}</b><small>{w.session}</small></span>{worldId===w.id&&<ChevronRight size={15}/>}</button>)}</nav>
+   <div className="rail-label">YOUR WORLDS</div><nav className="world-list">{worlds.map(w=>{const count=worldAttentionCounts[w.id];const waiting=(count?.pending||0)+(count?.parked||0);return <button key={w.id} className={'world-link '+(worldId===w.id?'selected':'')} onClick={()=>switchWorld(w.id)}><span className="world-symbol"><BriefcaseBusiness size={16}/></span><span><b>{w.name}</b><small>{w.session}</small></span>{waiting>0&&<span className={'world-alert-count '+(count.pending?'urgent':'parked')} title={`${count.pending} at your door, ${count.parked} waiting`}>{waiting}</span>}{worldId===w.id&&<ChevronRight size={15}/>}</button>})}</nav>
    <button className="new-world" onClick={()=>setAdding(true)}><Plus size={17}/> Add a world</button>
    <div className="rail-bottom"><div className="connection"><span className={'pulse '+(error?'bad':'')}/>{error?'Connection needs attention':'Connected to Herdr'}</div><p>Sessions and agents keep running even when Little HQ closes.</p></div>
   </aside>
