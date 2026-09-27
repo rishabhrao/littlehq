@@ -21,6 +21,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 - Passive desk previews say when they are paused, including desks beyond the 12-preview budget. Opening any desk still connects to its actual terminal. Hidden app pages and full work surfaces suspend passive previews, so a background office does not keep capturing terminal frames.
 - Every asynchronous action needs visible progress, a terminal outcome, and recovery where possible.
 - Recent Worklog clip starts remain visible from saved local receipts if browser storage is cleared. A confirmed job can resume status polling; an unconfirmed start shows its range and asks the owner to inspect Worklog before another attempt.
+- Recent Worklog reviews show the first saved actionable and proposal count, with an explicit invalid-result state, so the owner can find a conversation among several reviews without relying on timestamps alone.
 - Reopening a closed CEO door or waking from a chair nap gives a brief, skimmable list of new unresolved requests before the full queue. Switching between away modes keeps the original away start. Returning changes availability, not the state of any request.
 
 ## Motion and personality

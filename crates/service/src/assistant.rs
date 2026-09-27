@@ -12,7 +12,7 @@ use uuid::Uuid;
 #[derive(Clone,Serialize,Deserialize)]pub struct ReviewMatch {pub task_id:String,pub title:String,pub state:String,pub reason:String}
 #[derive(Clone,Serialize,Deserialize)]pub struct ReviewDraft {pub draft_id:String,pub numbers:Vec<u32>,pub title:String,pub details:String,pub selected:bool,#[serde(default)]pub added:bool,#[serde(default)]pub linked_task_id:Option<String>,#[serde(default)]pub matches:Vec<ReviewMatch>}
 #[derive(Serialize,Deserialize)]pub struct Review {pub drafts:Vec<ReviewDraft>}
-#[derive(Serialize)]pub struct RecentIntake {pub id:String,pub state:String,pub created_at:u128}
+#[derive(Serialize)]pub struct RecentIntake {pub id:String,pub state:String,pub created_at:u128,pub summary:Option<String>,pub actionable_count:Option<usize>}
 pub fn draft_source(intake:&str,draft:Uuid)->String {format!("Source: [Worklog intake](../../assistant/intakes/{intake}/source.md) · Draft: {draft}")}
 fn title_words(title:&str)->HashSet<String>{title.split(|c:char|!c.is_alphanumeric()).map(str::to_lowercase).filter(|w|w.len()>2&&!matches!(w.as_str(),"the"|"and"|"for"|"with"|"from"|"task"|"work")).collect()}
 pub struct Assistant {root:PathBuf,lock:Mutex<()>}
@@ -225,9 +225,16 @@ impl Assistant {
                 let delivery=entry.path().join("delivery.json");
                 if delivery.is_file()&&fs::read(&delivery).ok().and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok()).is_some_and(|data|data["state"]=="submitted"){"waiting"}else{"uncertain"}
             };
-            found.push(RecentIntake{id,state:state.into(),created_at});
+            found.push(RecentIntake{id,state:state.into(),created_at,summary:None,actionable_count:None});
         }
-        found.sort_by(|a,b|b.created_at.cmp(&a.created_at));found.truncate(20);Ok(found)
+        found.sort_by(|a,b|b.created_at.cmp(&a.created_at));found.truncate(20);
+        for item in &mut found{if item.state=="ready"{
+            match self.intake(&item.id){
+                Ok(intake)=>{item.summary=intake.actionables.first().map(|action|action.title.clone());item.actionable_count=Some(intake.actionables.len());},
+                Err(_)=>item.state="invalid".into(),
+            }
+        }}
+        Ok(found)
     }
     fn review_path(&self,store:&Store,world:&str,intake:&str)->Result<PathBuf>{
         store.world(world)?;self.intake_source(intake)?;
@@ -317,7 +324,10 @@ mod tests {
         assert_eq!(fs::read_to_string(&calls).unwrap(),"prompt\nprompt\n");
         fs::write(assistant.root.join("intakes").join(&uncertain).join("actionables.json"),r#"{"actionables":[{"number":1,"title":"Follow up","details":"Context"}]}"#).unwrap();
         assert_eq!(assistant.intake(&uncertain).unwrap().state,"ready");
-        assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==uncertain).unwrap().state,"ready");
+        let recent=assistant.recent_intakes().unwrap();let row=recent.iter().find(|intake|intake.id==uncertain).unwrap();
+        assert_eq!(row.state,"ready");assert_eq!(row.summary.as_deref(),Some("Follow up"));assert_eq!(row.actionable_count,Some(1));
+        fs::write(assistant.root.join("intakes").join(&uncertain).join("actionables.json"),"not json").unwrap();
+        assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==uncertain).unwrap().state,"invalid");
     }
     #[test]
     fn owner_memory_survives_restart_and_rejects_stale_save(){
