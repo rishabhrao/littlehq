@@ -12,6 +12,7 @@ pub struct World {
     pub session: String,
     #[serde(default)] pub dnd: bool,
     #[serde(default)] pub dnd_since: Option<u128>,
+    #[serde(default)] pub away_mode: Option<String>,
     #[serde(default)] pub rooms: Vec<RoomProfile>,
 }
 
@@ -98,7 +99,7 @@ impl Store {
         anyhow::ensure!(!name.trim().is_empty() && name.len() <= 100, "World name must be 1–100 characters");
         anyhow::ensure!(!session.is_empty() && session.len() <= 100 && !session.starts_with('-') && session.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)), "Invalid session name");
         anyhow::ensure!(!self.worlds()?.iter().any(|w| w.session == session), "This session already has a world");
-        let world = World { id: Uuid::new_v4().to_string(), name: name.trim().into(), session: session.into(), dnd: false, dnd_since:None, rooms:Vec::new() };
+        let world = World { id: Uuid::new_v4().to_string(), name: name.trim().into(), session: session.into(), dnd: false, dnd_since:None, away_mode:None, rooms:Vec::new() };
         fs::create_dir_all(self.root.join("worlds").join(&world.id))?;
         self.save_world(&world)?;
         Ok(world)
@@ -107,11 +108,13 @@ impl Store {
         let path = self.root.join("worlds").join(&world.id).join("world.json");
         private_write(&path, &serde_json::to_vec_pretty(world)?)
     }
-    pub fn dnd(&self, id: &str, enabled: bool) -> Result<World> {
+    pub fn dnd(&self, id: &str, enabled: bool, mode: Option<&str>) -> Result<World> {
         let _guard = self.worlds.lock().unwrap();
         let mut world = self.world(id)?;
+        if enabled {anyhow::ensure!(mode.is_none_or(|value|["door","sleep"].contains(&value)),"Invalid away mode")}
         if enabled && !world.dnd {world.dnd_since=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis())}
         world.dnd = enabled;
+        world.away_mode=if enabled {Some(mode.unwrap_or("door").into())}else{None};
         self.save_world(&world)?;
         Ok(world)
     }
@@ -274,9 +277,13 @@ mod tests {
     }
     #[test] fn dnd_keeps_away_start_for_return_briefing(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
-        let closed=store.dnd(&world.id,true).unwrap();let started=closed.dnd_since.unwrap();
-        assert_eq!(store.dnd(&world.id,true).unwrap().dnd_since,Some(started));
-        assert_eq!(store.dnd(&world.id,false).unwrap().dnd_since,Some(started));
+        let closed=store.dnd(&world.id,true,Some("door")).unwrap();let started=closed.dnd_since.unwrap();
+        let sleeping=store.dnd(&world.id,true,Some("sleep")).unwrap();
+        assert_eq!(sleeping.dnd_since,Some(started));assert_eq!(sleeping.away_mode.as_deref(),Some("sleep"));
+        assert_eq!(Store::open(temp.path().into()).unwrap().world(&world.id).unwrap().away_mode.as_deref(),Some("sleep"));
+        assert!(store.dnd(&world.id,true,Some("invalid")).is_err());
+        let back=store.dnd(&world.id,false,None).unwrap();
+        assert_eq!(back.dnd_since,Some(started));assert_eq!(back.away_mode,None);
         assert!(!Store::open(temp.path().into()).unwrap().world(&world.id).unwrap().dnd);
     }
     #[test] fn rooms_keep_identity_and_goal_when_snapshot_order_changes(){

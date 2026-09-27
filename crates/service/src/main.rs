@@ -161,8 +161,8 @@ async fn create_world(State(app):State<App>,Json(input):Json<NewWorld>)->ApiResu
 }
 async fn snapshot(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;let world=app.store.reconcile_rooms(&id,&workspace_ids(&snapshot))?;app.store.save_observation(&id,&snapshot)?;Ok(Json(json!({"world":world,"snapshot":snapshot,"observed_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()})))}
 fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array().map(|spaces|spaces.iter().filter_map(|space|space["workspace_id"].as_str().map(str::to_owned)).collect()).unwrap_or_default()}
-#[derive(Deserialize)]struct Dnd{enabled:bool}
-async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)->ApiResult<World>{Ok(Json(app.store.dnd(&id,input.enabled)?))}
+#[derive(Deserialize)]struct Dnd{enabled:bool,mode:Option<String>}
+async fn dnd(State(app):State<App>,Path(id):Path<String>,Json(input):Json<Dnd>)->ApiResult<World>{Ok(Json(app.store.dnd(&id,input.enabled,input.mode.as_deref())?))}
 #[derive(Deserialize)]struct RoomGoal{goal:String}
 async fn room_goal(State(app):State<App>,Path((id,workspace)):Path<(String,String)>,Json(input):Json<RoomGoal>)->ApiResult<World>{Ok(Json(app.store.room_goal(&id,&workspace,&input.goal)?))}
 #[derive(Deserialize)]struct RoomHandover{handover:String}
