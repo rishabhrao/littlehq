@@ -95,6 +95,7 @@ async fn main()->anyhow::Result<()> {
         .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/appearance",get(appearance_listing))
+        .route("/worlds/{id}/appearance/requests",axum::routing::post(appearance_request))
         .route("/worlds/{id}/appearance/restore",axum::routing::post(appearance_restore))
         .route("/worlds/{id}/appearance/proposals/{proposal}/apply",axum::routing::post(appearance_apply))
         .route("/worlds/{id}/appearance/proposals/{proposal}/reject",axum::routing::post(appearance_reject))
@@ -199,6 +200,7 @@ async fn create_world(State(app):State<App>,Json(input):Json<NewWorld>)->ApiResu
 }
 async fn snapshot(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;let world=app.store.reconcile_rooms(&id,&workspace_ids(&snapshot))?;app.store.save_observation(&id,&snapshot)?;Ok(Json(json!({"world":world,"snapshot":snapshot,"observed_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()})))}
 async fn appearance_listing(State(app):State<App>,Path(id):Path<String>)->ApiResult<appearance::Listing>{Ok(Json(appearance::list(&app.store,&id)?))}
+async fn appearance_request(State(app):State<App>,Path(id):Path<String>,Json(input):Json<appearance::RequestInput>)->ApiResult<appearance::Request>{let _guard=app.agent_action_lock.lock().await;Ok(Json(appearance::request(&app.store,&app.herdr,&id,input).await?))}
 async fn appearance_restore(State(app):State<App>,Path(id):Path<String>,Json(input):Json<appearance::RestoreInput>)->ApiResult<appearance::Active>{Ok(Json(appearance::restore(&app.store,&id,input)?))}
 async fn appearance_apply(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Active>{Ok(Json(appearance::apply(&app.store,&id,&proposal)?))}
 async fn appearance_reject(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Proposal>{Ok(Json(appearance::reject(&app.store,&id,&proposal)?))}

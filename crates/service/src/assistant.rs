@@ -69,6 +69,11 @@ impl Assistant {
                         for proposal in pending.iter().take(10){out.push_str(&format!("- {} from pane {}: {} palette, {} greenery (proposal {})\n",proposal.label,proposal.pane,proposal.appearance.palette,proposal.appearance.greenery,proposal.id))}
                         if pending.len()>10{out.push_str("- More proposals are saved in Little HQ.\n")}
                     }
+                    for request in &styles.requests{
+                        if !styles.proposals.iter().any(|proposal|proposal.id==request.input.id){
+                            out.push_str(&format!("Appearance request to pane {}: {} (request {}, delivery {}; this is not an approved look).\n",request.input.pane,request.input.brief.chars().take(180).collect::<String>().replace('\n'," "),request.input.id,request.state));
+                        }
+                    }
                     out.push('\n');
                 },
                 Err(error)=>out.push_str(&format!("Office appearance unavailable: {error}.\n\n")),

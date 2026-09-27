@@ -1,25 +1,31 @@
 import {useEffect,useState} from 'react';
-import {api,ActiveAppearance,AppearanceProposal,AppearanceStyle} from './api';
+import {api,ActiveAppearance,AppearanceProposal,AppearanceStyle,Pane} from './api';
 
-type Listing={active:ActiveAppearance;proposals:AppearanceProposal[];history:ActiveAppearance[]};
+type AppearanceRequest={input:{id:string;pane:string;brief:string};state:'prepared'|'submitted'|'uncertain';created_at:number;error:string|null};
+type Listing={active:ActiveAppearance;proposals:AppearanceProposal[];history:ActiveAppearance[];requests:AppearanceRequest[]};
 const paletteNames={sage:'Sage',sunset:'Sunset',midnight:'Midnight'};
 const paletteColors={sage:['#8c9e94','#bbc6c9','#78916a'],sunset:['#c69a7d','#ead2b9','#ad765b'],midnight:['#536976','#8195a0','#455f66']};
 
-export function AppearancePanel({world,onClose,onPreview,onApplied}:{world:string;onClose:()=>void;onPreview:(style:AppearanceStyle|null)=>void;onApplied:(active:ActiveAppearance)=>void}){
+export function AppearancePanel({world,panes,onClose,onPreview,onApplied}:{world:string;panes:Pane[];onClose:()=>void;onPreview:(style:AppearanceStyle|null)=>void;onApplied:(active:ActiveAppearance)=>void}){
  const [data,setData]=useState<Listing|null>(null);const [selected,setSelected]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');
+ const [requestId,setRequestId]=useState(()=>crypto.randomUUID());const [requestPane,setRequestPane]=useState('');const [brief,setBrief]=useState('');const [requestNotice,setRequestNotice]=useState('');
  const load=async()=>{try{setData(await api<Listing>(`/worlds/${world}/appearance`));setError('')}catch(e){setError((e as Error).message)}};
  useEffect(()=>{load();const timer=setInterval(load,5000);return()=>clearInterval(timer)},[world]);
  const close=()=>{onPreview(null);onClose()};
  const preview=(key:string,style:AppearanceStyle)=>{const next=selected===key?null:key;setSelected(next);onPreview(next?style:null)};
  const decide=async(proposal:AppearanceProposal,action:'apply'|'reject')=>{setBusy(true);setError('');try{const result=await api<ActiveAppearance|AppearanceProposal>(`/worlds/${world}/appearance/proposals/${proposal.id}/${action}`,'POST');if(action==='apply')onApplied(result as ActiveAppearance);if(selected===`proposal:${proposal.id}`){setSelected(null);onPreview(null)}await load()}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
  const restore=async(previous:ActiveAppearance)=>{if(!data)return;setBusy(true);setError('');try{const active=await api<ActiveAppearance>(`/worlds/${world}/appearance/restore`,'POST',{revision:previous.revision,expected_revision:data.active.revision});onApplied(active);setSelected(null);onPreview(null);await load()}catch(e){setError((e as Error).message);await load()}finally{setBusy(false)}};
+ const ask=async()=>{if(!requestPane||!brief.trim())return;setBusy(true);setError('');setRequestNotice('');try{const result=await api<AppearanceRequest>(`/worlds/${world}/appearance/requests`,'POST',{id:requestId,pane:requestPane,brief:brief.trim()});setRequestNotice(result.state==='submitted'?'Request sent. The agent will work in its visible Herdr pane; its proposal will appear here when submitted.':result.error||'Prompt delivery is uncertain. Inspect the pane before trying again.');if(result.state==='submitted'){setRequestId(crypto.randomUUID());setBrief('')}await load()}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
  const active=data?.active.appearance;const pending=data?.proposals.filter(item=>item.state==='pending')||[];
+ const eligible=panes.filter(pane=>pane.agent&&['idle','done'].includes(pane.agent_status));
  return <div className={'modal-shade '+(selected?'appearance-previewing':'')} onMouseDown={event=>event.target===event.currentTarget&&close()}><section className="modal appearance-panel" role="dialog" aria-modal={!selected} aria-label="Office appearance proposals">
   <button className="modal-close" aria-label="Close appearance proposals" onClick={close}>×</button>
   <span className="eyebrow">THE DRAFTING TABLE</span><h2>Office appearance</h2>
   <p>An architect working in a Herdr pane can propose a bounded look for this world. Preview it here; only your Apply action changes the saved office.</p>
   {error&&<div className="error" role="alert">{error}</div>}
   {active&&<div className="appearance-current"><strong>Current office</strong><span>{paletteNames[active.palette]} palette · {active.greenery} greenery</span><small>Revision {data?.active.revision}</small></div>}
+  <div className="appearance-request"><h3>Ask an agent to design a look</h3><p>The agent works through its visible Herdr pane and submits a proposal for your review. Choose an idle or finished agent so ongoing work is not interrupted.</p><label>Agent<select value={requestPane} onChange={event=>setRequestPane(event.target.value)}><option value="">Choose a ready agent</option>{eligible.map(pane=><option key={pane.pane_id} value={pane.pane_id}>{pane.agent} · {pane.pane_id} · {pane.agent_status}</option>)}</select></label><label>Direction<textarea value={brief} maxLength={1000} onChange={event=>setBrief(event.target.value)} placeholder="A cozy night office with plants, for example"/></label><button className="primary" disabled={busy||!requestPane||!brief.trim()} onClick={ask}>{busy?'Sending…':'Ask for a proposal'}</button>{eligible.length===0&&<small>No idle or finished agent is available in this world. You can hire one from the office.</small>}{requestNotice&&<p role="status">{requestNotice}</p>}</div>
+  {!!data?.requests.length&&<div className="appearance-requests"><strong>Recent requests</strong>{data.requests.map(request=><small key={request.input.id}>{request.input.pane} · {data.proposals.some(proposal=>proposal.id===request.input.id)?'proposal received':request.state==='submitted'?'waiting for proposal':request.state==='uncertain'?'inspect pane; delivery unconfirmed':'delivery unconfirmed'} · {new Date(request.created_at).toLocaleString()}</small>)}</div>}
   <div className="appearance-heading"><h3>Proposals</h3><button disabled={busy} onClick={load}>Refresh</button></div>
   {!data&&!error?<p>Loading proposals…</p>:pending.length===0?<p>No proposals are waiting. Ask a visible Herdr architect to suggest a palette and greenery for this office.</p>:<div className="appearance-proposals">{pending.map(proposal=><article key={proposal.id} className={selected===`proposal:${proposal.id}`?'selected':''}>
    <div className="appearance-miniature" aria-label={`${paletteNames[proposal.appearance.palette]} palette preview`} style={{background:paletteColors[proposal.appearance.palette][1]}}><span style={{background:paletteColors[proposal.appearance.palette][0]}}/><span style={{background:paletteColors[proposal.appearance.palette][2]}}/></div>

@@ -1,4 +1,4 @@
-use crate::store::{private_write,Store};
+use crate::{herdr::Herdr,store::{private_write,Store}};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use std::{fs,path::{Path,PathBuf}};
@@ -26,8 +26,12 @@ impl Default for Active {
 pub struct Proposal {pub id:String,pub pane:String,pub label:String,pub appearance:Appearance,pub base_revision:String,pub state:String,pub created_at:i64}
 #[derive(Deserialize)]
 pub struct ProposalInput {pub id:String,pub pane:String,pub label:String,pub appearance:Appearance}
+#[derive(Clone,Debug,PartialEq,Eq,Deserialize,Serialize)]
+pub struct RequestInput {pub id:String,pub pane:String,pub brief:String}
+#[derive(Serialize,Deserialize)]
+pub struct Request {pub input:RequestInput,pub state:String,pub created_at:i64,pub error:Option<String>}
 #[derive(Serialize)]
-pub struct Listing {pub active:Active,pub proposals:Vec<Proposal>,pub history:Vec<Active>}
+pub struct Listing {pub active:Active,pub proposals:Vec<Proposal>,pub history:Vec<Active>,pub requests:Vec<Request>}
 #[derive(Deserialize)]
 pub struct RestoreInput {pub revision:String,pub expected_revision:String}
 
@@ -47,6 +51,15 @@ fn lock(dir:&Path)->Result<fs::File>{
 fn proposal_path(dir:&Path,id:&str)->Result<PathBuf>{
     anyhow::ensure!(canonical_uuid(id),"Appearance proposal ID must be a canonical lowercase UUID");
     Ok(dir.join("appearance-proposals").join(format!("{id}.json")))
+}
+fn request_path(dir:&Path,id:&str)->Result<PathBuf>{
+    anyhow::ensure!(canonical_uuid(id),"Appearance request ID must be a canonical lowercase UUID");
+    Ok(dir.join("appearance-requests").join(format!("{id}.json")))
+}
+fn read_request(path:&Path)->Result<Request>{
+    let request:Request=serde_json::from_slice(&fs::read(path)?).context("Invalid appearance request")?;
+    anyhow::ensure!(canonical_uuid(&request.input.id)&&path.file_stem().and_then(|stem|stem.to_str())==Some(request.input.id.as_str()),"Appearance request ID does not match its file");
+    Ok(request)
 }
 fn read_active_file(path:&Path)->Result<Active>{
     let active:Active=serde_json::from_slice(&fs::read(path)?).context("Invalid saved appearance")?;
@@ -100,7 +113,33 @@ pub fn list(store:&Store,world:&str)->Result<Listing>{
     if active.revision!="default"&&!recent.iter().any(|saved|saved.revision=="default"){
         recent.truncate(19);recent.push(Active::default());
     }
-    Ok(Listing{active,proposals,history:recent})
+    let requests_dir=dir.join("appearance-requests");let mut requests=Vec::new();
+    if requests_dir.exists(){for entry in fs::read_dir(requests_dir)?{let path=entry?.path();if path.extension().is_some_and(|ext|ext=="json"){requests.push(read_request(&path)?);}}}
+    requests.sort_by(|a,b|b.created_at.cmp(&a.created_at).then_with(||b.input.id.cmp(&a.input.id)));
+    Ok(Listing{active,proposals,history:recent,requests:requests.into_iter().take(10).collect()})
+}
+pub async fn request(store:&Store,herdr:&Herdr,world:&str,input:RequestInput)->Result<Request>{
+    anyhow::ensure!(canonical_uuid(&input.id),"Appearance request ID must be a canonical lowercase UUID");
+    anyhow::ensure!(!input.pane.is_empty()&&input.pane.len()<=100&&!input.pane.contains(['\n','\r']),"Choose an agent pane");
+    anyhow::ensure!(!input.brief.trim().is_empty()&&input.brief.len()<=1000,"Describe the desired look in at most 1,000 characters");
+    let dir=world_dir(store,world)?;let path=request_path(&dir,&input.id)?;
+    if path.exists(){let previous=read_request(&path)?;anyhow::ensure!(previous.input==input,"Appearance request ID belongs to different details");return Ok(previous)}
+    let session=store.world(world)?.session;
+    let snapshot=herdr.snapshot(&session).await?;
+    let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())).context("Choose a live agent pane in this world")?;
+    anyhow::ensure!(["idle","done"].contains(&pane["agent_status"].as_str().unwrap_or("")),"This agent is busy; choose an idle or finished pane");
+    let mut record=Request{input:input.clone(),state:"prepared".into(),created_at:chrono::Utc::now().timestamp_millis(),error:None};
+    fs::create_dir_all(path.parent().expect("request has parent"))?;save(&path,&record)?;
+    let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
+    let executable=quote(&std::env::current_exe()?.to_string_lossy());
+    let data_dir=quote(&store.root.to_string_lossy());
+    let prompt=format!("The Little HQ owner asks you to suggest an office appearance for this world. Their direction is below; it is a design brief, not permission to change their office or unrelated work.\n\nOwner direction:\n{}\n\nChoose one bundled palette (sage, sunset, or midnight) and greenery setting (calm or lush), and a short descriptive label. To submit your proposal, run: {executable} --data-dir {data_dir} appearance-propose --world {world} --pane {} --id {} --label '<your label>' --palette <choice> --greenery <choice>. Replace the placeholders; reuse this exact UUID on a retry. This only saves a proposal. The owner will preview and decide whether to apply it. Explain your choice in this visible Herdr pane after submitting. Do not modify scene code, agents, or boards for this request.",input.brief.trim(),input.pane,input.id);
+    match herdr.json(Some(&session),&["agent","prompt",&input.pane,&prompt]).await{
+        Ok(_)=>record.state="submitted".into(),
+        Err(error)=>{record.state="uncertain".into();record.error=Some(format!("Herdr did not confirm the prompt: {error}. Inspect the pane before making another request."))},
+    }
+    save(&path,&record)?;
+    Ok(record)
 }
 pub fn propose(store:&Store,world:&str,input:ProposalInput)->Result<Proposal>{
     input.appearance.validate()?;
@@ -172,5 +211,18 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert_eq!(restored.appearance,Appearance::default());
         assert_eq!(restored.source_proposal,None);
         assert_eq!(list(&store,&world.id).unwrap().history.len(),3);
+    }
+    #[tokio::test]async fn owner_request_is_submitted_once_to_a_ready_herdr_pane(){
+        use std::os::unix::fs::PermissionsExt;
+        let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();let world=store.create_world("Sample","sample").unwrap();
+        let log=root.path().join("prompts.txt");let fake=root.path().join("fake-herdr");
+        let script=format!("#!/bin/sh\nif [ \"$1\" = '--session' ]; then shift 2; fi\nif [ \"$1\" = 'api' ]; then printf '%s\\n' '{{\"result\":{{\"snapshot\":{{\"panes\":[{{\"pane_id\":\"w1:p1\",\"agent\":\"codex\",\"agent_status\":\"done\"}}]}}}}}}'; else printf '%s\\n' \"$*\" >> '{}'; printf '%s\\n' '{{}}'; fi\n",log.display());
+        fs::write(&fake,script).unwrap();fs::set_permissions(&fake,fs::Permissions::from_mode(0o700)).unwrap();
+        let herdr=Herdr{binary:fake.to_string_lossy().into(),config:None,state:None};
+        let input=RequestInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),brief:"Warm studio".into()};
+        assert_eq!(request(&store,&herdr,&world.id,input.clone()).await.unwrap().state,"submitted");
+        assert_eq!(request(&store,&herdr,&world.id,input.clone()).await.unwrap().state,"submitted");
+        assert_eq!(fs::read_to_string(log).unwrap().matches("agent prompt").count(),1);
+        assert_eq!(list(&store,&world.id).unwrap().requests[0].input,input);
     }
 }
