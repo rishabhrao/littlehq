@@ -6,6 +6,7 @@ import {Pane,Snapshot,Attention,World,terminalSocket,decodeFrame} from './api';
 import {Terminal as XTerm} from '@xterm/xterm';
 
 const colors:Record<string,string>={working:'#9ddeac',idle:'#a8bad3',done:'#f1c87b',blocked:'#f0a893',unknown:'#a7a7aa'};
+const MAX_LIVE_MONITORS=12;
 function Box({position,size,color,roughness=.7,...props}:any){return <mesh position={position} castShadow receiveShadow {...props}><boxGeometry args={size}/><meshStandardMaterial color={color} roughness={roughness}/></mesh>}
 function Plant({position}:any){return <group position={position}><mesh position={[0,.23,0]} castShadow><cylinderGeometry args={[.22,.16,.45,12]}/><meshStandardMaterial color="#c48d6c"/></mesh>{[-.18,0,.18].map((x,i)=><mesh key={i} position={[x,.65+i*.13,0]} rotation={[0,0,x*2]} castShadow><sphereGeometry args={[.25,12,10]}/><meshStandardMaterial color={i===1?'#5c805d':'#78916a'}/></mesh>)}</group>}
 function Lamp({position}:any){return <group position={position}><Box position={[0,.18,0]} size={[.035,.36,.035]} color="#cbb786"/><mesh position={[0,.38,0]}><coneGeometry args={[.16,.14,16]}/><meshStandardMaterial color="#e7d9b1"/></mesh><pointLight position={[0,.31,0]} intensity={.4} distance={2} color="#ffdca3"/></group>}
@@ -45,10 +46,11 @@ function Messenger({position,label,item,parked,onVisit}:{position:[number,number
   <Text position={[0,1.46,0]} fontSize={.11} maxWidth={1.8} color="#3f5754">{label.slice(0,18)}</Text>
  </group>
 }
-function Monitor({world,pane,position,onEnter}:any){
+function Monitor({world,pane,position,onEnter,active}:any){
  const [texture]=useState(()=>{const canvas=document.createElement('canvas');canvas.width=800;canvas.height=400;return new THREE.CanvasTexture(canvas)});
  useEffect(()=>{
   const canvas=texture.image as HTMLCanvasElement;const ctx=canvas.getContext('2d')!;
+  if(!active){ctx.fillStyle='#111b23';ctx.fillRect(0,0,800,400);ctx.font='16px Menlo, monospace';ctx.fillStyle='#b6c8d3';ctx.fillText('Preview on demand · click to enter',15,30);texture.needsUpdate=true;return}
   const host=document.createElement('div');host.style.cssText='position:fixed;left:-10000px;width:800px;height:400px;pointer-events:none';document.body.appendChild(host);
   const terminal=new XTerm({cols:100,rows:25,allowProposedApi:false});terminal.open(host);
   let streamOpen=true;let disposed=false;
@@ -59,7 +61,7 @@ function Monitor({world,pane,position,onEnter}:any){
   socket.onerror=()=>unavailable('Stream unavailable · click to enter');
   socket.onclose=()=>unavailable('Stream disconnected · click to enter');
   return()=>{disposed=true;socket.close();terminal.dispose();host.remove()};
- },[world,pane.terminal_id,texture]);
+ },[world,pane.terminal_id,texture,active]);
  useEffect(()=>()=>texture.dispose(),[texture]);
  return <group position={position} onClick={e=>{e.stopPropagation();onEnter(pane)}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
   <Box position={[0,0,0]} size={[.95,.59,.055]} color="#29373f"/>
@@ -67,16 +69,16 @@ function Monitor({world,pane,position,onEnter}:any){
   <Box position={[0,-.37,0]} size={[.035,.18,.035]} color="#3b494e"/><Box position={[0,-.45,0]} size={[.3,.025,.18]} color="#344248"/>
  </group>
 }
-function Desk({world,pane,index,position,onEnter,away}:any){return <group position={position}>
+function Desk({world,pane,index,position,onEnter,away,previewActive}:any){return <group position={position}>
  <Box position={[0,.71,0]} size={[2.35,.12,.95]} color="#c8ae86"/>
  {[-.98,.98].map(x=><Box key={x} position={[x,.34,0]} size={[.07,.68,.72]} color="#35464b"/>)}
- <Monitor world={world} pane={pane} position={[.54,1.18,-.15]} onEnter={onEnter}/>
+ <Monitor world={world} pane={pane} position={[.54,1.18,-.15]} onEnter={onEnter} active={previewActive}/>
  <group position={[-.55,1.18,-.15]} onClick={e=>{e.stopPropagation();onEnter(pane)}}><Box position={[0,0,0]} size={[.93,.59,.055]} color="#29373f"/><Box position={[0,0,.03]} size={[.85,.51,.008]} color="#17282d"/><Text position={[0,.08,.045]} fontSize={.082} color={colors[pane.agent_status]||colors.unknown}>{pane.agent_status.toUpperCase()}</Text><Text position={[0,-.08,.045]} fontSize={.065} maxWidth={.75} color="#bccbd0">{pane.agent||'TERMINAL'}</Text><Box position={[0,-.36,0]} size={[.03,.18,.03]} color="#344248"/></group>
  <Box position={[.35,.79,.26]} size={[.56,.025,.19]} color="#566266"/>
  {pane.agent?away?null:<Worker status={pane.agent_status} index={index}/>:<Box position={[0,.94,.56]} size={[.36,.21,.27]} color="#637c7b"/>}
  <Text position={[0,.025,1.13]} rotation={[-Math.PI/2,0,0]} fontSize={.11} color="#627879" maxWidth={2}>{pane.label||pane.agent||pane.pane_id}</Text>
 </group>}
-function Room({world,workspace,goal,panes,index,onEnter,onOpen,position,depth,away}:any){
+function Room({world,workspace,goal,panes,index,onEnter,onOpen,position,depth,away,previewTerminals}:any){
  const width=6.8;
  return <group position={position} onClick={event=>{event.stopPropagation();onOpen(workspace.workspace_id)}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
  <Box position={[0,-.05,0]} size={[width,.1,depth]} color={index%2?'#b9c5ba':'#bbc6c9'}/>
@@ -88,7 +90,7 @@ function Room({world,workspace,goal,panes,index,onEnter,onOpen,position,depth,aw
  <Text position={[-width/2+.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="left" fontSize={.2} color="#354e50">{workspace.label||`Department ${index+1}`}</Text>
  {goal&&<Text position={[0,1.1,-depth/2+.15]} fontSize={.13} maxWidth={5} color="#365c4b">{goal}</Text>}
  <Text position={[width/2-.3,.03,-depth/2+.5]} rotation={[-Math.PI/2,0,0]} anchorX="right" fontSize={.1} color="#607571">{panes.length} DESK{panes.length===1?'':'S'}</Text>
- {panes.map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter} away={away.has(pane.terminal_id)}/>)}
+ {panes.map((pane:Pane,i:number)=><Desk key={pane.terminal_id} world={world} pane={pane} index={i+index} position={[(i%2)*3-1.5,0,-depth/2+1.65+Math.floor(i/2)*2.2]} onEnter={onEnter} away={away.has(pane.terminal_id)} previewActive={previewTerminals.has(pane.terminal_id)}/>)}
  {panes.length===0&&<Text position={[0,.1,0]} rotation={[-Math.PI/2,0,0]} fontSize={.18} color="#71847e">Room ready for work</Text>}
  <Plant position={[width/2-.4,0,-depth/2+.5]}/>
  </group>
@@ -150,10 +152,13 @@ function AssistantFigure({position,onOpen}:{position:[number,number,number];onOp
   <Text position={[0,1.5,.1]} fontSize={.18} color="#315f51">ASSISTANT</Text>
  </group>
 }
-export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,onEnter,onWorkspace,onAttention,onDashboard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;assistantConnected:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
+export function Office({world,snapshot,attention,history,boardCounts,assistantConnected,previewActive,onEnter,onWorkspace,onAttention,onDashboard,onArchive,onAssistant}: {world:World;snapshot:Snapshot;attention:Attention[];history:Attention[];boardCounts:{planned:number;active:number;warnings:number}|null;assistantConnected:boolean;previewActive:boolean;onEnter:(pane:Pane)=>void;onWorkspace:(id:string)=>void;onAttention:(item:Attention)=>void;onDashboard:()=>void;onArchive:()=>void;onAssistant:()=>void}){
+ const [pageVisible,setPageVisible]=useState(()=>document.visibilityState==='visible');
+ useEffect(()=>{const changed=()=>setPageVisible(document.visibilityState==='visible');document.addEventListener('visibilitychange',changed);return()=>document.removeEventListener('visibilitychange',changed)},[]);
  const rooms=useMemo(()=>{const order=new Map(world.rooms.map((room,index)=>[room.workspace_id,index]));return [...snapshot.workspaces].filter(space=>!world.rooms.find(room=>room.workspace_id===space.workspace_id)?.archived_at).sort((a,b)=>(order.get(a.workspace_id)??Number.MAX_SAFE_INTEGER)-(order.get(b.workspace_id)??Number.MAX_SAFE_INTEGER))},[world.rooms,snapshot.workspaces]);
  const archivedCount=world.rooms.filter(room=>room.archived_at).length;
  const layout=useMemo(()=>{const next=[-3,-3];const items=rooms.map((workspace,i)=>{const panes=snapshot.panes.filter(p=>p.workspace_id===workspace.workspace_id);const depth=Math.max(6.6,Math.ceil(Math.max(panes.length,1)/2)*2.2+2.2);const column=i%2;const z=next[column]+depth/2;next[column]+=depth+.7;return {workspace,goal:world.rooms.find(room=>room.workspace_id===workspace.workspace_id)?.goal||'',panes,depth,position:[rooms.length===1?0:(column===0?-3.8:3.8),0,z] as [number,number,number]}});return {items,end:Math.max(...next,2)}},[rooms,snapshot.panes,world.rooms]);
+ const previewTerminals=useMemo(()=>{if(!previewActive||!pageVisible)return new Set<string>();const priority=(pane:Pane)=>({working:0,blocked:1,done:2,idle:3} as Record<string,number>)[pane.agent_status]??4;return new Set(layout.items.flatMap(room=>room.panes).sort((a,b)=>priority(a)-priority(b)).slice(0,MAX_LIVE_MONITORS).map(pane=>pane.terminal_id))},[layout.items,previewActive,pageVisible]);
  const pending=attention.filter(item=>item.state==='pending'&&snapshot.panes.some(p=>p.terminal_id===item.terminal&&p.agent)).filter((item,index,items)=>items.findIndex(other=>other.terminal===item.terminal)===index);
  const pendingTerminals=new Set(pending.map(item=>item.terminal));
  const parked=attention.filter(item=>item.state==='dismissed'&&!pendingTerminals.has(item.terminal)&&snapshot.panes.some(p=>p.terminal_id===item.terminal&&p.agent)).filter((item,index,items)=>items.findIndex(other=>other.terminal===item.terminal)===index);
@@ -161,7 +166,7 @@ export function Office({world,snapshot,attention,history,boardCounts,assistantCo
  const center=(layout.end-3)/2;const distance=Math.max(15,layout.end+10);
  return <Canvas shadows dpr={[1,1.7]} camera={{position:[distance*.65,distance*.7,center+distance*.95],fov:42}}><color attach="background" args={['#cbd4d0']}/><fog attach="fog" args={['#cbd4d0',45,100]}/><ambientLight intensity={1.3}/><directionalLight position={[8,16,5]} intensity={2.5} castShadow shadow-mapSize={[2048,2048]} shadow-camera-left={-20} shadow-camera-right={20} shadow-camera-top={20} shadow-camera-bottom={-20}/><Suspense fallback={null}>
  <Box position={[0,-.3,center+1.5]} size={[19,.4,Math.max(18,layout.end+10)]} color="#d5d5c8"/>
- {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter} onOpen={onWorkspace} away={away}/>)}
+ {layout.items.map(({workspace,goal,panes,position,depth},i)=><Room key={workspace.workspace_id} world={world.id} workspace={workspace} goal={goal} panes={panes} position={position} depth={depth} index={i} onEnter={onEnter} onOpen={onWorkspace} away={away} previewTerminals={previewTerminals}/>)}
  {pending.slice(0,8).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;return <Messenger key={item.terminal} item={item} position={[(i%4-1.5)*1.35,0,layout.end+.55-Math.floor(i/4)*1.1]} label={pane.agent||pane.label||pane.pane_id} parked={false} onVisit={()=>onAttention(item)}/>})}
  {parked.slice(0,12).map((item,i)=>{const pane=snapshot.panes.find(p=>p.terminal_id===item.terminal)!;const room=layout.items.find(room=>room.workspace.workspace_id===pane.workspace_id);const peers=parked.slice(0,i).filter(other=>snapshot.panes.find(p=>p.terminal_id===other.terminal)?.workspace_id===pane.workspace_id).length;return <Messenger key={item.terminal} item={item} position={room?[room.position[0]-2.1+(peers%4)*1.1,0,room.position[2]+room.depth/2+.5+Math.floor(peers/4)*.6]:[5.5+(i%3)*1.1,0,layout.end+2.4+Math.floor(i/3)*1.2]} label={pane.agent||pane.label||pane.pane_id} parked onVisit={()=>onAttention(item)}/>})}
  <ArchiveLift count={archivedCount} position={[6.8,0,layout.end+2.4]} onOpen={onArchive}/>
