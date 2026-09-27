@@ -73,6 +73,7 @@ impl Worklog {
         uuid::Uuid::parse_str(&clip_id).context("Invalid completed Worklog clip ID")?;
         Ok(clip_id)
     }
+    pub fn locations(&self)->(String,String){(self.binary.to_string_lossy().into(),self.home.to_string_lossy().into())}
     pub fn new()->Self{
         let home=PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let binary=std::env::var_os("LITTLEHQ_WORKLOG").map(PathBuf::from).unwrap_or_else(||{

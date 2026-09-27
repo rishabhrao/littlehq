@@ -147,7 +147,7 @@ function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
   <Block position={[x-room.side*.08,.92,z]} size={[.2,.05,depth]} color="#cfc8b8" roughness={.4}/>
  </group>;
 }
-function Department({room,world,taskLinks,attention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,wall,floor,ceiling}:{room:RoomLayout;attention:Attention[];onStyle?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
+function Department({room,world,taskLinks,attention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,onWorklog,wall,floor,ceiling}:{room:RoomLayout;attention:Attention[];onStyle?:()=>void;onWorklog?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
  const {centerX:x,centerZ:z,side,workspace,deskPanes,panes,depth}=room;
  const inner=side*INNER_X;const panel=depth/2-.94;const facing=side===-1?Math.PI/2:-Math.PI/2;
  const linked=(pane:Pane)=>taskLinks.find(task=>task.pane===pane.pane_id)?.title||null;
@@ -174,7 +174,7 @@ function Department({room,world,taskLinks,attention,live,previewActive,stale,lus
   <group position={[x,1.85,z-depth/2+.16]}>
    <Block position={[0,0,0]} size={[2.6,1.3,.04]} color="#f1efe8" roughness={.3}/>
    <Block position={[0,-.68,.05]} size={[2.6,.04,.1]} color="#9aa1a1" metalness={.5}/>
-   <Text position={[-1.18,.47,.03]} anchorX="left" fontSize={.085} color="#8a6a3c">{room.role==='architect'?'OFFICE ARCHITECT · GOAL':'GOAL'}</Text>
+   <Text position={[-1.18,.47,.03]} anchorX="left" fontSize={.085} color="#8a6a3c">{room.role==='architect'?'OFFICE ARCHITECT · GOAL':room.role==='worklog'?'WORKLOG SPECIALIST · GOAL':'GOAL'}</Text>
    <Text position={[-1.18,.3,.03]} anchorX="left" anchorY="top" fontSize={.12} maxWidth={2.35} lineHeight={1.25} color="#2b3534">{room.goal||'No goal written yet. Open the department to set one.'}</Text>
    <Text position={[-1.18,-.5,.03]} anchorX="left" fontSize={.065} maxWidth={2.35} color="#5d6b66">{team(room)}</Text>
    {leadPane&&onTeamUpdate&&<group position={[1.05,-.42,.08]} userData={{action:`bell:${workspace.workspace_id}`}} onClick={event=>{event.stopPropagation();onTeamUpdate(workspace.workspace_id,leadPane)}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
@@ -187,6 +187,14 @@ function Department({room,world,taskLinks,attention,live,previewActive,stale,lus
   {deskPanes.map((pane,index)=><WorkDesk key={pane.terminal_id} world={world} room={room} pane={pane} index={index} task={linked(pane)} lead={room.lead===pane.pane_id} stale={stale} previewActive={previewActive&&live.has(pane.terminal_id)} onEnter={()=>onDesk(pane,index,'terminal')} onGlance={()=>onDesk(pane,index,'status')}/>)}
   {panes.length>deskPanes.length&&<Text position={[x,2.9,z+depth/2-.16]} rotation={[0,Math.PI,0]} fontSize={.15} color="#384947" userData={{action:roomAction}} onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}}>+ {panes.length-deskPanes.length} more panes in department view</Text>}
   {!panes.length&&<Text position={[x,1.4,z]} rotation={[0,facing,0]} fontSize={.18} color="#75887e">Room ready for work</Text>}
+  {room.role==='worklog'&&onWorklog&&<group position={[side*6.2,0,z-depth/2+1.6]} rotation={[0,side===-1?Math.PI/2:-Math.PI/2,0]} userData={{action:'worklog'}} onClick={event=>{event.stopPropagation();onWorklog()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+   <mesh position={[0,.74,0]} castShadow userData={{action:'worklog'}}><boxGeometry args={[1.2,.05,.7]}/><meshStandardMaterial color="#3b3430" roughness={.5}/></mesh>
+   <mesh position={[0,.37,0]}><boxGeometry args={[.08,.72,.08]}/><meshStandardMaterial color="#303030" metalness={.6}/></mesh>
+   <mesh position={[-.3,.95,-.05]} castShadow><cylinderGeometry args={[.05,.06,.34,16]}/><meshStandardMaterial color="#1d1f22" metalness={.7} roughness={.3}/></mesh>
+   <mesh position={[-.3,1.14,-.05]}><sphereGeometry args={[.07,16,12]}/><meshStandardMaterial color="#6d7378" metalness={.8} roughness={.35}/></mesh>
+   <mesh position={[.2,.78,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[.5,.34]}/><meshStandardMaterial color="#f0ebe0"/></mesh>
+   <Text position={[.2,.785,0]} rotation={[-Math.PI/2,0,0]} fontSize={.035} maxWidth={.46} color="#3a3128">WORKLOG · recordings into reviewed actionables</Text>
+  </group>}
   {room.role==='architect'&&onStyle&&<group position={[side*6.2,0,z-depth/2+1.6]} rotation={[0,side===-1?Math.PI/2:-Math.PI/2,0]} userData={{action:'style'}} onClick={event=>{event.stopPropagation();onStyle()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
    <mesh position={[0,.95,0]} rotation={[-.45,0,0]} castShadow userData={{action:'style'}}><boxGeometry args={[1.3,.04,.9]}/><meshStandardMaterial color="#d8d2c2" roughness={.6}/></mesh>
    <mesh position={[0,.975,.01]} rotation={[-.45-Math.PI/2,0,0]}><planeGeometry args={[1.15,.75]}/><meshStandardMaterial color="#2c4a6b" roughness={.8}/></mesh>
@@ -493,7 +501,7 @@ function Scene({props,layout,actions,live,focus,reducedMotion,follow,sound,perf,
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
   <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
-  {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
+  {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={personModel(pane.terminal_id)} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:'standing'}} route={route} reducedMotion={reducedMotion} action="assistant" onClick={props.onAssistant} labelY={2.0} label={<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
@@ -541,6 +549,7 @@ export function FirstPersonOffice(props:OfficeProps){
   if(props.assistantConnected)add('assistant','Talk to assistant',props.onAssistant);
   add('archive','Take the lift to the archive floor',props.onArchive);
   if(props.onStyle)add('style','Open the architect drafting desk',props.onStyle);
+  if(props.onWorklog)add('worklog','Open Worklog intake',props.onWorklog);
   const firstDelivered=props.attention.find(item=>item.state==='pending'&&(item.artifacts?.length||0)>0);if(firstDelivered)add('inbox',`Open deliverable: ${firstDelivered.title}`,()=>props.onAttention(firstDelivered));
   for(const group of props.boardGroups)add(`topic:${group.id}`,`Open ${group.name} topic cards`,()=>props.onTopic(group.id));
   for(const item of props.attention)add(`visit:${item.id}`,`Review: ${item.title}`,()=>props.onAttention(item));

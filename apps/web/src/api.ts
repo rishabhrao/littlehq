@@ -1,4 +1,4 @@
-export type World = { id:string; name:string; session:string; dnd:boolean; dnd_since?:number|null; away_mode?:'door'|'sleep'|null; rooms:{workspace_id:string;goal:string;role?:'architect'|null;archived_at?:number|null;handover?:string;handover_updated_at?:number|null;continued_from?:string|null;lead_pane?:string|null}[] };
+export type World = { id:string; name:string; session:string; dnd:boolean; dnd_since?:number|null; away_mode?:'door'|'sleep'|null; rooms:{workspace_id:string;goal:string;role?:'architect'|'worklog'|null;archived_at?:number|null;handover?:string;handover_updated_at?:number|null;continued_from?:string|null;lead_pane?:string|null}[] };
 export type Pane = {pane_id:string;terminal_id:string;workspace_id:string;tab_id:string;agent?:string;agent_status:string;label?:string;title?:string;cwd?:string};
 export type Workspace = {workspace_id:string;label?:string;agent_status?:string};
 export type Snapshot = {panes:Pane[];workspaces:Workspace[];agents:any[];tabs:any[];demo?:boolean};

@@ -56,6 +56,9 @@ fn created_id<'a>(value:&'a Value,entity:&str,key:&str)->Result<&'a str>{
     value["result"][entity][key].as_str().with_context(||format!("Herdr did not return the new {entity} {key}"))
 }
 
+pub const ROLES:[&str;2]=["architect","worklog"];
+pub fn role_name(role:&str)->&'static str{match role{"architect"=>"architect","worklog"=>"Worklog specialist",_=>"specialist"}}
+
 pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Result<HireResult>{
     let world=store.world(world_id)?;
     let path=receipt_path(store,world_id,&input.request_id)?;
@@ -70,7 +73,7 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     }
     anyhow::ensure!(input.name.len()<=32&&input.name.chars().next().is_some_and(|c|c.is_ascii_lowercase())&&input.name.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c=='_'||c=='-'),"Agent name must be 1–32 lowercase letters, digits, hyphens or underscores, starting with a letter");
     anyhow::ensure!(["codex","claude"].contains(&input.kind.as_str()),"Choose Codex or Claude");
-    anyhow::ensure!(input.role.as_deref().is_none_or(|role|role=="architect"),"Unsupported agent role");
+    anyhow::ensure!(input.role.as_deref().is_none_or(|role|ROLES.contains(&role)),"Unsupported agent role");
     anyhow::ensure!(!input.task.trim().is_empty()&&input.task.len()<=20_000,"Task must be 1–20,000 characters");
     anyhow::ensure!(input.goal.trim().len()<=240&&!input.goal.contains(['\n','\r']),"Goal must be one line of at most 240 characters");
     let cwd=PathBuf::from(&input.cwd).canonicalize().context("Working directory does not exist")?;
@@ -79,9 +82,9 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     let snapshot=herdr.snapshot(&world.session).await?;
     anyhow::ensure!(!snapshot["agents"].as_array().is_some_and(|agents|agents.iter().any(|agent|agent["name"]==input.name)),"Agent name is already in use");
     let new_room=input.workspace.as_deref().is_none_or(str::is_empty);
-    if input.role.as_deref()==Some("architect"){
-        anyhow::ensure!(new_room&&input.continue_from.is_none(),"An architect needs a new dedicated department");
-        anyhow::ensure!(!world.rooms.iter().any(|room|room.role.as_deref()==Some("architect")&&room.archived_at.is_none()),"This world already has an active architect department");
+    if let Some(role)=input.role.as_deref(){
+        anyhow::ensure!(new_room&&input.continue_from.is_none(),"A {} needs a new dedicated department",role_name(role));
+        anyhow::ensure!(!world.rooms.iter().any(|room|room.role.as_deref()==Some(role)&&room.archived_at.is_none()),"This world already has an active {} department",role_name(role));
     }
     let continuation=if let Some(source_id)=input.continue_from.as_deref(){
         anyhow::ensure!(new_room,"A continuation needs a new department");
@@ -129,6 +132,10 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
         let executable=quote(&std::env::current_exe()?.to_string_lossy());let data_dir=quote(&store.root.to_string_lossy());
         task.push_str(&format!("\n\nYour Little HQ role is the office architect. You have a visible Herdr pane in a dedicated department. To propose a bounded look for owner preview, run {executable} --data-dir {data_dir} appearance-propose --world {world_id} --pane {pane_id} --id <new-UUID> --label '<short description>' --palette sage|sunset|midnight --greenery calm|lush --view city|mountains|coast [--wall-art /absolute/path/to/art.png] [--room w1:left --room w2:right]. Repeated --room arguments arrange live departments front to back on a left or right wing; omit any room that should keep default placement. The optional wall art must be a local PNG of at most 2 MB and 2048 pixels per side; Little HQ copies it for owner preview. Choose one value for each option, not the pipe-separated lists. Reuse the UUID on retries. This saves a proposal but does not apply it; only the owner can approve it. Keep identities, terminal connections, and boards untouched for cosmetic work. Explain your design in your visible pane."));
     }
+    if input.role.as_deref()==Some("worklog"){
+        let (binary,library)=crate::worklog::Worklog::new().locations();
+        task.push_str(&format!("\n\nYour Little HQ role is the Worklog specialist, in a visible Herdr pane in a dedicated department. The owner's recordings are read through the Worklog CLI at {binary} (library {library}); use it read-only and only for time ranges the owner asks about. Turn what was said into numbered actionables, decisions, suggestions and open questions, each with its time and source, and say plainly when something was ambiguous or missing. Send the result to the owner with the report command below (kind review), never by creating tasks or messaging anyone yourself. The owner selects and edits actionables in Little HQ's Worklog review before anything reaches a board."));
+    }
     let prompt=format!("{task}\n\n{}",report_guide(store,world_id,&pane_id)?);
     herdr.json(Some(&world.session),&["agent","prompt",&input.name,&prompt]).await
         .with_context(||format!("Agent {} started in pane {pane_id}, but the task was not submitted; visit the pane to continue",input.name))?;
@@ -154,6 +161,22 @@ mod tests {
         assert_eq!(store.world(&world.id).unwrap().rooms[0].role.as_deref(),Some("architect"));
         let prompt=fs::read_to_string(log).unwrap();
         assert!(prompt.contains("appearance-propose")&&prompt.contains("--pane w2:p1")&&prompt.contains("owner preview"));
+    }
+    #[tokio::test]
+    async fn worklog_hire_creates_a_tagged_room_and_sends_read_only_guide(){
+        use std::os::unix::fs::PermissionsExt;
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        let world=store.create_world("Studio","lab").unwrap();let log=temp.path().join("worklog-prompt.txt");
+        let fake=temp.path().join("fake-herdr");
+        let script=format!("#!/bin/sh\nif [ \"$1\" = '--session' ]; then shift 2; fi\ncase \"$1 $2\" in\n 'api snapshot') printf '%s\\n' '{{\"result\":{{\"snapshot\":{{\"agents\":[],\"workspaces\":[],\"panes\":[]}}}}}}';;\n 'workspace create') printf '%s\\n' '{{\"result\":{{\"workspace\":{{\"workspace_id\":\"w2\"}},\"root_pane\":{{\"pane_id\":\"w2:p1\"}}}}}}';;\n 'agent start') printf '%s\\n' '{{}}';;\n 'agent prompt') printf '%s\\n' \"$*\" > '{}'; printf '%s\\n' '{{}}';;\n *) exit 1;;\nesac\n",log.display());
+        fs::write(&fake,script).unwrap();fs::set_permissions(&fake,fs::Permissions::from_mode(0o700)).unwrap();
+        let herdr=Herdr{binary:fake.to_string_lossy().into(),config:None,state:None};
+        let input=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,continue_from:None,name:"worklog".into(),kind:"codex".into(),role:Some("worklog".into()),cwd:temp.path().to_string_lossy().into(),goal:"Design this office".into(),task:"Propose a look".into()};
+        let result=hire(&store,&herdr,&world.id,input).await.unwrap();
+        assert_eq!(result.pane_id,"w2:p1");
+        assert_eq!(store.world(&world.id).unwrap().rooms[0].role.as_deref(),Some("worklog"));
+        let prompt=fs::read_to_string(log).unwrap();
+        assert!(prompt.contains("Worklog specialist")&&prompt.contains("read-only")&&prompt.contains("w2:p1"),"{prompt}");
     }
     #[tokio::test]
     async fn completed_hire_replay_does_not_call_herdr(){

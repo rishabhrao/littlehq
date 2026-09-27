@@ -226,8 +226,8 @@ impl Store {
     }
     pub fn room_role(&self,id:&str,workspace_id:&str,role:&str)->Result<World>{
         let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
-        anyhow::ensure!(role=="architect","Unsupported department role");
-        anyhow::ensure!(!world.rooms.iter().any(|room|room.role.as_deref()==Some(role)&&room.workspace_id!=workspace_id&&room.archived_at.is_none()),"This world already has an active architect department");
+        anyhow::ensure!(crate::staff::ROLES.contains(&role),"Unsupported department role");
+        anyhow::ensure!(!world.rooms.iter().any(|room|room.role.as_deref()==Some(role)&&room.workspace_id!=workspace_id&&room.archived_at.is_none()),"This world already has an active {} department",crate::staff::role_name(role));
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         anyhow::ensure!(room.role.as_deref().is_none_or(|previous|previous==role),"Department already has another role");
         room.role=Some(role.into());self.save_world(&world)?;Ok(world)
@@ -240,8 +240,8 @@ impl Store {
     }
     pub fn room_archive(&self,id:&str,workspace_id:&str,archived:bool)->Result<World>{
         let _guard=self.lock_worlds()?;let mut world=self.world(id)?;
-        if !archived&&world.rooms.iter().any(|room|room.workspace_id==workspace_id&&room.role.as_deref()==Some("architect")){
-            anyhow::ensure!(!world.rooms.iter().any(|room|room.workspace_id!=workspace_id&&room.role.as_deref()==Some("architect")&&room.archived_at.is_none()),"This world already has an active architect department");
+        if let Some(role)=world.rooms.iter().find(|room|room.workspace_id==workspace_id).and_then(|room|room.role.clone()).filter(|_|!archived){
+            anyhow::ensure!(!world.rooms.iter().any(|room|room.workspace_id!=workspace_id&&room.role.as_deref()==Some(role.as_str())&&room.archived_at.is_none()),"This world already has an active {} department",crate::staff::role_name(&role));
         }
         let room=world.rooms.iter_mut().find(|room|room.workspace_id==workspace_id).context("Room is not registered in this world")?;
         if archived&&room.archived_at.is_none(){room.archived_at=Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis())}
@@ -434,6 +434,15 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn one_active_department_per_specialist_role(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        let world=store.create_world("Studio","lab").unwrap();
+        let mut saved=store.world(&world.id).unwrap();for id in ["w1","w2","w3"]{saved.rooms.push(RoomProfile{workspace_id:id.into(),goal:String::new(),role:None,archived_at:None,handover:String::new(),handover_updated_at:None,continued_from:None,lead_pane:None})}store.save_world(&saved).unwrap();
+        store.room_role(&world.id,"w1","worklog").unwrap();
+        assert!(store.room_role(&world.id,"w2","worklog").err().unwrap().to_string().contains("Worklog specialist"));
+        store.room_role(&world.id,"w2","architect").unwrap();
+        assert!(store.room_role(&world.id,"w3","gardener").is_err());
+    }
     #[test] fn architect_department_survives_restart_and_archival(){
         let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().into()).unwrap();
         let world=store.create_world("Studio","test").unwrap();
