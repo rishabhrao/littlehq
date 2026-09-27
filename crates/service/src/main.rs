@@ -134,6 +134,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/updates/{update}",get(update_status))
         .route("/worklog/preview",axum::routing::post(worklog_preview))
         .route("/worklog/clip",axum::routing::post(worklog_clip))
+        .route("/worklog/clips/recent",get(recent_worklog_clips))
         .route("/worklog/jobs/{id}",get(worklog_job))
         .route("/worklog/screenshot",get(worklog_screenshot))
         .route("/assistant",get(assistant_summary).put(configure_assistant))
@@ -360,6 +361,7 @@ async fn assignments(State(app):State<App>,Path(id):Path<String>)->ApiResult<Vec
 #[derive(Deserialize)]struct WorklogRange{minutes:i64}
 async fn worklog_preview(State(app):State<App>,Json(input):Json<WorklogRange>)->ApiResult<worklog::Preview>{Ok(Json(app.worklog.preview(input.minutes).await?))}
 async fn worklog_clip(State(app):State<App>,Json(input):Json<worklog::ClipRequest>)->ApiResult<worklog::ClipJob>{let _guard=app.agent_action_lock.lock().await;Ok(Json(app.worklog.start_clip(&app.store,input).await?))}
+async fn recent_worklog_clips(State(app):State<App>)->ApiResult<Vec<worklog::RecentClipRequest>>{Ok(Json(worklog::Worklog::recent_clips(&app.store)?))}
 async fn worklog_job(State(app):State<App>,Path(id):Path<String>)->ApiResult<worklog::JobStatus>{Ok(Json(app.worklog.job(&id).await?))}
 #[derive(Deserialize)]struct ScreenshotTime{at:String}
 async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotTime>)->Result<Response,ApiError>{

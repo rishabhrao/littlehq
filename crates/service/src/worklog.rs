@@ -12,6 +12,7 @@ use tokio::process::Command;
 #[derive(Clone,Serialize,Deserialize)]pub struct ClipJob {pub id:String,pub from:String,pub to:String}
 #[derive(Clone,PartialEq,Eq,Serialize,Deserialize)]pub struct ClipRequest {pub request_id:String,pub from:String,pub to:String,pub name:String}
 #[derive(Serialize,Deserialize)]struct ClipReceipt {input:ClipRequest,job:Option<ClipJob>}
+#[derive(Serialize)]pub struct RecentClipRequest {pub request_id:String,pub from:String,pub to:String,pub name:String,pub job:Option<ClipJob>,pub updated_at:u128}
 #[derive(Serialize)]pub struct JobStatus {pub id:String,pub state:String,pub step:Option<String>,pub clip_id:Option<String>,pub error:Option<String>}
 #[derive(Serialize)]pub struct ScreenshotEvidence {pub requested_at:String,pub captured_at:String,pub path:String}
 pub struct ScreenshotReview {pub found:Vec<ScreenshotEvidence>,pub missing:Vec<String>}
@@ -40,6 +41,15 @@ impl Worklog {
             found.push(receipt);
         }}
         Ok(found)
+    }
+    pub fn recent_clips(store:&Store)->Result<Vec<RecentClipRequest>>{
+        let mut found=Vec::new();
+        for receipt in Self::saved_clips(store)?{
+            let path=Self::clip_receipt_path(store,&receipt.input.request_id)?;
+            let updated_at=path.metadata()?.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_millis();
+            found.push(RecentClipRequest{request_id:receipt.input.request_id,from:receipt.input.from,to:receipt.input.to,name:receipt.input.name,job:receipt.job,updated_at});
+        }
+        found.sort_by(|a,b|b.updated_at.cmp(&a.updated_at));found.truncate(20);Ok(found)
     }
     pub async fn start_clip(&self,store:&Store,input:ClipRequest)->Result<ClipJob>{
         validate_range(&input.from,&input.to)?;
@@ -167,6 +177,9 @@ fn validate_range(from:&str,to:&str)->Result<(DateTime<FixedOffset>,DateTime<Fix
         assert_eq!(worklog.start_clip(&store,input.clone()).await.unwrap().id,first.id);
         let another=ClipRequest{request_id:uuid::Uuid::new_v4().to_string(),..input.clone()};
         assert_eq!(worklog.start_clip(&store,another).await.unwrap().id,first.id);
+        let recent=Worklog::recent_clips(&store).unwrap();
+        assert_eq!(recent.len(),1);
+        assert_eq!(recent[0].job.as_ref().unwrap().id,first.id);
         assert_eq!(fs::read_to_string(calls).unwrap(),"call\n");
         assert_eq!(worklog.verified_clip(&store,&first.id,&input.from,&input.to).await.unwrap(),clip_id);
         assert!(worklog.verified_clip(&store,&first.id,&input.from,"2026-09-01T00:03:00+00:00").await.is_err());
@@ -176,6 +189,14 @@ fn validate_range(from:&str,to:&str)->Result<(DateTime<FixedOffset>,DateTime<Fix
         let (left,right)=tokio::join!(worklog.start_clip(&store,simultaneous),worklog.start_clip(&store,other));
         assert_eq!(left.unwrap().id,right.unwrap().id);
         assert_eq!(fs::read_to_string(temp.path().join("clip-calls")).unwrap(),"call\ncall\n");
+    }
+    #[test]fn recent_clips_show_unconfirmed_start_without_retrying(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("office")).unwrap();
+        let request_id=uuid::Uuid::new_v4().to_string();let path=Worklog::clip_receipt_path(&store,&request_id).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        private_write(&path,&serde_json::to_vec(&ClipReceipt{input:ClipRequest{request_id:request_id.clone(),from:"2026-09-01T00:00:00+00:00".into(),to:"2026-09-01T00:02:00+00:00".into(),name:"Office review".into()},job:None}).unwrap()).unwrap();
+        let recent=Worklog::recent_clips(&store).unwrap();
+        assert_eq!(recent.len(),1);assert_eq!(recent[0].request_id,request_id);assert!(recent[0].job.is_none());
     }
     #[tokio::test]async fn screenshot_review_confines_files_and_range(){
         use std::os::unix::fs::PermissionsExt;
