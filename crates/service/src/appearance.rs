@@ -210,7 +210,7 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into(),view:"coast".into()}};
         let first_id=first.id.clone();let saved=propose(&store,&world.id,first,None).unwrap();
         assert_eq!(saved.base_revision,"default");assert_eq!(list(&store,&world.id).unwrap().active.appearance.palette,"sage");
-        let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");
+        let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");assert_eq!(active.appearance.view,"coast");
         assert_eq!(apply(&store,&world.id,&first_id).unwrap().revision,active.revision);
         assert_eq!(list(&store,&world.id).unwrap().history[0].revision,"default");
         fs::remove_file(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history/default.json")).unwrap();
@@ -223,9 +223,10 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert!(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history").join(format!("{}.json",active.revision)).exists());
         assert_eq!(reject(&store,&world.id,&old_id).unwrap().state,"rejected");
         let latest=list(&store,&world.id).unwrap().active;
-        assert!(restore(&store,&world.id,RestoreInput{revision:"default".into(),expected_revision:active.revision}).unwrap_err().to_string().contains("changed"));
+        assert!(restore(&store,&world.id,RestoreInput{revision:"default".into(),expected_revision:active.revision.clone()}).unwrap_err().to_string().contains("changed"));
         let restored=restore(&store,&world.id,RestoreInput{revision:"default".into(),expected_revision:latest.revision.clone()}).unwrap();
         assert_eq!(restored.appearance,Appearance::default());
+        assert_eq!(list(&store,&world.id).unwrap().history.iter().find(|item|item.revision==active.revision).unwrap().appearance.view,"coast");
         assert_eq!(restored.source_proposal,None);
         assert_eq!(list(&store,&world.id).unwrap().history.len(),3);
     }
