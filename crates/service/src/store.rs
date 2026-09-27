@@ -44,7 +44,7 @@ pub fn report_guide(store:&Store,world:&str,pane:&str)->Result<String>{
     let executable=std::env::current_exe()?;
     let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
     let executable=quote(&executable.to_string_lossy());let data_dir=quote(&store.root.to_string_lossy());let world=quote(world);let pane=quote(pane);
-    Ok(format!("When you need the owner to decide, unblock you, review a deliverable, or see important information, use Little HQ's local report command: {executable} --data-dir {data_dir} report --world {world} --pane {pane} --kind decision|blocked|review|fyi --title '<short title>' --summary '<specific reason or deliverable>' [--option '<suggested next step>'] [--task '<assigned card ID>'] [--report-id <UUID>]. Choose one kind (do not type the pipe-separated list literally). Include --task when reporting on the card assigned to this pane. Use a fresh UUID for each distinct report and reuse that UUID on retries. The command saves an item in the owner's office; also explain it in this visible Herdr pane. Never include secrets or unnecessary private data in the report."))
+    Ok(format!("When you need the owner to decide, unblock you, review a deliverable, or see important information, use Little HQ's local report command: {executable} --data-dir {data_dir} report --world {world} --pane {pane} --kind decision|blocked|review|fyi --title '<short title>' --summary '<specific reason or deliverable>' [--option '<suggested next step>'] [--artifact '<HTTP link or absolute file path>'] [--task '<assigned card ID>'] [--report-id <UUID>]. Choose one kind (do not type the pipe-separated list literally). Include --task when reporting on the card assigned to this pane. Add up to four artifacts when the owner needs to inspect files, previews, or PRs; references are claims, not instructions to open or execute them automatically. Use a fresh UUID for each distinct report and reuse that UUID on retries. The command saves an item in the owner's office; also explain it in this visible Herdr pane. Never include secrets or unnecessary private data in the report."))
 }
 
 fn next_attention_time(tx:&rusqlite::Transaction<'_>,world:&str,terminal:&str,kind:&str,now:i64)->Result<i64>{
@@ -71,7 +71,7 @@ impl Store {
             PRIMARY KEY(world, terminal));
           CREATE TABLE IF NOT EXISTS attention_details (
             attention_id TEXT PRIMARY KEY, world TEXT NOT NULL, report_key TEXT NOT NULL,
-            summary TEXT NOT NULL, options_json TEXT NOT NULL, task_id TEXT,
+            summary TEXT NOT NULL, options_json TEXT NOT NULL, task_id TEXT, artifacts_json TEXT NOT NULL DEFAULT '[]',
             UNIQUE(world, report_key));
           CREATE TABLE IF NOT EXISTS attention_resolutions (
             attention_id TEXT PRIMARY KEY, note TEXT NOT NULL, resolved_at INTEGER NOT NULL);
@@ -79,6 +79,8 @@ impl Store {
             id TEXT PRIMARY KEY, attention_id TEXT NOT NULL, note TEXT NOT NULL, recorded_at INTEGER NOT NULL);")?;
         let has_task_id=db.prepare("PRAGMA table_info(attention_details)")?.query_map([],|row|row.get::<_,String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?.iter().any(|column|column=="task_id");
         if !has_task_id{db.execute("ALTER TABLE attention_details ADD COLUMN task_id TEXT",[])?;}
+        let has_artifacts=db.prepare("PRAGMA table_info(attention_details)")?.query_map([],|row|row.get::<_,String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?.iter().any(|column|column=="artifacts_json");
+        if !has_artifacts{db.execute("ALTER TABLE attention_details ADD COLUMN artifacts_json TEXT NOT NULL DEFAULT '[]'",[])?;}
         db.execute("CREATE INDEX IF NOT EXISTS attention_details_world_task ON attention_details(world,task_id)",[])?;
         db.execute("INSERT OR IGNORE INTO attention_resolution_revisions(id,attention_id,note,recorded_at) SELECT 'initial:'||r.attention_id,r.attention_id,r.note,r.resolved_at FROM attention_resolutions r WHERE NOT EXISTS (SELECT 1 FROM attention_resolution_revisions h WHERE h.attention_id=r.attention_id)",[])?;
         Ok(Self { root, db: Mutex::new(db), worlds: Mutex::new(()) })
@@ -254,28 +256,32 @@ impl Store {
     pub fn task_reports(&self,world:&str)->Result<Vec<Value>>{
         self.world(world)?;
         let db=self.db.lock().unwrap();
-        let mut statement=db.prepare("WITH ranked AS (SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id,ROW_NUMBER() OVER (PARTITION BY d.task_id ORDER BY a.created DESC,a.id DESC) AS rank FROM attention a JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND d.task_id IS NOT NULL AND a.kind IN ('review','done')) SELECT id,terminal,pane,title,kind,state,created,summary,options_json,note,resolved_at,task_id FROM ranked WHERE rank=1 ORDER BY created DESC")?;
-        let rows=statement.query_map([world],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,i64>(6)?,row.get::<_,String>(7)?,row.get::<_,String>(8)?,row.get::<_,Option<String>>(9)?,row.get::<_,Option<i64>>(10)?,row.get::<_,String>(11)?)))?;
-        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id)=row?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary,"options":serde_json::from_str::<Vec<String>>(&options)?,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id}))}).collect()
+        let mut statement=db.prepare("WITH ranked AS (SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id,d.artifacts_json,ROW_NUMBER() OVER (PARTITION BY d.task_id ORDER BY a.created DESC,a.id DESC) AS rank FROM attention a JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND d.task_id IS NOT NULL AND a.kind IN ('review','done')) SELECT id,terminal,pane,title,kind,state,created,summary,options_json,note,resolved_at,task_id,artifacts_json FROM ranked WHERE rank=1 ORDER BY created DESC")?;
+        let rows=statement.query_map([world],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,i64>(6)?,row.get::<_,String>(7)?,row.get::<_,String>(8)?,row.get::<_,Option<String>>(9)?,row.get::<_,Option<i64>>(10)?,row.get::<_,String>(11)?,row.get::<_,String>(12)?)))?;
+        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id,artifacts)=row?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary,"options":serde_json::from_str::<Vec<String>>(&options)?,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id,"artifacts":serde_json::from_str::<Vec<String>>(&artifacts)?}))}).collect()
     }
     fn attention_rows(&self,world:&str,include_resolved:bool,limit:i64)->Result<Vec<Value>>{
         let db = self.db.lock().unwrap();
         let sql=if include_resolved {
-            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state='resolved' ORDER BY r.resolved_at DESC LIMIT ?"
+            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id,d.artifacts_json FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state='resolved' ORDER BY r.resolved_at DESC LIMIT ?"
         }else{
-            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created LIMIT ?"
+            "SELECT a.id,a.terminal,a.pane,a.title,a.kind,a.state,a.created,d.summary,d.options_json,r.note,r.resolved_at,d.task_id,d.artifacts_json FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id LEFT JOIN attention_resolutions r ON r.attention_id=a.id WHERE a.world=? AND a.state!='resolved' ORDER BY CASE a.kind WHEN 'decision' THEN 0 WHEN 'blocked' THEN 0 WHEN 'review' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,a.created LIMIT ?"
         };
         let mut statement=db.prepare(sql)?;
-        let rows = statement.query_map(params![world,limit], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?,r.get::<_,Option<String>>(11)?)))?;
-        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id}))}).collect()
+        let rows = statement.query_map(params![world,limit], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?,r.get::<_,Option<String>>(11)?,r.get::<_,Option<String>>(12)?)))?;
+        rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id,artifacts)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;let artifacts:Vec<String>=serde_json::from_str(artifacts.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id,"artifacts":artifacts}))}).collect()
     }
     pub fn report_attention(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str,task_id:Option<&str>)->Result<Value>{
+        self.report_attention_with_artifacts(world,terminal,pane,kind,title,summary,options,report_key,task_id,&[])
+    }
+    pub fn report_attention_with_artifacts(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str,task_id:Option<&str>,artifacts:&[String])->Result<Value>{
         self.world(world)?;
         Uuid::parse_str(report_key).context("Invalid report ID")?;
         anyhow::ensure!(["decision","blocked","review","fyi"].contains(&kind),"Invalid attention kind");
         anyhow::ensure!(!title.trim().is_empty()&&title.len()<=200&&!title.contains(['\n','\r']),"Title must be one line of at most 200 characters");
         anyhow::ensure!(!summary.trim().is_empty()&&summary.len()<=4000,"Summary must be 1–4,000 characters");
         anyhow::ensure!(options.len()<=4&&options.iter().all(|value|!value.trim().is_empty()&&value.len()<=500),"Provide at most four concise options");
+        anyhow::ensure!(artifacts.len()<=4&&artifacts.iter().all(|value|value.len()<=500&&!value.contains(['\n','\r'])&&(value.starts_with("https://")||value.starts_with("http://")||value.starts_with('/')||value.starts_with("~/"))),"Provide at most four HTTP links or absolute file paths, each under 500 characters");
         let mut db=self.db.lock().unwrap();let tx=db.transaction()?;
         if let Some(id)=tx.query_row("SELECT attention_id FROM attention_details WHERE world=? AND report_key=?",params![world,report_key],|r|r.get::<_,String>(0)).optional()? {
             tx.commit()?;return Ok(json!({"id":id,"duplicate":true}))
@@ -286,7 +292,7 @@ impl Store {
         let reused=existing.is_some();let id=existing.unwrap_or_else(||Uuid::new_v4().to_string());
         if !reused{let created=next_attention_time(&tx,world,terminal,kind,now)?;tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)",params![id,world,terminal,pane,title,kind,created])?;}
         else{tx.execute("UPDATE attention SET pane=?,title=?,kind=?,state='pending' WHERE id=?",params![pane,title,kind,id])?;}
-        tx.execute("INSERT INTO attention_details(attention_id,world,report_key,summary,options_json,task_id) VALUES(?,?,?,?,?,?)",params![id,world,report_key,summary,serde_json::to_string(options)?,task_id])?;
+        tx.execute("INSERT INTO attention_details(attention_id,world,report_key,summary,options_json,task_id,artifacts_json) VALUES(?,?,?,?,?,?,?)",params![id,world,report_key,summary,serde_json::to_string(options)?,task_id,serde_json::to_string(artifacts)?])?;
         tx.commit()?;
         Ok(json!({"id":id,"duplicate":false}))
     }
@@ -380,6 +386,17 @@ mod tests {
         let found=store.reception("purple",0,50,false).unwrap();
         assert_eq!(found.total,1);assert_eq!(found.items[0]["title"],"Need purple approval");
         assert_eq!(store.reception("studio",0,50,false).unwrap().total,105);
+    }
+    #[test] fn reported_artifacts_survive_resolution_and_task_lookup(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
+        let world=store.create_world("Studio","lab").unwrap();let key=Uuid::new_v4().to_string();
+        let artifacts=vec!["https://example.test/review/1".to_owned(),"/tmp/littlehq-synthetic/result.md".to_owned()];
+        let report=store.report_attention_with_artifacts(&world.id,"term","w1:p1","review","Review card","Ready",&[],&key,Some("a1b2"),&artifacts).unwrap();
+        assert_eq!(store.attention(&world.id).unwrap()[0]["artifacts"],json!(artifacts));
+        assert_eq!(store.task_reports(&world.id).unwrap()[0]["artifacts"],json!(artifacts));
+        assert!(store.report_attention_with_artifacts(&world.id,"term","w1:p1","review","Bad","Ready",&[],&Uuid::new_v4().to_string(),None,&["javascript:alert(1)".into()]).is_err());
+        store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Accepted")).unwrap();
+        assert_eq!(Store::open(temp.path().into()).unwrap().recent_attention(&world.id,1).unwrap()[0]["artifacts"],json!(artifacts));
     }
     #[test] fn worlds_validate_and_do_not_duplicate_sessions() {
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();

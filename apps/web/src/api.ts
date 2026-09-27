@@ -2,7 +2,7 @@ export type World = { id:string; name:string; session:string; dnd:boolean; dnd_s
 export type Pane = {pane_id:string;terminal_id:string;workspace_id:string;tab_id:string;agent?:string;agent_status:string;label?:string;title?:string;cwd?:string};
 export type Workspace = {workspace_id:string;label?:string;agent_status?:string};
 export type Snapshot = {panes:Pane[];workspaces:Workspace[];agents:any[];tabs:any[]};
-export type Attention = {id:string;terminal:string;pane:string;title:string;kind:string;state:string;created:number;summary:string;options:string[];task_id?:string|null;resolution?:string|null;resolved_at?:number|null};
+export type Attention = {id:string;terminal:string;pane:string;title:string;kind:string;state:string;created:number;summary:string;options:string[];artifacts?:string[];task_id?:string|null;resolution?:string|null;resolved_at?:number|null};
 const fragment = new URLSearchParams(location.hash.slice(1));
 const incoming = fragment.get('token');
 if (incoming) { sessionStorage.setItem('littlehq.token',incoming); history.replaceState(null,'',location.pathname); }
