@@ -40,6 +40,11 @@ pub fn report_guide(store:&Store,world:&str,pane:&str)->Result<String>{
     Ok(format!("When you need the owner to decide, unblock you, review a deliverable, or see important information, use Little HQ's local report command: {executable} --data-dir {data_dir} report --world {world} --pane {pane} --kind decision|blocked|review|fyi --title '<short title>' --summary '<specific reason or deliverable>' [--option '<suggested next step>'] [--report-id <UUID>]. Choose one kind (do not type the pipe-separated list literally). Use a fresh UUID for each distinct report and reuse that UUID on retries. The command saves an item in the owner's office; also explain it in this visible Herdr pane. Never include secrets or unnecessary private data in the report."))
 }
 
+fn next_attention_time(tx:&rusqlite::Transaction<'_>,world:&str,terminal:&str,kind:&str,now:i64)->Result<i64>{
+    let latest:Option<i64>=tx.query_row("SELECT MAX(created) FROM attention WHERE world=? AND terminal=? AND kind=?",params![world,terminal,kind],|row|row.get(0))?;
+    Ok(now.max(latest.unwrap_or(i64::MIN).saturating_add(1)))
+}
+
 impl Store {
     pub fn open(root: PathBuf) -> Result<Self> {
         use std::os::unix::fs::PermissionsExt;
@@ -151,7 +156,8 @@ impl Store {
                 let name = agent["name"].as_str().or(agent["title"].as_str()).or(agent["agent"].as_str()).unwrap_or("Agent");
                 let title = format!("{} · {}", name, if status == "blocked" { "needs your attention" } else { "turn finished" });
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
-                tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)", params![Uuid::new_v4().to_string(),world,terminal,agent["pane_id"].as_str().unwrap_or(""),title,status,now])?;
+                let created=next_attention_time(&tx,world,terminal,status,now)?;
+                tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)", params![Uuid::new_v4().to_string(),world,terminal,agent["pane_id"].as_str().unwrap_or(""),title,status,created])?;
             }
             tx.execute("INSERT INTO observed(world,terminal,status) VALUES(?,?,?) ON CONFLICT(world,terminal) DO UPDATE SET status=excluded.status", params![world,terminal,status])?;
         }
@@ -191,7 +197,7 @@ impl Store {
         let automatic=if ["blocked","decision"].contains(&kind){"blocked"}else{"done"};
         let existing:Option<String>=tx.query_row("SELECT a.id FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND a.terminal=? AND a.kind=? AND a.state!='resolved' AND a.created>? AND d.attention_id IS NULL ORDER BY a.created DESC LIMIT 1",params![world,terminal,automatic,now-300_000],|r|r.get(0)).optional()?;
         let reused=existing.is_some();let id=existing.unwrap_or_else(||Uuid::new_v4().to_string());
-        if !reused{tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)",params![id,world,terminal,pane,title,kind,now])?;}
+        if !reused{let created=next_attention_time(&tx,world,terminal,kind,now)?;tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)",params![id,world,terminal,pane,title,kind,created])?;}
         else{tx.execute("UPDATE attention SET pane=?,title=?,kind=?,state='pending' WHERE id=?",params![pane,title,kind,id])?;}
         tx.execute("INSERT INTO attention_details(attention_id,world,report_key,summary,options_json) VALUES(?,?,?,?,?)",params![id,world,report_key,summary,serde_json::to_string(options)?])?;
         tx.commit()?;
@@ -285,5 +291,11 @@ mod tests {
         store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Ship now")).unwrap();
         let revisions=store.attention_revisions(&world.id,report["id"].as_str().unwrap()).unwrap();
         assert_eq!(revisions.len(),2);assert_eq!(revisions[0]["note"],"Wait until morning");assert_eq!(revisions[1]["note"],"Ship now");
+    }
+    #[test] fn rapid_reports_from_one_pane_keep_distinct_ordered_items(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        for number in 0..20{store.report_attention(&world.id,"term1","w1:p1","fyi",&format!("Report {number}"),"Progress report",&[],&Uuid::new_v4().to_string()).unwrap();}
+        let queue=store.attention(&world.id).unwrap();assert_eq!(queue.len(),20);
+        let mut timestamps=queue.iter().map(|item|item["created"].as_i64().unwrap()).collect::<Vec<_>>();timestamps.sort_unstable();timestamps.dedup();assert_eq!(timestamps.len(),20);
     }
 }
