@@ -1,4 +1,4 @@
-use crate::{board::Boards,herdr::Herdr,store::{private_write,Store},updates::Updates,worklog::ScreenshotReview};
+use crate::{assignments,board::Boards,herdr::Herdr,store::{private_write,Store},updates::Updates,worklog::ScreenshotReview};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -40,7 +40,8 @@ impl Assistant {
         for world in store.worlds()? {
             let live=herdr_snapshots.iter().find(|(id,_)|id==&world.id).map(|(_,snapshot)|snapshot);
             let cached=if live.is_none(){store.last_observation(&world.id)}else{Ok(None)};
-            out.push_str(&format!("## {} (session: {})\n\nWorld ID: {}\nDoor: {}\n\n",world.name,world.session,world.id,if world.dnd{"closed / DND"}else{"open"}));
+            let door=if !world.dnd{"open"}else if world.away_mode.as_deref()==Some("sleep"){"sleeping / DND"}else{"closed / DND"};
+            out.push_str(&format!("## {} (session: {})\n\nWorld ID: {}\nDoor: {}\n\n",world.name,world.session,world.id,door));
             let snapshot=if let Some(snapshot)=live {
                 out.push_str("Herdr: live\n\n");Some(snapshot)
             }else{match &cached {
@@ -87,10 +88,18 @@ impl Assistant {
                 }
                 out.push('\n')
             }
+            let assignments=assignments::list(store,&world.id);
             match boards.board(store,&world.id){
-                Ok(board)=>if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{out.push_str(&format!("- {} [{}] #{}\n",task.title.replace('\n'," "),task.state,task.id))}out.push('\n')},
+                Ok(board)=>if !board.tasks.is_empty(){out.push_str("Board:\n");for task in board.tasks{
+                    out.push_str(&format!("- {} [{}] #{}",task.title.replace('\n'," "),task.state,task.id));
+                    if let Some(group)=task.group.as_deref(){let name=board.groups.iter().find(|entry|entry.id==group).map(|entry|entry.name.as_str()).unwrap_or(group);out.push_str(&format!(" · topic: {}",name.replace('\n'," ")))}
+                    if let Some(priority)=task.priority.as_deref(){out.push_str(&format!(" · priority: {}",priority))}
+                    if let Ok(receipts)=&assignments {if let Some(receipt)=receipts.iter().find(|receipt|receipt.task_id==task.id){out.push_str(&format!(" · assignment: {} to {} (pane {})",receipt.state,receipt.agent,receipt.pane_id))}}
+                    out.push('\n');
+                }out.push('\n')},
                 Err(error)=>out.push_str(&format!("Board unavailable: {error}. Do not assume there are no tasks.\n\n")),
             }
+            if let Err(error)=assignments{out.push_str(&format!("Assignment receipts unavailable: {error}. Do not infer assignment state from the board alone.\n\n"))}
         }
         let path=self.root.join("briefing.md");
         if fs::read_to_string(&path).ok().as_deref()!=Some(&out){private_write(&path,out.as_bytes())?}
@@ -254,7 +263,11 @@ mod tests {
     fn disconnected_briefing_keeps_durable_work_and_marks_snapshot_stale(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();
         let world=store.create_world("Studio","lab").unwrap();let boards=Boards::new();
-        boards.add(&store,&world.id,"Review intake").unwrap();
+        let group=boards.add_group(&store,&world.id,"Research").unwrap();
+        let task=boards.add(&store,&world.id,"Review intake").unwrap();
+        boards.set_metadata(&store,&world.id,&task.id,&group.id,Some("high")).unwrap();
+        let receipts=store.root.join("worlds").join(&world.id).join("assignments");fs::create_dir_all(&receipts).unwrap();
+        fs::write(receipts.join(format!("{}.json",task.id)),serde_json::to_vec(&assignments::Assignment{task_id:task.id.clone(),pane_id:"w1:p1".into(),agent:"codex".into(),state:"recorded".into(),created_at:1}).unwrap()).unwrap();
         let snapshot=json!({"workspaces":[{"workspace_id":"w1","label":"Engineering"}],"panes":[{"workspace_id":"w1","pane_id":"w1:p1","agent":"codex","agent_status":"idle"}]});
         store.save_observation(&world.id,&snapshot).unwrap();
         store.observe(&world.id,&[json!({"terminal_id":"term1","pane_id":"w1:p1","agent_status":"blocked","agent":"codex"})]).unwrap();
@@ -267,6 +280,7 @@ mod tests {
         assert!(briefing.contains("Herdr: unavailable"));
         assert!(briefing.contains("Do not treat them as current"));
         assert!(briefing.contains("Review intake"));
+        assert!(briefing.contains("topic: Research · priority: high · assignment: recorded to codex (pane w1:p1)"));
         assert!(briefing.contains("needs your attention"));
         assert!(briefing.contains("Investigated the issue"));
     }
