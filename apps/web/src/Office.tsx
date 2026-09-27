@@ -10,17 +10,24 @@ function Box({position,size,color,roughness=.7,...props}:any){return <mesh posit
 function Plant({position}:any){return <group position={position}><mesh position={[0,.23,0]} castShadow><cylinderGeometry args={[.22,.16,.45,12]}/><meshStandardMaterial color="#c48d6c"/></mesh>{[-.18,0,.18].map((x,i)=><mesh key={i} position={[x,.65+i*.13,0]} rotation={[0,0,x*2]} castShadow><sphereGeometry args={[.25,12,10]}/><meshStandardMaterial color={i===1?'#5c805d':'#78916a'}/></mesh>)}</group>}
 function Lamp({position}:any){return <group position={position}><Box position={[0,.18,0]} size={[.035,.36,.035]} color="#cbb786"/><mesh position={[0,.38,0]}><coneGeometry args={[.16,.14,16]}/><meshStandardMaterial color="#e7d9b1"/></mesh><pointLight position={[0,.31,0]} intensity={.4} distance={2} color="#ffdca3"/></group>}
 function Worker({status,index}: {status:string;index:number}){
- const body=useRef<THREE.Group>(null);const working=status==='working';
- useFrame(({clock})=>{if(body.current)body.current.rotation.z=working?Math.sin(clock.elapsedTime*2+index)*.025:0});
+ const body=useRef<THREE.Group>(null);const working=status==='working';const free=status==='idle';const finished=status==='done';const blocked=status==='blocked';
+ const [reducedMotion,setReducedMotion]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+ useEffect(()=>{const media=window.matchMedia('(prefers-reduced-motion: reduce)');const changed=()=>setReducedMotion(media.matches);media.addEventListener('change',changed);return()=>media.removeEventListener('change',changed)},[]);
+ useFrame(({clock})=>{if(body.current)body.current.rotation.z=working&&!reducedMotion?Math.sin(clock.elapsedTime*2+index)*.018:0});
  return <group ref={body} position={[0,0,.56]}>
   <Box position={[0,.38,0]} size={[.48,.1,.48]} color="#435961"/>
   <Box position={[0,.72,.24]} size={[.5,.66,.08]} color="#435961"/>
-  <mesh position={[0,.79,0]} castShadow><capsuleGeometry args={[.2,.24,4,12]}/><meshStandardMaterial color={['#748cbe','#c79d70','#9c83ac','#7f9f91'][index%4]}/></mesh>
-  <mesh position={[0,1.14,-.03]} castShadow><sphereGeometry args={[.19,16,16]}/><meshStandardMaterial color={['#deb38d','#a57455','#e6c8a4'][index%3]}/></mesh>
-  <mesh position={[0,1.25,0]} castShadow><sphereGeometry args={[.19,16,12,0,Math.PI*2,0,Math.PI/2]}/><meshStandardMaterial color="#473c3a"/></mesh>
-  <Box position={[-.11,.2,-.1]} size={[.13,.36,.14]} color="#3c4652"/><Box position={[.11,.2,-.1]} size={[.13,.36,.14]} color="#3c4652"/>
+  <group rotation={[finished ? -.22 : 0, 0, blocked ? -.18 : free ? .15 : 0]}>
+   <mesh position={[0,.79,0]} castShadow><capsuleGeometry args={[.2,.24,4,12]}/><meshStandardMaterial color={['#748cbe','#c79d70','#9c83ac','#7f9f91'][index%4]}/></mesh>
+   <mesh position={[0,1.14,-.03]} castShadow><sphereGeometry args={[.19,16,16]}/><meshStandardMaterial color={['#deb38d','#a57455','#e6c8a4'][index%3]}/></mesh>
+   <mesh position={[0,1.25,0]} castShadow><sphereGeometry args={[.19,16,12,0,Math.PI*2,0,Math.PI/2]}/><meshStandardMaterial color="#473c3a"/></mesh>
+  </group>
+  {finished?<><Box position={[-.17,.77,-.19]} size={[.14,.12,.56]} color="#3c4652"/><Box position={[.17,.77,-.19]} size={[.14,.12,.56]} color="#3c4652"/><Box position={[-.17,.77,-.49]} size={[.18,.12,.2]} color="#263842"/><Box position={[.17,.77,-.49]} size={[.18,.12,.2]} color="#263842"/></>:<><Box position={[-.11,.2,-.1]} size={[.13,.36,.14]} color="#3c4652"/><Box position={[.11,.2,-.1]} size={[.13,.36,.14]} color="#3c4652"/></>}
+  {working&&<><Box position={[-.23,.58,-.32]} size={[.1,.1,.34]} color="#d6a985"/><Box position={[.23,.58,-.32]} size={[.1,.1,.34]} color="#d6a985"/></>}
+  {free&&<><Box position={[.25,.77,.13]} size={[.11,.25,.1]} color="#d6a985"/><Box position={[.3,.96,.12]} size={[.15,.25,.035]} color="#283c47"/><Box position={[.3,.97,.142]} size={[.11,.19,.009]} color="#8bb8bc"/><Text position={[0,1.61,0]} fontSize={.13} color="#a5cee0">ON A BREAK</Text></>}
   {status==='blocked'&&<Text position={[0,1.65,0]} fontSize={.35} color="#edba80">!</Text>}
-  {status==='done'&&<Text position={[0,1.65,0]} fontSize={.16} color="#edba80">READY</Text>}
+  {finished&&<Text position={[0,1.65,0]} fontSize={.18} color="#edba80">DONE · FREE</Text>}
+  {!working&&!free&&!finished&&!blocked&&<Text position={[0,1.65,0]} fontSize={.15} color="#bdcbd1">STATUS?</Text>}
  </group>
 }
 function Messenger({position,label,item,parked,onVisit}:{position:[number,number,number];label:string;item:Attention;parked:boolean;onVisit:()=>void}){
