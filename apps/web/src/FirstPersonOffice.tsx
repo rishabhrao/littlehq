@@ -581,11 +581,12 @@ export function FirstPersonOffice(props:OfficeProps){
   if(!tour)return;const stop=stops[tour.index];if(!stop){setTour(null);return}
   const room=stop.at;
   focus.current=room?{position:new THREE.Vector3(room.side*.55,1.68,room.centerZ),target:new THREE.Vector3(room.centerX,1.3,room.centerZ),then:()=>{},stay:true}:{position:new THREE.Vector3(0,1.66,1.4),target:new THREE.Vector3(0,1.4,-2),then:()=>{},stay:true};
-  setTour(current=>current&&{...current,caption:describe(room)});
+  const caption=describe(room);setTour(current=>current&&{...current,caption});
+  if(soundOn&&'speechSynthesis' in window){const local=speechSynthesis.getVoices().find(voice=>voice.localService&&voice.lang.startsWith('en'));if(local){speechSynthesis.cancel();const line=new SpeechSynthesisUtterance(caption);line.voice=local;line.rate=1.05;speechSynthesis.speak(line)}}
   const timer=setTimeout(()=>setTour(current=>current&&{index:current.index+1,caption:''}),reducedMotion?6000:4500);
   const stopTour=(event:KeyboardEvent)=>{if(event.key.toLowerCase()!=='t')setTour(null)};
   document.addEventListener('keydown',stopTour);
-  return()=>{clearTimeout(timer);document.removeEventListener('keydown',stopTour)};
+  return()=>{clearTimeout(timer);document.removeEventListener('keydown',stopTour);if('speechSynthesis' in window)speechSynthesis.cancel()};
  },[tour?.index]);// eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.key.toLowerCase()==='t'&&props.previewActive&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))setTour(current=>current?null:{index:0,caption:''})};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[props.previewActive]);
  const requestLook=()=>{const element=canvas.current?.querySelector('canvas');if(!element?.requestPointerLock){setLookFallback(true);return}try{Promise.resolve(element.requestPointerLock()).catch(()=>setLookFallback(true))}catch{setLookFallback(true)}};
