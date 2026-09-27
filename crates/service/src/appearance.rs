@@ -1,0 +1,128 @@
+use crate::store::{private_write,Store};
+use anyhow::{Context,Result};
+use serde::{Deserialize,Serialize};
+use std::{fs,path::{Path,PathBuf}};
+use uuid::Uuid;
+
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+pub struct Appearance {pub version:u8,pub palette:String,pub greenery:String}
+impl Default for Appearance {
+    fn default()->Self{Self{version:1,palette:"sage".into(),greenery:"calm".into()}}
+}
+impl Appearance {
+    fn validate(&self)->Result<()> {
+        anyhow::ensure!(self.version==1,"Unsupported appearance version");
+        anyhow::ensure!(["sage","sunset","midnight"].contains(&self.palette.as_str()),"Choose a bundled palette");
+        anyhow::ensure!(["calm","lush"].contains(&self.greenery.as_str()),"Choose calm or lush greenery");
+        Ok(())
+    }
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct Active {pub revision:String,pub appearance:Appearance,pub source_proposal:Option<String>}
+impl Default for Active {
+    fn default()->Self{Self{revision:"default".into(),appearance:Appearance::default(),source_proposal:None}}
+}
+#[derive(Clone,Serialize,Deserialize)]
+pub struct Proposal {pub id:String,pub pane:String,pub label:String,pub appearance:Appearance,pub base_revision:String,pub state:String,pub created_at:i64}
+#[derive(Deserialize)]
+pub struct ProposalInput {pub id:String,pub pane:String,pub label:String,pub appearance:Appearance}
+#[derive(Serialize)]
+pub struct Listing {pub active:Active,pub proposals:Vec<Proposal>}
+
+fn canonical_uuid(value:&str)->bool{Uuid::parse_str(value).is_ok_and(|id|id.to_string()==value)}
+
+fn world_dir(store:&Store,world:&str)->Result<PathBuf>{
+    anyhow::ensure!(canonical_uuid(world),"Invalid world ID");
+    store.world(world)?;
+    Ok(store.root.join("worlds").join(world))
+}
+fn lock(dir:&Path)->Result<fs::File>{
+    use std::os::unix::fs::OpenOptionsExt;
+    let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600).open(dir.join(".appearance.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+fn proposal_path(dir:&Path,id:&str)->Result<PathBuf>{
+    anyhow::ensure!(canonical_uuid(id),"Appearance proposal ID must be a canonical lowercase UUID");
+    Ok(dir.join("appearance-proposals").join(format!("{id}.json")))
+}
+fn read_active(dir:&Path)->Result<Active>{
+    let path=dir.join("appearance.json");
+    if !path.exists(){return Ok(Active::default())}
+    let active:Active=serde_json::from_slice(&fs::read(&path)?).context("Invalid active appearance")?;
+    active.appearance.validate()?;
+    anyhow::ensure!(active.revision=="default"||canonical_uuid(&active.revision),"Invalid active appearance revision");
+    anyhow::ensure!(active.source_proposal.as_deref().is_none_or(canonical_uuid),"Invalid applied proposal ID");
+    Ok(active)
+}
+fn read_proposal(path:&Path)->Result<Proposal>{
+    let proposal:Proposal=serde_json::from_slice(&fs::read(path)?).context("Invalid appearance proposal")?;
+    proposal.appearance.validate()?;
+    anyhow::ensure!(canonical_uuid(&proposal.id),"Invalid stored appearance proposal ID");
+    anyhow::ensure!(path.file_stem().and_then(|stem|stem.to_str())==Some(proposal.id.as_str()),"Appearance proposal ID does not match its file");
+    anyhow::ensure!(proposal.base_revision=="default"||canonical_uuid(&proposal.base_revision),"Invalid appearance base revision");
+    anyhow::ensure!(["pending","applied","rejected"].contains(&proposal.state.as_str()),"Invalid appearance proposal state");
+    Ok(proposal)
+}
+fn save<T:Serialize>(path:&Path,value:&T)->Result<()>{private_write(path,&serde_json::to_vec_pretty(value)?)}
+pub fn list(store:&Store,world:&str)->Result<Listing>{
+    let dir=world_dir(store,world)?;let _guard=lock(&dir)?;
+    let active=read_active(&dir)?;let proposal_dir=dir.join("appearance-proposals");let mut proposals=Vec::new();
+    if proposal_dir.exists(){for entry in fs::read_dir(proposal_dir)?{let path=entry?.path();if path.extension().is_some_and(|ext|ext=="json"){proposals.push(read_proposal(&path)?);}}}
+    proposals.sort_by(|a,b|b.created_at.cmp(&a.created_at).then_with(||b.id.cmp(&a.id)));
+    Ok(Listing{active,proposals})
+}
+pub fn propose(store:&Store,world:&str,input:ProposalInput)->Result<Proposal>{
+    input.appearance.validate()?;
+    anyhow::ensure!(!input.pane.is_empty()&&input.pane.len()<=100&&!input.pane.contains(['\n','\r']),"Invalid architect pane");
+    anyhow::ensure!(!input.label.trim().is_empty()&&input.label.len()<=120&&!input.label.contains(['\n','\r']),"Proposal label must be one line of at most 120 characters");
+    let dir=world_dir(store,world)?;let _guard=lock(&dir)?;let path=proposal_path(&dir,&input.id)?;
+    if path.exists(){let previous=read_proposal(&path)?;anyhow::ensure!(previous.pane==input.pane&&previous.label==input.label&&previous.appearance==input.appearance,"Proposal ID belongs to different details");return Ok(previous)}
+    let proposal=Proposal{id:input.id,pane:input.pane,label:input.label,appearance:input.appearance,base_revision:read_active(&dir)?.revision,state:"pending".into(),created_at:chrono::Utc::now().timestamp_millis()};
+    fs::create_dir_all(path.parent().expect("proposal has parent"))?;
+    save(&path,&proposal)?;
+    Ok(proposal)
+}
+pub fn apply(store:&Store,world:&str,id:&str)->Result<Active>{
+    let dir=world_dir(store,world)?;let _guard=lock(&dir)?;let path=proposal_path(&dir,id)?;
+    let mut proposal=read_proposal(&path)?;let current=read_active(&dir)?;
+    if current.source_proposal.as_deref()==Some(id){if proposal.state!="applied"{proposal.state="applied".into();save(&path,&proposal)?}return Ok(current)}
+    anyhow::ensure!(proposal.state=="pending","Proposal is no longer pending");
+    anyhow::ensure!(proposal.base_revision==current.revision,"Office appearance changed since this proposal was created; review a new proposal");
+    if current.revision!="default"{
+        let history=dir.join("appearance-history");fs::create_dir_all(&history)?;
+        let previous=history.join(format!("{}.json",current.revision));
+        if !previous.exists(){save(&previous,&current)?}
+    }
+    let active=Active{revision:Uuid::new_v4().to_string(),appearance:proposal.appearance.clone(),source_proposal:Some(id.into())};
+    save(&dir.join("appearance.json"),&active)?;
+    proposal.state="applied".into();save(&path,&proposal)?;
+    Ok(active)
+}
+pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
+    let dir=world_dir(store,world)?;let _guard=lock(&dir)?;let path=proposal_path(&dir,id)?;
+    let mut proposal=read_proposal(&path)?;
+    anyhow::ensure!(proposal.state!="applied","An applied proposal cannot be rejected");
+    if proposal.state=="pending"{proposal.state="rejected".into();save(&path,&proposal)?}
+    Ok(proposal)
+}
+
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn proposal_requires_review_and_refuses_stale_apply(){
+        let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();
+        let world=store.create_world("Sample","sample").unwrap();
+        let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into()}};
+        let first_id=first.id.clone();let saved=propose(&store,&world.id,first).unwrap();
+        assert_eq!(saved.base_revision,"default");assert_eq!(list(&store,&world.id).unwrap().active.appearance.palette,"sage");
+        let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");
+        assert_eq!(apply(&store,&world.id,&first_id).unwrap().revision,active.revision);
+        let old=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Old version".into(),appearance:Appearance::default()};
+        let old_id=old.id.clone();propose(&store,&world.id,old).unwrap();
+        let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into()}};
+        let newer_id=newer.id.clone();propose(&store,&world.id,newer).unwrap();apply(&store,&world.id,&newer_id).unwrap();
+        assert!(apply(&store,&world.id,&old_id).unwrap_err().to_string().contains("changed"));
+        assert!(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history").join(format!("{}.json",active.revision)).exists());
+        assert_eq!(reject(&store,&world.id,&old_id).unwrap().state,"rejected");
+    }
+}

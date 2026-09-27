@@ -1,4 +1,5 @@
 mod assistant;
+mod appearance;
 mod assignments;
 mod board;
 mod herdr;
@@ -32,6 +33,8 @@ struct Args {
     Hire {#[arg(long)] world:String,#[arg(long)] request_id:String,#[arg(long)] workspace:Option<String>,#[arg(long)] continue_from:Option<String>,#[arg(long)] name:String,#[arg(long,default_value="codex")] kind:String,#[arg(long)] cwd:String,#[arg(long,default_value="")] goal:String,#[arg(long)] task:String},
     /// Send a planned Markdown task to an idle or finished agent pane.
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
+    /// Submit a bounded office appearance proposal from a visible Herdr pane.
+    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String},
 }
 #[derive(Clone)]
 struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>}
@@ -69,6 +72,11 @@ async fn main()->anyhow::Result<()> {
                 let result=assignments::assign(&store,&board::Boards::new(),&herdr,&world,&task,&pane).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },
+            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery}=>{
+                let input=appearance::ProposalInput{id,pane,label,appearance:appearance::Appearance{version:1,palette,greenery}};
+                let result=verified_appearance_proposal(&store,&herdr,&world,input).await?;
+                println!("{}",serde_json::to_string(&result)?);
+            },
         }
         return Ok(())
     }
@@ -86,6 +94,9 @@ async fn main()->anyhow::Result<()> {
         .route("/desktop/chrome",axum::routing::post(open_chrome))
         .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
+        .route("/worlds/{id}/appearance",get(appearance_listing))
+        .route("/worlds/{id}/appearance/proposals/{proposal}/apply",axum::routing::post(appearance_apply))
+        .route("/worlds/{id}/appearance/proposals/{proposal}/reject",axum::routing::post(appearance_reject))
         .route("/worlds/{id}/observation",get(observation))
         .route("/worlds/{id}/dnd",patch(dnd))
         .route("/worlds/{id}/rooms/{workspace}",patch(room_goal))
@@ -186,6 +197,15 @@ async fn create_world(State(app):State<App>,Json(input):Json<NewWorld>)->ApiResu
     Ok(Json(app.store.create_world(&input.name,&input.session)?))
 }
 async fn snapshot(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;let world=app.store.reconcile_rooms(&id,&workspace_ids(&snapshot))?;app.store.save_observation(&id,&snapshot)?;Ok(Json(json!({"world":world,"snapshot":snapshot,"observed_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis()})))}
+async fn appearance_listing(State(app):State<App>,Path(id):Path<String>)->ApiResult<appearance::Listing>{Ok(Json(appearance::list(&app.store,&id)?))}
+async fn appearance_apply(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Active>{Ok(Json(appearance::apply(&app.store,&id,&proposal)?))}
+async fn appearance_reject(State(app):State<App>,Path((id,proposal)):Path<(String,String)>)->ApiResult<appearance::Proposal>{Ok(Json(appearance::reject(&app.store,&id,&proposal)?))}
+async fn verified_appearance_proposal(store:&Store,herdr:&herdr::Herdr,id:&str,input:appearance::ProposalInput)->anyhow::Result<appearance::Proposal>{
+    if appearance::list(store,id)?.proposals.iter().any(|proposal|proposal.id==input.id){return appearance::propose(store,id,input)}
+    let world=store.world(id)?;let snapshot=herdr.snapshot(&world.session).await?;
+    anyhow::ensure!(snapshot["panes"].as_array().is_some_and(|panes|panes.iter().any(|pane|pane["pane_id"]==input.pane&&pane["agent"].as_str().is_some())),"Choose a live architect pane in this world");
+    appearance::propose(store,id,input)
+}
 async fn observation(State(app):State<App>,Path(id):Path<String>)->ApiResult<Option<store::Observation>>{app.store.world(&id)?;Ok(Json(app.store.last_observation(&id)?))}
 fn workspace_ids(snapshot:&Value)->Vec<String>{snapshot["workspaces"].as_array().map(|spaces|spaces.iter().filter_map(|space|space["workspace_id"].as_str().map(str::to_owned)).collect()).unwrap_or_default()}
 #[derive(Deserialize)]struct Dnd{enabled:bool,mode:Option<String>}

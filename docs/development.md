@@ -23,7 +23,7 @@ pnpm build
 ./scripts/demo.sh
 ```
 
-The script prints a private localhost link and keeps the synthetic service running until Ctrl-C. It makes a fresh owner-only data root under `/tmp`, two simulated departments, three simulated desks, Markdown cards, and a sample decision with a local example file. The included fake Herdr adapter cannot launch or control real workers; terminal panes explicitly identify themselves as simulated and accept no input. The demo disables the personal Worklog CLI and Chrome handoff. Ctrl-C stops only this demo service and leaves its printed data directory for inspection. Set `LITTLEHQ_DEMO_PORT` to another unused port if 43240 is occupied. Do not treat demo state as proof of real Herdr integration.
+The script prints a private localhost link and keeps the synthetic service running until Ctrl-C. It makes a fresh owner-only data root under `/tmp`, two simulated departments, three simulated desks, Markdown cards, a sample decision with a local example file, and a pending office-appearance proposal. The included fake Herdr adapter cannot launch or control real workers; terminal panes explicitly identify themselves as simulated and accept no input. The demo disables the personal Worklog CLI and Chrome handoff. Ctrl-C stops only this demo service and leaves its printed data directory for inspection. Set `LITTLEHQ_DEMO_PORT` to another unused port if 43240 is occupied. Do not treat demo state as proof of real Herdr integration.
 
 To build the current unsigned macOS app:
 

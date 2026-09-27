@@ -35,6 +35,7 @@ The first desk poses now derive from Herdr's observed agent status: working agen
 When an assistant pane is configured, a small assistant figure appears in the CEO room and opens the existing assistant conversation on click. The top-bar Assistant button remains the direct keyboard path. Presence reflects configuration only, not a claim that the assistant is actively reading every agent turn; following the owner around the office is still a later interaction.
 The CEO platform now has a framed skyline window beside the office TV, and the default camera aims further toward the owner’s desk so that this part of the scene is visible in a small office. This is a static local scene element; interactive window viewing and configurable furnishings remain future work.
 The assistant panel refreshes the configured pane's live connection while open. Its saved configuration and local briefing remain visible through a Herdr outage; sending a message or opening the pane waits for a live connection.
+The World style drafting table now lists agent-proposed palettes and greenery. Preview changes the 3D office without saving; while previewing, the table moves aside so the owner can inspect the scene. Apply persists the chosen appearance, while Reject leaves the active look alone. A dedicated architect character and miniature 3D planning table remain future work.
 
 ## Accessibility and performance
 

@@ -1,4 +1,4 @@
-use crate::{assignments,board::Boards,herdr::Herdr,store::{private_write,Store},updates::Updates,worklog::ScreenshotReview};
+use crate::{appearance,assignments,board::Boards,herdr::Herdr,store::{private_write,Store},updates::Updates,worklog::ScreenshotReview};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
@@ -60,6 +60,19 @@ impl Assistant {
             let cached=if live.is_none(){store.last_observation(&world.id)}else{Ok(None)};
             let door=if !world.dnd{"open"}else if world.away_mode.as_deref()==Some("sleep"){"sleeping / DND"}else{"closed / DND"};
             out.push_str(&format!("## {} (session: {})\n\nWorld ID: {}\nDoor: {}\n\n",world.name,world.session,world.id,door));
+            match appearance::list(store,&world.id){
+                Ok(styles)=>{
+                    out.push_str(&format!("Approved office appearance: {} palette, {} greenery (revision {}).\n",styles.active.appearance.palette,styles.active.appearance.greenery,styles.active.revision));
+                    let pending:Vec<_>=styles.proposals.iter().filter(|proposal|proposal.state=="pending").collect();
+                    if !pending.is_empty(){
+                        out.push_str(&format!("Pending appearance proposals: {}. These are agent suggestions and need owner review; none changes the office until applied.\n",pending.len()));
+                        for proposal in pending.iter().take(10){out.push_str(&format!("- {} from pane {}: {} palette, {} greenery (proposal {})\n",proposal.label,proposal.pane,proposal.appearance.palette,proposal.appearance.greenery,proposal.id))}
+                        if pending.len()>10{out.push_str("- More proposals are saved in Little HQ.\n")}
+                    }
+                    out.push('\n');
+                },
+                Err(error)=>out.push_str(&format!("Office appearance unavailable: {error}.\n\n")),
+            }
             let snapshot=if let Some(snapshot)=live {
                 out.push_str("Herdr: live\n\n");Some(snapshot)
             }else{match &cached {
