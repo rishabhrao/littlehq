@@ -51,11 +51,14 @@ function Monitor({world,pane,position,onEnter}:any){
   const canvas=texture.image as HTMLCanvasElement;const ctx=canvas.getContext('2d')!;
   const host=document.createElement('div');host.style.cssText='position:fixed;left:-10000px;width:800px;height:400px;pointer-events:none';document.body.appendChild(host);
   const terminal=new XTerm({cols:100,rows:25,allowProposedApi:false});terminal.open(host);
-  const draw=()=>{ctx.fillStyle='#111b23';ctx.fillRect(0,0,800,400);ctx.font='12px Menlo, monospace';ctx.fillStyle='#b6c8d3';const buffer=terminal.buffer.active;for(let y=0;y<25;y++){ctx.fillText(buffer.getLine(buffer.viewportY+y)?.translateToString(true)||'',12,18+y*15)}texture.needsUpdate=true};
+  let streamOpen=true;let disposed=false;
+  const draw=()=>{if(!streamOpen||disposed)return;ctx.fillStyle='#111b23';ctx.fillRect(0,0,800,400);ctx.font='12px Menlo, monospace';ctx.fillStyle='#b6c8d3';const buffer=terminal.buffer.active;for(let y=0;y<25;y++){ctx.fillText(buffer.getLine(buffer.viewportY+y)?.translateToString(true)||'',12,18+y*15)}texture.needsUpdate=true};
+  const unavailable=(message:string)=>{if(disposed)return;streamOpen=false;ctx.fillStyle='#111b23';ctx.fillRect(0,0,800,400);ctx.font='16px Menlo, monospace';ctx.fillStyle='#d2b8a8';ctx.fillText(message.slice(0,70),15,30);texture.needsUpdate=true};
   draw();const socket=terminalSocket(world,pane.terminal_id);
-  socket.onmessage=e=>{const frame=JSON.parse(e.data);if(frame.type==='terminal.frame'){terminal.resize(frame.width,frame.height);terminal.write(decodeFrame(frame.bytes),draw)}};
-  socket.onerror=()=>{ctx.fillStyle='#111b23';ctx.fillRect(0,0,800,400);ctx.fillStyle='#95a5b6';ctx.fillText('Stream unavailable · click to reconnect',15,30);texture.needsUpdate=true};
-  return()=>{socket.close();terminal.dispose();host.remove()};
+  socket.onmessage=e=>{const frame=JSON.parse(e.data);if(frame.type==='terminal.frame'){streamOpen=true;terminal.resize(frame.width,frame.height);terminal.write(decodeFrame(frame.bytes),draw)}else if(frame.type==='terminal.closed'||frame.type==='bridge.error')unavailable('Stream disconnected · click to enter')};
+  socket.onerror=()=>unavailable('Stream unavailable · click to enter');
+  socket.onclose=()=>unavailable('Stream disconnected · click to enter');
+  return()=>{disposed=true;socket.close();terminal.dispose();host.remove()};
  },[world,pane.terminal_id,texture]);
  useEffect(()=>()=>texture.dispose(),[texture]);
  return <group position={position} onClick={e=>{e.stopPropagation();onEnter(pane)}} onPointerOver={()=>document.body.style.cursor='pointer'} onPointerOut={()=>document.body.style.cursor='auto'}>
