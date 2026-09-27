@@ -82,6 +82,7 @@ async fn main()->anyhow::Result<()> {
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/sessions",get(sessions))
+        .route("/desktop/chrome",axum::routing::post(open_chrome))
         .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/observation",get(observation))
@@ -151,6 +152,16 @@ fn origin_allowed(value:&str,own:&str)->bool {value==own || value=="http://127.0
 fn constant_equal(a:&[u8],b:&[u8])->bool{if a.len()!=b.len(){return false}a.iter().zip(b).fold(0u8,|v,(a,b)|v|(a^b))==0}
 async fn worlds(State(app):State<App>)->ApiResult<Vec<World>>{Ok(Json(app.store.worlds()?))}
 async fn sessions(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.herdr.json(None,&["session","list","--json"]).await?))}
+async fn open_chrome()->ApiResult<Value>{
+    #[cfg(target_os="macos")]
+    {
+        let status=tokio::process::Command::new("/usr/bin/open").args(["-a","Google Chrome"]).status().await?;
+        if !status.success(){return Err(anyhow::anyhow!("Google Chrome could not be opened on this Mac").into())}
+        Ok(Json(json!({"opened":true,"mode":"external_handoff"})))
+    }
+    #[cfg(not(target_os="macos"))]
+    {Err(anyhow::anyhow!("Chrome handoff is available on macOS only").into())}
+}
 async fn session_snapshot(State(app):State<App>,Path(name):Path<String>)->ApiResult<Value>{
     let list=app.herdr.json(None,&["session","list","--json"]).await?;
     if !list["sessions"].as_array().is_some_and(|s|s.iter().any(|s|s["name"]==name&&s["running"]==true)){return Err(anyhow::anyhow!("Session is not running").into())}

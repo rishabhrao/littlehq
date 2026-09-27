@@ -1,5 +1,5 @@
-import {useEffect} from 'react';
-import {Attention,Snapshot,World} from './api';
+import {useEffect,useState} from 'react';
+import {api,Attention,Snapshot,World} from './api';
 
 type Props={
  world:World;
@@ -19,6 +19,9 @@ const priority=(kind:string)=>({blocked:0,decision:1,review:2,done:3,fyi:4} as R
 const kindName=(kind:string)=>({blocked:'Blocked',decision:'Decision',review:'Review',done:'Finished',fyi:'FYI'} as Record<string,string>)[kind]||'Update';
 
 export function Dashboard({world,snapshot,live,observedAt,attention,history,boardCounts,onRoom,onAttention,onBoard,onClose}:Props){
+ const [chromeBusy,setChromeBusy]=useState(false);
+ const [chromeError,setChromeError]=useState('');
+ const openChrome=async()=>{setChromeBusy(true);setChromeError('');try{await api('/desktop/chrome','POST')}catch(error){setChromeError((error as Error).message)}finally{setChromeBusy(false)}};
  useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose]);
  const rooms=world.rooms.filter(room=>!room.archived_at);
  const unregistered=live?snapshot?.workspaces.filter(space=>!world.rooms.some(room=>room.workspace_id===space.workspace_id))||[]:[];
@@ -32,6 +35,8 @@ export function Dashboard({world,snapshot,live,observedAt,attention,history,boar
    <button className="modal-close" aria-label="Close dashboard" onClick={onClose}>×</button>
    <span className="eyebrow">CEO OFFICE TV</span><h2>Office dashboard</h2>
    <p>{world.name} · {live?'Live Herdr view':`Herdr unavailable — saved goals and attention remain visible${observedAt?`; room names last observed ${new Date(observedAt).toLocaleString()}`:''}`}</p>
+   <div className="dashboard-chrome"><span>Need your browser? Switch to your existing Chrome windows and tabs.</span><button disabled={chromeBusy} onClick={openChrome}>{chromeBusy?'Opening Chrome…':'Open real Chrome'}</button></div>
+   {chromeError&&<div className="error" role="alert">{chromeError}</div>}
    <div className="dashboard-overview">
     <div><strong>{live?working:'—'}</strong><span>working</span></div>
     <div><strong>{live?ready:'—'}</strong><span>ready</span></div>

@@ -42,4 +42,6 @@ Before reading or changing a world board, the service checks for duplicate task 
 
 ## Still unsettled
 
+The CEO dashboard includes an authenticated, owner-clicked macOS handoff to the existing Google Chrome application through the operating system's `open` command. It does not create a browser tab, read Chrome content, or mirror Chrome onto the TV. [ADR 0007](decisions/0007-chrome-handoff.md) records this interim boundary; actual embedded Chrome remains a separate feasibility investigation.
+
 Broader Markdown board compatibility, autonomous assistant authority, richer Worklog clip processing, asset generation, update distribution, signed builds, embedded Chrome, and cross-platform support remain open or incomplete. The initial Worklog and assistant boundaries are recorded in [ADR 0002](decisions/0002-worklog-assistant.md). Record further decisions as those areas mature.
