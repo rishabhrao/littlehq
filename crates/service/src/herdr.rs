@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::{process::Stdio, time::Duration};
+use std::{collections::HashMap,process::Stdio, time::Duration};
 use tokio::process::Command;
 
 #[derive(Clone)]
@@ -26,6 +26,31 @@ impl Herdr {
     }
     pub async fn snapshot(&self, session:&str)->Result<Value> {
         let output=self.json(Some(session), &["api","snapshot"]).await?;
-        output.get("result").and_then(|r|r.get("snapshot")).cloned().context("Herdr snapshot missing")
+        let snapshot=output.get("result").and_then(|r|r.get("snapshot")).cloned().context("Herdr snapshot missing")?;
+        Ok(with_pane_display_fields(snapshot))
+    }
+}
+
+fn with_pane_display_fields(mut snapshot:Value)->Value{
+    let agents:HashMap<String,String>=snapshot["agents"].as_array().into_iter().flatten().filter_map(|agent|Some((agent["pane_id"].as_str()?.to_owned(),agent["agent"].as_str()?.to_owned()))).collect();
+    let tabs:HashMap<String,String>=snapshot["tabs"].as_array().into_iter().flatten().filter_map(|tab|Some((tab["tab_id"].as_str()?.to_owned(),tab["label"].as_str()?.to_owned()))).collect();
+    if let Some(panes)=snapshot["panes"].as_array_mut(){for pane in panes{
+        if let Some(object)=pane.as_object_mut(){
+            if !object.contains_key("agent"){if let Some(name)=object.get("pane_id").and_then(Value::as_str).and_then(|id|agents.get(id)){object.insert("agent".into(),Value::String(name.clone()));}}
+            if !object.contains_key("label"){if let Some(label)=object.get("tab_id").and_then(Value::as_str).and_then(|id|tabs.get(id)){object.insert("label".into(),Value::String(label.clone()));}}
+            if !object.contains_key("title"){if let Some(title)=object.get("terminal_title_stripped").and_then(Value::as_str){object.insert("title".into(),Value::String(title.to_owned()));}}
+        }
+    }}
+    snapshot
+}
+
+#[cfg(test)]mod tests{
+    use super::*;
+    use serde_json::json;
+    #[test]fn joins_real_herdr_agent_and_tab_rows_into_pane_display_fields(){
+        let snapshot=json!({"agents":[{"pane_id":"w1:p1","agent":"codex"}],"tabs":[{"tab_id":"w1:t1","label":"Implementation"}],"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","terminal_title_stripped":"Working","agent_status":"working"},{"pane_id":"w1:p2","tab_id":"w1:t1","terminal_title_stripped":"Shell","agent_status":"idle"}]});
+        let joined=with_pane_display_fields(snapshot);
+        assert_eq!(joined["panes"][0]["agent"],"codex");assert_eq!(joined["panes"][0]["label"],"Implementation");assert_eq!(joined["panes"][0]["title"],"Working");
+        assert!(joined["panes"][1].get("agent").is_none());
     }
 }
