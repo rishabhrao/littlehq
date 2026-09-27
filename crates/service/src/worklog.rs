@@ -1,18 +1,58 @@
+use crate::store::{private_write,Store};
 use anyhow::{Context,Result};
 use chrono::{DateTime,Duration,Local,FixedOffset};
-use serde::Serialize;
+use serde::{Deserialize,Serialize};
 use serde_json::Value;
-use std::{path::{Path,PathBuf},process::Stdio,time::Duration as StdDuration};
+use std::{fs,path::{Path,PathBuf},process::Stdio,time::Duration as StdDuration};
 use tokio::process::Command;
 
 #[derive(Clone)]pub struct Worklog {binary:PathBuf,home:PathBuf}
 #[derive(Serialize)]pub struct Moment {pub at:String,pub text:String}
 #[derive(Serialize)]pub struct Preview {pub from:String,pub to:String,pub transcript:String,pub available:bool,pub moments:Vec<Moment>}
-#[derive(Serialize)]pub struct ClipJob {pub id:String,pub from:String,pub to:String}
+#[derive(Clone,Serialize,Deserialize)]pub struct ClipJob {pub id:String,pub from:String,pub to:String}
+#[derive(Clone,PartialEq,Eq,Serialize,Deserialize)]pub struct ClipRequest {pub request_id:String,pub from:String,pub to:String,pub name:String}
+#[derive(Serialize,Deserialize)]struct ClipReceipt {input:ClipRequest,job:Option<ClipJob>}
 #[derive(Serialize)]pub struct JobStatus {pub id:String,pub state:String,pub step:Option<String>,pub clip_id:Option<String>,pub error:Option<String>}
 #[derive(Serialize)]pub struct ScreenshotEvidence {pub requested_at:String,pub captured_at:String,pub path:String}
 pub struct ScreenshotReview {pub found:Vec<ScreenshotEvidence>,pub missing:Vec<String>}
 impl Worklog {
+    fn clip_receipts(store:&Store)->PathBuf{store.root.join("worklog").join("clip-requests")}
+    fn clip_receipt_path(store:&Store,id:&str)->Result<PathBuf>{
+        let parsed=uuid::Uuid::parse_str(id).context("Invalid clip request ID")?;
+        anyhow::ensure!(parsed.to_string()==id,"Clip request ID must be a canonical lowercase UUID");
+        Ok(Self::clip_receipts(store).join(format!("{id}.json")))
+    }
+    fn saved_clips(store:&Store)->Result<Vec<ClipReceipt>>{
+        let dir=Self::clip_receipts(store);if !dir.exists(){return Ok(Vec::new())}
+        let mut found=Vec::new();
+        for entry in fs::read_dir(dir)?{let path=entry?.path();if path.extension().is_some_and(|extension|extension=="json"){
+            let receipt:ClipReceipt=serde_json::from_slice(&fs::read(&path)?).context("Invalid saved clip request")?;
+            anyhow::ensure!(path.file_stem().and_then(|stem|stem.to_str())==Some(receipt.input.request_id.as_str()),"Saved clip request ID does not match its file");
+            found.push(receipt);
+        }}
+        Ok(found)
+    }
+    pub async fn start_clip(&self,store:&Store,input:ClipRequest)->Result<ClipJob>{
+        validate_range(&input.from,&input.to)?;
+        anyhow::ensure!(input.name.len()<=120&&!input.name.contains(['\n','\r']),"Clip name must be one line of at most 120 characters");
+        let path=Self::clip_receipt_path(store,&input.request_id)?;
+        if path.exists(){let receipt:ClipReceipt=serde_json::from_slice(&fs::read(path)?)?;anyhow::ensure!(receipt.input==input,"Clip request ID belongs to different details");return receipt.job.context("Clip start was not confirmed; inspect Worklog before starting a new request")}
+        if let Some(receipt)=Self::saved_clips(store)?.into_iter().find(|receipt|receipt.input.from==input.from&&receipt.input.to==input.to&&receipt.input.name==input.name){return receipt.job.context("A clip for this range may have started; inspect Worklog before retrying")}
+        fs::create_dir_all(path.parent().expect("clip receipt has parent"))?;
+        private_write(&path,&serde_json::to_vec_pretty(&ClipReceipt{input:input.clone(),job:None})?)?;
+        let job=self.clip(&input.from,&input.to,&input.name).await?;
+        private_write(&path,&serde_json::to_vec_pretty(&ClipReceipt{input,job:Some(job.clone())})?)?;
+        Ok(job)
+    }
+    pub async fn verified_clip(&self,store:&Store,job_id:&str,from:&str,to:&str)->Result<String>{
+        uuid::Uuid::parse_str(job_id).context("Invalid clip job ID")?;
+        let receipt=Self::saved_clips(store)?.into_iter().find(|receipt|receipt.job.as_ref().is_some_and(|job|job.id==job_id&&job.from==from&&job.to==to)).context("Clip does not match this Worklog range")?;
+        let job=self.job(receipt.job.as_ref().expect("matched clip job").id.as_str()).await?;
+        anyhow::ensure!(job.state=="succeeded","Worklog clip is not complete");
+        let clip_id=job.clip_id.context("Completed Worklog clip ID is missing")?;
+        uuid::Uuid::parse_str(&clip_id).context("Invalid completed Worklog clip ID")?;
+        Ok(clip_id)
+    }
     pub fn new()->Self{
         let home=PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let binary=std::env::var_os("LITTLEHQ_WORKLOG").map(PathBuf::from).unwrap_or_else(||{
@@ -104,6 +144,24 @@ fn validate_range(from:&str,to:&str)->Result<(DateTime<FixedOffset>,DateTime<Fix
 #[cfg(test)]mod tests{
     use super::*;
     #[test]fn rejects_invalid_or_oversized_ranges(){assert!(validate_range("bad","bad").is_err());assert!(validate_range("2026-09-01T00:00:00+00:00","2026-09-01T05:00:00+00:00").is_err());}
+    #[tokio::test]async fn clip_retries_reuse_one_job_and_provenance_requires_matching_range(){
+        use std::os::unix::fs::PermissionsExt;
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("office")).unwrap();
+        let script=temp.path().join("worklog");let calls=temp.path().join("clip-calls");
+        let job_id=uuid::Uuid::new_v4().to_string();let clip_id=uuid::Uuid::new_v4().to_string();
+        fs::write(&script,format!("#!/bin/sh\nif [ \"$1\" = clip ]; then\n  printf 'call\\n' >> '{}'\n  printf 'job {} started\\n'\nelse\n  printf '%s\\n' '{{\"state\":\"succeeded\",\"result\":\"{{\\\"clip_id\\\":\\\"{}\\\"}}\"}}'\nfi\n",calls.display(),job_id,clip_id)).unwrap();
+        fs::set_permissions(&script,fs::Permissions::from_mode(0o700)).unwrap();
+        let worklog=Worklog{binary:script,home:temp.path().into()};
+        let input=ClipRequest{request_id:uuid::Uuid::new_v4().to_string(),from:"2026-09-01T00:00:00+00:00".into(),to:"2026-09-01T00:02:00+00:00".into(),name:"Office review".into()};
+        let first=worklog.start_clip(&store,input.clone()).await.unwrap();
+        assert_eq!(worklog.start_clip(&store,input.clone()).await.unwrap().id,first.id);
+        let another=ClipRequest{request_id:uuid::Uuid::new_v4().to_string(),..input.clone()};
+        assert_eq!(worklog.start_clip(&store,another).await.unwrap().id,first.id);
+        assert_eq!(fs::read_to_string(calls).unwrap(),"call\n");
+        assert_eq!(worklog.verified_clip(&store,&first.id,&input.from,&input.to).await.unwrap(),clip_id);
+        assert!(worklog.verified_clip(&store,&first.id,&input.from,"2026-09-01T00:03:00+00:00").await.is_err());
+        assert!(worklog.start_clip(&store,ClipRequest{name:"changed".into(),..input}).await.is_err());
+    }
     #[tokio::test]async fn screenshot_review_confines_files_and_range(){
         use std::os::unix::fs::PermissionsExt;
         let temp=tempfile::tempdir().unwrap();let library=temp.path().join("library");std::fs::create_dir(&library).unwrap();

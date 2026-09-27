@@ -359,8 +359,7 @@ async fn assign_task(State(app):State<App>,Path((id,task)):Path<(String,String)>
 async fn assignments(State(app):State<App>,Path(id):Path<String>)->ApiResult<Vec<assignments::Assignment>>{Ok(Json(assignments::list(&app.store,&id)?))}
 #[derive(Deserialize)]struct WorklogRange{minutes:i64}
 async fn worklog_preview(State(app):State<App>,Json(input):Json<WorklogRange>)->ApiResult<worklog::Preview>{Ok(Json(app.worklog.preview(input.minutes).await?))}
-#[derive(Deserialize)]struct ClipRequest{from:String,to:String,#[serde(default)]name:String}
-async fn worklog_clip(State(app):State<App>,Json(input):Json<ClipRequest>)->ApiResult<worklog::ClipJob>{Ok(Json(app.worklog.clip(&input.from,&input.to,&input.name).await?))}
+async fn worklog_clip(State(app):State<App>,Json(input):Json<worklog::ClipRequest>)->ApiResult<worklog::ClipJob>{let _guard=app.agent_action_lock.lock().await;Ok(Json(app.worklog.start_clip(&app.store,input).await?))}
 async fn worklog_job(State(app):State<App>,Path(id):Path<String>)->ApiResult<worklog::JobStatus>{Ok(Json(app.worklog.job(&id).await?))}
 #[derive(Deserialize)]struct ScreenshotTime{at:String}
 async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotTime>)->Result<Response,ApiError>{
@@ -376,10 +375,11 @@ async fn save_assistant_memory(State(app):State<App>,Json(input):Json<AssistantM
 async fn assistant_message(State(app):State<App>,Json(input):Json<AssistantMessage>)->ApiResult<Value>{app.assistant.message(&app.herdr,&input.text).await?;Ok(Json(json!({"submitted":true})))}
 #[derive(Deserialize)]struct AssistantChoice{session:String,pane:String}
 async fn configure_assistant(State(app):State<App>,Json(input):Json<AssistantChoice>)->ApiResult<assistant::AssistantConfig>{Ok(Json(app.assistant.configure(&app.herdr,&input.session,&input.pane).await?))}
-#[derive(Deserialize)]struct IntakeRequest{from:String,to:String,transcript:String,#[serde(default)]screenshot_times:Vec<String>}
+#[derive(Deserialize)]struct IntakeRequest{from:String,to:String,transcript:String,#[serde(default)]screenshot_times:Vec<String>,#[serde(default)]clip_job_id:Option<String>}
 async fn assistant_intake(State(app):State<App>,Json(input):Json<IntakeRequest>)->ApiResult<assistant::Intake>{
+    let clip_id=if let Some(job_id)=input.clip_job_id.as_deref(){Some(app.worklog.verified_clip(&app.store,job_id,&input.from,&input.to).await?)}else{None};
     let screenshots=app.worklog.review_screenshots(&input.from,&input.to,&input.screenshot_times).await?;
-    Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript,&screenshots).await?))
+    Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript,&screenshots,clip_id.as_deref()).await?))
 }
 async fn assistant_intake_status(State(app):State<App>,Path(id):Path<String>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.intake(&id)?))}
 async fn recent_intakes(State(app):State<App>)->ApiResult<Vec<assistant::RecentIntake>>{Ok(Json(app.assistant.recent_intakes()?))}

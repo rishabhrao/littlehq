@@ -142,12 +142,14 @@ impl Assistant {
         if fs::read_to_string(&path).ok().as_deref()!=Some(&out){private_write(&path,out.as_bytes())?}
         Ok(())
     }
-    pub async fn request_actionables(&self,herdr:&Herdr,from:&str,to:&str,transcript:&str,screenshots:&ScreenshotReview)->Result<Intake>{
+    pub async fn request_actionables(&self,herdr:&Herdr,from:&str,to:&str,transcript:&str,screenshots:&ScreenshotReview,clip_id:Option<&str>)->Result<Intake>{
         let config=self.config()?.context("Choose an assistant agent first")?;
         anyhow::ensure!(transcript.len()<=150_000&&!transcript.trim().is_empty(),"A transcript is required (up to 150 KB)");
         let id=Uuid::new_v4().to_string();let dir=self.root.join("intakes").join(&id);fs::create_dir_all(&dir)?;
         let source=dir.join("source.md");let result=dir.join("actionables.json");
-        let mut material=format!("# Worklog intake\n\nFrom: {from}\nTo: {to}\n\n## Transcript\n\n{transcript}\n\n## Screen evidence\n\n");
+        let mut material=format!("# Worklog intake\n\nFrom: {from}\nTo: {to}\n");
+        if let Some(id)=clip_id{material.push_str(&format!("Worklog clip: {id}\n"));}
+        material.push_str(&format!("\n## Transcript\n\n{transcript}\n\n## Screen evidence\n\n"));
         if screenshots.found.is_empty(){material.push_str("No screenshots were found for the selected moments.\n");}
         for image in &screenshots.found {material.push_str(&format!("- Requested {} · captured {} · file: {}\n",image.requested_at,image.captured_at,image.path));}
         for at in &screenshots.missing {material.push_str(&format!("- Missing screenshot near {at}\n"));}
