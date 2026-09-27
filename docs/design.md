@@ -11,6 +11,7 @@ Little HQ should feel like a crafted place that helps people work. Spatial chara
 - Clicking a room or its direct “Open workspace” action opens a tiled view of its real Herdr panes. Expanding one pane releases the tiled connections first; Back returns to the workspace. More than four panes use explicit pages so the app does not open unbounded controller streams at once.
 - Clearly separate observed state from an agent's interpretation. Display stale or disconnected information honestly.
 - Every asynchronous action needs visible progress, a terminal outcome, and recovery where possible.
+- Reopening a closed CEO door gives a brief, skimmable list of new unresolved requests before the full queue. Opening the door changes availability, not the state of any request.
 
 ## Motion and personality
 
