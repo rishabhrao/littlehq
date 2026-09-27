@@ -221,7 +221,10 @@ impl Assistant {
             if Uuid::parse_str(&id).is_err()||!entry.file_type()?.is_dir(){continue}
             let source=entry.path().join("source.md");if !source.is_file(){continue}
             let created_at=source.metadata()?.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_millis();
-            let state=if entry.path().join("actionables.json").is_file(){"ready"}else{"waiting"};
+            let state=if entry.path().join("actionables.json").is_file(){"ready"}else{
+                let delivery=entry.path().join("delivery.json");
+                if delivery.is_file()&&fs::read(&delivery).ok().and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok()).is_some_and(|data|data["state"]=="submitted"){"waiting"}else{"uncertain"}
+            };
             found.push(RecentIntake{id,state:state.into(),created_at});
         }
         found.sort_by(|a,b|b.created_at.cmp(&a.created_at));found.truncate(20);Ok(found)
@@ -310,9 +313,11 @@ mod tests {
         let uncertain=Uuid::new_v4().to_string();
         assert_eq!(assistant.request_actionables(&herdr,&uncertain,"from","to","Another discussion",&screenshots,None).await.unwrap().state,"uncertain");
         assert_eq!(assistant.request_actionables(&herdr,&uncertain,"from","to","Another discussion",&screenshots,None).await.unwrap().state,"uncertain");
+        assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==uncertain).unwrap().state,"uncertain");
         assert_eq!(fs::read_to_string(&calls).unwrap(),"prompt\nprompt\n");
         fs::write(assistant.root.join("intakes").join(&uncertain).join("actionables.json"),r#"{"actionables":[{"number":1,"title":"Follow up","details":"Context"}]}"#).unwrap();
         assert_eq!(assistant.intake(&uncertain).unwrap().state,"ready");
+        assert_eq!(assistant.recent_intakes().unwrap().iter().find(|intake|intake.id==uncertain).unwrap().state,"ready");
     }
     #[test]
     fn owner_memory_survives_restart_and_rejects_stale_save(){
