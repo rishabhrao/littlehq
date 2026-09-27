@@ -33,4 +33,5 @@ export type OfficeProps={
  onAssistant:()=>void;
  onOverview:()=>void;
  onJump:()=>void;
+ onTeamUpdate?:(workspace:string,pane:Pane)=>void;
 };

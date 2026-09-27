@@ -146,11 +146,12 @@ function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
   <Block position={[x-room.side*.08,.92,z]} size={[.2,.05,depth]} color="#cfc8b8" roughness={.4}/>
  </group>;
 }
-function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,onWorkspace,wall,floor,ceiling}:{room:RoomLayout;world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
+function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,wall,floor,ceiling}:{room:RoomLayout;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
  const {centerX:x,centerZ:z,side,workspace,deskPanes,panes,depth}=room;
  const inner=side*INNER_X;const panel=depth/2-.94;const facing=side===-1?Math.PI/2:-Math.PI/2;
  const linked=(pane:Pane)=>taskLinks.find(task=>task.pane===pane.pane_id)?.title||null;
  const roomAction=`room:${workspace.workspace_id}`;
+ const leadPane=panes.find(pane=>pane.pane_id===room.lead&&pane.agent);
  return <group>
   <Block position={[x,-.09,z]} size={[6.2,.18,depth]} material={floor}/><Block position={[x,3.47,z]} size={[6.2,.16,depth]} color={ceiling}/>
   <OuterWall room={room} wall={wall}/>
@@ -170,6 +171,12 @@ function Department({room,world,taskLinks,live,previewActive,stale,lush,onDesk,o
    <Text position={[-1.18,.47,.03]} anchorX="left" fontSize={.085} color="#8a6a3c">{room.role==='architect'?'OFFICE ARCHITECT · GOAL':'GOAL'}</Text>
    <Text position={[-1.18,.3,.03]} anchorX="left" anchorY="top" fontSize={.12} maxWidth={2.35} lineHeight={1.25} color="#2b3534">{room.goal||'No goal written yet. Open the department to set one.'}</Text>
    <Text position={[-1.18,-.5,.03]} anchorX="left" fontSize={.065} maxWidth={2.35} color="#5d6b66">{team(room)}</Text>
+   {leadPane&&onTeamUpdate&&<group position={[1.05,-.42,.08]} userData={{action:`bell:${workspace.workspace_id}`}} onClick={event=>{event.stopPropagation();onTeamUpdate(workspace.workspace_id,leadPane)}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+    <mesh position={[0,.06,0]} castShadow userData={{action:`bell:${workspace.workspace_id}`}}><sphereGeometry args={[.07,20,12,0,Math.PI*2,0,Math.PI/2]}/><meshStandardMaterial color="#c8a15a" metalness={.85} roughness={.25} side={THREE.DoubleSide}/></mesh>
+    <mesh position={[0,.14,0]}><sphereGeometry args={[.015,10,8]}/><meshStandardMaterial color="#c8a15a" metalness={.85} roughness={.25}/></mesh>
+    <mesh position={[0,.055,0]}><cylinderGeometry args={[.09,.09,.012,24]}/><meshStandardMaterial color="#3b2f25" roughness={.6}/></mesh>
+    <Text position={[0,-.06,0]} fontSize={.04} color="#6b5733">TEAM UPDATE</Text>
+   </group>}
   </group>
   {deskPanes.map((pane,index)=><WorkDesk key={pane.terminal_id} world={world} room={room} pane={pane} index={index} task={linked(pane)} lead={room.lead===pane.pane_id} stale={stale} previewActive={previewActive&&live.has(pane.terminal_id)} onEnter={()=>onDesk(pane,index,'terminal')} onGlance={()=>onDesk(pane,index,'status')}/>)}
   {panes.length>deskPanes.length&&<Text position={[x,2.9,z+depth/2-.16]} rotation={[0,Math.PI,0]} fontSize={.15} color="#384947" userData={{action:roomAction}} onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}}>+ {panes.length-deskPanes.length} more panes in department view</Text>}
@@ -438,7 +445,7 @@ function Scene({props,layout,actions,live,focus,reducedMotion,perf,onPerf,onNear
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
   <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
-  {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
+  {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={personModel(pane.terminal_id)} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={{x:3.1,z:5.4,facing:-2.3,pose:'standing'}} route={route} reducedMotion={reducedMotion} action="assistant" onClick={props.onAssistant}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
@@ -474,6 +481,7 @@ export function FirstPersonOffice(props:OfficeProps){
   for(const group of props.boardGroups)add(`topic:${group.id}`,`Open ${group.name} topic cards`,()=>props.onTopic(group.id));
   for(const item of props.attention)add(`visit:${item.id}`,`Review: ${item.title}`,()=>props.onAttention(item));
   for(const target of layout.rooms){
+   const lead=target.panes.find(pane=>pane.pane_id===target.lead&&pane.agent);if(lead&&props.onTeamUpdate){const ring=props.onTeamUpdate;add(`bell:${target.workspace.workspace_id}`,`Ring for a team update from ${lead.label||lead.agent}`,()=>ring(target.workspace.workspace_id,lead))}
    add(`room:${target.workspace.workspace_id}`,`Open ${target.workspace.label||'department'} workspace`,()=>props.onWorkspace(target.workspace.workspace_id));
    target.deskPanes.forEach((pane,index)=>{const name=pane.agent||pane.label||'terminal';add(`status:${pane.pane_id}`,`Glance at ${name}`,()=>onDesk(target,pane,index,'status'));add(`terminal:${pane.pane_id}`,`Enter ${name} live pane`,()=>onDesk(target,pane,index,'terminal'));add(`person:${pane.pane_id}`,`Ask ${name} for a quick update`,()=>props.onGlance(pane))});
   }
