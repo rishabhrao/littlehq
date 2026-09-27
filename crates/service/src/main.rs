@@ -375,11 +375,12 @@ async fn save_assistant_memory(State(app):State<App>,Json(input):Json<AssistantM
 async fn assistant_message(State(app):State<App>,Json(input):Json<AssistantMessage>)->ApiResult<Value>{app.assistant.message(&app.herdr,&input.text).await?;Ok(Json(json!({"submitted":true})))}
 #[derive(Deserialize)]struct AssistantChoice{session:String,pane:String}
 async fn configure_assistant(State(app):State<App>,Json(input):Json<AssistantChoice>)->ApiResult<assistant::AssistantConfig>{Ok(Json(app.assistant.configure(&app.herdr,&input.session,&input.pane).await?))}
-#[derive(Deserialize)]struct IntakeRequest{from:String,to:String,transcript:String,#[serde(default)]screenshot_times:Vec<String>,#[serde(default)]clip_job_id:Option<String>}
+#[derive(Deserialize)]struct IntakeRequest{request_id:String,from:String,to:String,transcript:String,#[serde(default)]screenshot_times:Vec<String>,#[serde(default)]clip_job_id:Option<String>}
 async fn assistant_intake(State(app):State<App>,Json(input):Json<IntakeRequest>)->ApiResult<assistant::Intake>{
+    let _guard=app.agent_action_lock.lock().await;
     let clip_id=if let Some(job_id)=input.clip_job_id.as_deref(){Some(app.worklog.verified_clip(&app.store,job_id,&input.from,&input.to).await?)}else{None};
     let screenshots=app.worklog.review_screenshots(&input.from,&input.to,&input.screenshot_times).await?;
-    Ok(Json(app.assistant.request_actionables(&app.herdr,&input.from,&input.to,&input.transcript,&screenshots,clip_id.as_deref()).await?))
+    Ok(Json(app.assistant.request_actionables(&app.herdr,&input.request_id,&input.from,&input.to,&input.transcript,&screenshots,clip_id.as_deref()).await?))
 }
 async fn assistant_intake_status(State(app):State<App>,Path(id):Path<String>)->ApiResult<assistant::Intake>{Ok(Json(app.assistant.intake(&id)?))}
 async fn recent_intakes(State(app):State<App>)->ApiResult<Vec<assistant::RecentIntake>>{Ok(Json(app.assistant.recent_intakes()?))}
