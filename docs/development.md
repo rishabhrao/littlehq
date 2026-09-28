@@ -27,11 +27,14 @@ The script prints a private localhost link and keeps the synthetic service runni
 
 A connected demo world opens in the first-person scene. Click **Click to look** to capture the mouse, use **W/A/S/D** or arrow keys to walk, hold **Shift** to move faster, and press **Esc** to release the mouse. Mouse dragging on the scene is a fallback when pointer lock is unavailable. Aim at a nearby screen, person or door and press **E**, or click the object directly. Press **1–9** to jump to a department door and **H** to return to the CEO desk. Each department desk has a status glance screen and a read-only live terminal preview; clicking the terminal enters its existing full pane surface. **Overview** switches to the earlier scene for features not yet staged in the new layout, while **Dashboard**, **Tasks**, and **Jump** are direct shortcuts. The 3D preview pauses under full work surfaces and when the page is hidden.
 
-To build the current unsigned macOS app:
+To build the macOS app and sign it with a stable local identity (the same approach as Worklog's `mac/build.sh`):
 
 ```sh
-nix develop --command pnpm exec tauri build --debug --bundles app
+nix develop --command ./scripts/build-app.sh          # debug
+nix develop --command ./scripts/build-app.sh release  # release
 ```
+
+The script signs nested executables, then the app, with `LITTLEHQ_SIGN_IDENTITY`, else a `Little HQ Local Dev` or `Worklog Local Dev` code-signing certificate from your keychain, else ad-hoc. A stable self-signed certificate (Keychain Access → Certificate Assistant → Create a Certificate, type Code Signing) keeps the app's designated requirement unchanged across rebuilds, so macOS permission grants such as Screen Recording survive. There is no Apple Developer ID or notarization: on another Mac, open it once via **System Settings → Privacy & Security → Open Anyway**.
 
 The prepare step builds the web UI and Rust service, then bundles both with the pinned Herdr CLI. The `.app` is at `src-tauri/target/debug/bundle/macos/Little HQ.app`. It starts the local service if needed. Closing the app leaves the service and Herdr sessions running. On reopening, the app checks the service's binary fingerprint and authenticated data root; a matching older Little HQ service can hand off through its authenticated stop endpoint before the bundled service starts. An older build without that endpoint needs a manual service stop. See [ADR 0006](decisions/0006-service-handoff.md). There is no installer, signed release, or general update distribution yet.
 
