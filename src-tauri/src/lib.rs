@@ -33,7 +33,7 @@ fn post_json(path:&str,token:&str,value:&serde_json::Value){let _=request("POST"
 // helper and forwards window lists and JPEG frames to the local service (memory only).
 fn chrome_relay(token:String,helper:PathBuf){
     std::thread::spawn(move||{
-        let mut child:Option<(std::process::Child,u32)>=None;let mut failed:Option<u32>=None;
+        let mut child:Option<(std::process::Child,u32)>=None;let mut failed:Option<u32>=None;let mut trusted_checked=false;
         loop {
             std::thread::sleep(Duration::from_millis(700));
             let Some((200,body))=request("GET","/api/chrome/control",&token,"application/json",&[]) else{continue};
@@ -46,18 +46,21 @@ fn chrome_relay(token:String,helper:PathBuf){
                 }
             }
             let wanted=control["wanted"]==true;let window=control["window"].as_u64().map(|id|id as u32);
-            if let (true,Some(id))=(wanted,window){for event in control["inputs"].as_array().into_iter().flatten(){
-                let id=id.to_string();
-                let args:Vec<String>=match event["kind"].as_str(){
-                    Some("click")=>vec!["click".into(),id,event["u"].as_f64().unwrap_or(0.5).to_string(),event["v"].as_f64().unwrap_or(0.5).to_string()],
-                    Some("type")=>vec!["type".into(),id,event["text"].as_str().unwrap_or("").into()],
-                    Some("key")=>vec!["key".into(),id,event["code"].as_u64().unwrap_or(0).to_string(),event["mods"].as_str().unwrap_or("").into()],
-                    _=>continue};
-                if let Ok(out)=Command::new(&helper).args(&args).output(){if !out.status.success(){
-                    let error=String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                    if error.contains("accessibility-required"){let _=Command::new(&helper).arg("trusted").output();post_json("/api/chrome/status",&token,&serde_json::json!({"state":"live","error":"To type or click in the mirrored window, allow Little HQ in System Settings → Privacy & Security → Accessibility."}));break}
-                }}
-            }}
+            if let (true,Some((process,_)))=(wanted,child.as_mut()){
+                let mut lines=String::new();
+                for event in control["inputs"].as_array().into_iter().flatten(){
+                    match event["kind"].as_str(){
+                        Some("click")=>lines.push_str(&format!("click {} {}\n",event["u"].as_f64().unwrap_or(0.5),event["v"].as_f64().unwrap_or(0.5))),
+                        Some("type")=>lines.push_str(&format!("type {}\n",event["text"].as_str().unwrap_or("").replace(['\n','\r'],"").replace(' ',"\\s"))),
+                        Some("key")=>lines.push_str(&format!("key {} {}\n",event["code"].as_u64().unwrap_or(0),event["mods"].as_str().unwrap_or("").replace(' ',""))),
+                        _=>{}
+                    }
+                }
+                if !lines.is_empty(){
+                    if let Some(stdin)=process.stdin.as_mut(){let _=stdin.write_all(lines.as_bytes());let _=stdin.flush();}
+                    if !trusted_checked{trusted_checked=true;if let Ok(out)=Command::new(&helper).arg("trusted").output(){if out.stdout!=b"true"{post_json("/api/chrome/status",&token,&serde_json::json!({"state":"live","error":"To type or click in the mirrored window, allow Little HQ in System Settings → Privacy & Security → Accessibility."}));}}}
+                }
+            }
             if let Some((process,_))=child.as_mut(){
                 if let Ok(Some(status))=process.try_wait(){
                     let mut error=String::new();if let Some(mut stderr)=process.stderr.take(){let _=stderr.read_to_string(&mut error);}
@@ -70,7 +73,7 @@ fn chrome_relay(token:String,helper:PathBuf){
             if !wanted{failed=None;continue}
             if let Some(id)=window.filter(|id|child.is_none()&&failed!=Some(*id)){
                 let fps=control["fps"].as_u64().unwrap_or(6).clamp(1,15).to_string();
-                match Command::new(&helper).args(["stream",&id.to_string(),&fps,"1600"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn(){
+                match Command::new(&helper).args(["stream",&id.to_string(),&fps,"2560"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn(){
                     Ok(mut process)=>{
                         let mut stdout=process.stdout.take().unwrap();let frame_token=token.clone();
                         std::thread::spawn(move||{let mut header=[0u8;4];loop{if stdout.read_exact(&mut header).is_err(){break}let length=u32::from_be_bytes(header) as usize;if length>8_000_000{break}let mut frame=vec![0u8;length];if stdout.read_exact(&mut frame).is_err(){break}let _=request("POST","/api/chrome/frame",&frame_token,"image/jpeg",&frame);}});

@@ -12,10 +12,9 @@ import AppKit
 import ApplicationServices
 
 setvbuf(stdout, nil, _IONBF, 0)
-// ScreenCaptureKit streams need an initialized window-server connection; stay invisible (no Dock icon).
-_ = NSApplication.shared
-NSApp.setActivationPolicy(.prohibited)
+// Only the stream needs a window-server connection; input-free commands stay lightweight so they never disturb a running stream.
 let arguments = CommandLine.arguments
+if arguments.count > 1 && arguments[1] == "stream" { _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited) }
 let output = FileHandle.standardOutput
 nonisolated(unsafe) var retained: [AnyObject] = []
 
@@ -39,12 +38,54 @@ final class FrameWriter: NSObject, SCStreamOutput, SCStreamDelegate {
         if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
            let raw = attachments.first?[.status] as? Int, let status = SCFrameStatus(rawValue: raw), status != .complete { return }
         let image = CIImage(cvPixelBuffer: pixels)
-        let options: [CIImageRepresentationOption: Any] = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.72]
+        let options: [CIImageRepresentationOption: Any] = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.86]
         guard let jpeg = context.jpegRepresentation(of: image, colorSpace: colorSpace, options: options) else { return }
         var length = UInt32(jpeg.count).bigEndian
         output.write(Data(bytes: &length, count: 4) + jpeg)
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) { fail("stream-stopped: \(error.localizedDescription)") }
+}
+
+// Posts owner input to one Chrome window. Needs Accessibility permission.
+func deliver(_ words: [Substring], window: SCWindow) {
+    guard AXIsProcessTrusted() else { FileHandle.standardError.write("accessibility-required\n".data(using: .utf8)!); return }
+    guard let pid = window.owningApplication?.processID, let command = words.first else { return }
+    let source = CGEventSource(stateID: .hidSystemState)
+    switch command {
+    case "click":
+        guard words.count >= 3, let u = Double(words[1]), let v = Double(words[2]) else { return }
+        let point = CGPoint(x: window.frame.minX + window.frame.width * min(max(u, 0), 1), y: window.frame.minY + window.frame.height * min(max(v, 0), 1))
+        NSRunningApplication(processIdentifier: pid)?.activate()
+        usleep(120_000)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(30_000)
+        }
+    case "type":
+        let text = words.dropFirst().joined(separator: " ").replacingOccurrences(of: "\\s", with: " ")
+        for character in text {
+            let units = Array(String(character).utf16)
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                event?.postToPid(pid)
+            }
+        }
+    case "key":
+        guard words.count >= 2, let code = CGKeyCode(words[1]) else { return }
+        var flags = CGEventFlags()
+        let modifiers = words.count > 2 ? String(words[2]) : ""
+        if modifiers.contains("cmd") { flags.insert(.maskCommand) }
+        if modifiers.contains("shift") { flags.insert(.maskShift) }
+        if modifiers.contains("alt") { flags.insert(.maskAlternate) }
+        if modifiers.contains("ctrl") { flags.insert(.maskControl) }
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+            event?.flags = flags
+            event?.postToPid(pid)
+        }
+    default: break
+    }
 }
 
 func run() async {
@@ -70,55 +111,18 @@ func run() async {
             configuration.queueDepth = 3
             configuration.showsCursor = true
             configuration.pixelFormat = kCVPixelFormatType_32BGRA
+            // Streams need a window-server connection; stay invisible (no Dock icon).
             let writer = FrameWriter()
             let stream = SCStream(filter: filter, configuration: configuration, delegate: writer)
             try stream.addStreamOutput(writer, type: .screen, sampleHandlerQueue: DispatchQueue(label: "littlehq.capture.frames"))
             try await stream.startCapture()
             retained = [stream, writer]
-            DispatchQueue.global().async { _ = FileHandle.standardInput.readDataToEndOfFile(); exit(0) }
+            // stdin: one input command per line (click u v | type text | key code mods); EOF ends capture.
+            DispatchQueue.global().async { while let line = readLine() { deliver(line.split(separator: " "), window: window) }; exit(0) }
         case "trusted":
             // Prompts once for Accessibility; input forwarding needs it (capture permission is separate).
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             output.write((AXIsProcessTrustedWithOptions(options) ? "true" : "false").data(using: .utf8)!)
-            exit(0)
-        case "click", "type", "key":
-            // click <windowID> <u> <v> | type <windowID> <text> | key <windowID> <virtualKeyCode> [cmd,shift,alt,ctrl]
-            guard arguments.count >= 4, let id = UInt32(arguments[2]) else { fail("bad input arguments") }
-            guard AXIsProcessTrusted() else { fail("accessibility-required") }
-            guard let window = try await chromeWindows().first(where: { $0.windowID == id }), let pid = window.owningApplication?.processID else { fail("window-gone") }
-            let source = CGEventSource(stateID: .hidSystemState)
-            if arguments[1] == "click" {
-                guard arguments.count >= 5, let u = Double(arguments[3]), let v = Double(arguments[4]) else { fail("bad click") }
-                let point = CGPoint(x: window.frame.minX + window.frame.width * min(max(u, 0), 1), y: window.frame.minY + window.frame.height * min(max(v, 0), 1))
-                NSRunningApplication(processIdentifier: pid)?.activate()
-                usleep(120_000)
-                for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-                    CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
-                    usleep(30_000)
-                }
-            } else if arguments[1] == "type" {
-                for character in arguments[3] {
-                    let units = Array(String(character).utf16)
-                    for down in [true, false] {
-                        let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-                        event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-                        event?.postToPid(pid)
-                    }
-                }
-            } else {
-                guard let code = CGKeyCode(arguments[3]) else { fail("bad key") }
-                var flags = CGEventFlags()
-                let modifiers = arguments.count > 4 ? arguments[4] : ""
-                if modifiers.contains("cmd") { flags.insert(.maskCommand) }
-                if modifiers.contains("shift") { flags.insert(.maskShift) }
-                if modifiers.contains("alt") { flags.insert(.maskAlternate) }
-                if modifiers.contains("ctrl") { flags.insert(.maskControl) }
-                for down in [true, false] {
-                    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
-                    event?.flags = flags
-                    event?.postToPid(pid)
-                }
-            }
             exit(0)
         default:
             fail("unknown command")

@@ -20,7 +20,7 @@ impl Relay {
         serde_json::json!({"app_connected":now().saturating_sub(inner.app_seen)<4000,"wanted":inner.control.wanted,"window":inner.control.window,"windows":if inner.windows.is_null(){Value::Array(vec![])}else{inner.windows.clone()},"status":inner.status,"error":inner.error,"frame_at":inner.frame_at,"listing":inner.control.list_requested})
     }
     pub fn request_list(&self){let mut inner=self.inner.lock().unwrap();inner.control.list_requested=true;inner.error=None}
-    pub fn start(&self,window:u32){let mut inner=self.inner.lock().unwrap();inner.control=Control{wanted:true,window:Some(window),list_requested:false,fps:6,inputs:Vec::new()};inner.error=None;inner.status="starting".into()}
+    pub fn start(&self,window:u32){let mut inner=self.inner.lock().unwrap();inner.control=Control{wanted:true,window:Some(window),list_requested:false,fps:10,inputs:Vec::new()};inner.error=None;inner.status="starting".into()}
     pub fn stop(&self){let mut inner=self.inner.lock().unwrap();inner.control.wanted=false;inner.control.window=None;inner.frame=None;inner.frame_at=0;inner.status="stopped".into()}
     pub fn control(&self)->Control{let mut inner=self.inner.lock().unwrap();inner.app_seen=now();let control=inner.control.clone();inner.control.inputs.clear();control}
     // Owner input for the mirrored window; only accepted while mirroring, bounded, and handed to the app once.

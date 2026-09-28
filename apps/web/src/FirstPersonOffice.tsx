@@ -271,6 +271,7 @@ function ProjectWall({z,groups,tasks,archived,onTopic,onBoard,onArchive}:{z:numb
  </group>;
 }
 // Polls the in-memory Chrome frame while mirroring is live and the scene is active.
+const reticleUv={x:.5,y:.5};
 function chromeInput(event:Record<string,unknown>){return fetch('/api/chrome/input',{method:'POST',headers:{Authorization:`Bearer ${token()}`,'Content-Type':'application/json'},body:JSON.stringify(event)}).then(response=>response.json()).then(result=>Boolean(result.queued)).catch(()=>false)}
 const macKeys:Record<string,number>={a:0,s:1,d:2,f:3,h:4,g:5,z:6,x:7,c:8,v:9,b:11,q:12,w:13,e:14,r:15,y:16,t:17,'1':18,'2':19,'3':20,'4':21,'6':22,'5':23,'=':24,'9':25,'7':26,'-':27,'8':28,'0':29,']':30,o:31,u:32,'[':33,i:34,p:35,l:37,j:38,"'":39,k:40,';':41,'\\':42,',':43,'/':44,n:45,m:46,'.':47};
 const specialKeys:Record<string,number>={Enter:36,Backspace:51,Tab:48,Delete:117,ArrowLeft:123,ArrowRight:124,ArrowDown:125,ArrowUp:126,Home:115,End:119,PageUp:116,PageDown:121};
@@ -281,7 +282,7 @@ function useChromeFrame(active:boolean){
   let disposed=false;let busy=false;let current:THREE.Texture|null=null;
   const tick=async()=>{if(busy||disposed)return;busy=true;try{
    const state=await fetch('/api/chrome',{headers:{Authorization:`Bearer ${token()}`}}).then(response=>response.json());
-   if(state.wanted&&state.status==='live'){const response=await fetch('/api/chrome/frame.jpg',{headers:{Authorization:`Bearer ${token()}`},cache:'no-store'});if(response.status===200){const bitmap=await createImageBitmap(await response.blob());if(disposed){bitmap.close();return}const next=new THREE.Texture(bitmap as unknown as HTMLImageElement);next.colorSpace=THREE.SRGBColorSpace;next.flipY=false;next.needsUpdate=true;const old=current;current=next;setTexture(next);old?.dispose()}}
+   if(state.wanted&&state.status==='live'){const response=await fetch('/api/chrome/frame.jpg',{headers:{Authorization:`Bearer ${token()}`},cache:'no-store'});if(response.status===200){const bitmap=await createImageBitmap(await response.blob());if(disposed){bitmap.close();return}const next=new THREE.Texture(bitmap as unknown as HTMLImageElement);next.colorSpace=THREE.SRGBColorSpace;next.flipY=false;next.anisotropy=16;next.generateMipmaps=true;next.minFilter=THREE.LinearMipmapLinearFilter;next.magFilter=THREE.LinearFilter;next.needsUpdate=true;const old=current;current=next;setTexture(next);old?.dispose()}}
    else if(current){current.dispose();current=null;setTexture(null)}
   }catch{}finally{busy=false}};
   tick();const timer=setInterval(tick,170);
@@ -364,7 +365,7 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   <group position={[5.4,2.55,1.2]} rotation={[0,-Math.PI/2,0]}><Model name="wall_clock" position={[0,0,0]} scale={1.2}/></group>
   <group position={[-5.37,1.68,3.95]} rotation={[0,Math.PI/2,0]}>
    <FramedPanel position={[0,0,0]} width={2.35} height={1.36} action="dashboard" onOpen={onDashboard}>
-    {chrome?<><mesh position={[0,0,.012]} scale={[1,-1,1]} onClick={event=>{event.stopPropagation();if(event.uv)chromeInput({kind:'click',u:event.uv.x,v:event.uv.y})}}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={chrome} toneMapped={false}/></mesh><Text position={[1.05,.58,.03]} anchorX="right" fontSize={.05} color="#ff8a70">● CHROME LIVE · click to click · Y to type</Text></>:presentation?shown?<mesh position={[0,0,.012]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={shown} toneMapped={false}/></mesh>
+    {chrome?<><mesh position={[0,0,.012]} scale={[1,-1,1]} userData={{action:'chrome'}} onClick={event=>{event.stopPropagation();if(event.uv)chromeInput({kind:'click',u:event.uv.x,v:event.uv.y})}}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={chrome} toneMapped={false}/></mesh><Text position={[1.05,.58,.03]} anchorX="right" fontSize={.05} color="#ff8a70">● CHROME LIVE</Text></>:presentation?shown?<mesh position={[0,0,.012]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={shown} toneMapped={false}/></mesh>
      :<><Text position={[-1.05,.52,.025]} anchorX="left" fontSize={.08} color="#bfa67d">{`ON SCREEN · ${presentation.path.split('/').pop()}`}</Text><Text position={[-1.05,.4,.025]} anchorX="left" anchorY="top" fontSize={.07} maxWidth={2.1} lineHeight={1.3} color="#e1e8e2">{(presentation.text||'Preview unavailable').slice(0,700)}</Text></>
     :<>
      <Text position={[-1.05,.48,.025]} anchorX="left" fontSize={.095} color="#bfa67d">OPERATIONS</Text>
@@ -458,7 +459,7 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
  const raycaster=useMemo(()=>{const caster=new THREE.Raycaster();caster.far=3.6;return caster},[]);
  const probe=useRef(0);const room=useRef<string|null>(null);const saved=useRef(0);
  // Test/automation hook: place the camera directly (x, z, yaw, pitch).
- useEffect(()=>{(window as unknown as {__cam?:(x:number,z:number,y:number,p:number)=>void}).__cam=(x,z,y,p)=>{camera.position.set(x,1.68,z);yaw.current=y;pitch.current=p}},[camera]);
+ useEffect(()=>{(window as unknown as {__cam?:(x:number,z:number,y:number,p:number)=>void;__lhqCamera?:THREE.Camera}).__cam=(x,z,y,p)=>{camera.position.set(x,1.68,z);yaw.current=y;pitch.current=p};(window as unknown as {__lhqCamera?:THREE.Camera}).__lhqCamera=camera},[camera]);
  const tween=useRef<{from:THREE.Vector3;to:THREE.Vector3;fromYaw:number;toYaw:number;fromPitch:number;toPitch:number;start:number;duration:number;then?:()=>void}|null>(null);
  const home=useRef<{position:THREE.Vector3;yaw:number;pitch:number}|null>(null);
  useEffect(()=>{
@@ -472,7 +473,13 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
  },[camera,reducedMotion]);
  useEffect(()=>{
   const lock=()=>onLock(document.pointerLockElement===gl.domElement);
-  const move=(event:MouseEvent)=>{if(tween.current||document.pointerLockElement!==gl.domElement&&!dragging.current)return;yaw.current-=event.movementX*.0022;pitch.current=THREE.MathUtils.clamp(pitch.current-event.movementY*.0022,-1.2,1.2)};
+  let lastX=0,lastY=0;
+  const move=(event:MouseEvent)=>{
+   const locked=document.pointerLockElement===gl.domElement;
+   const dx=locked?event.movementX:event.clientX-lastX,dy=locked?event.movementY:event.clientY-lastY;lastX=event.clientX;lastY=event.clientY;
+   if(tween.current||!locked&&!dragging.current)return;
+   yaw.current-=dx*.0022;pitch.current=THREE.MathUtils.clamp(pitch.current-dy*.0022,-1.2,1.2);
+  };
   const down=(event:KeyboardEvent)=>{
    if(!active||event.metaKey||event.ctrlKey||event.altKey||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement)return;
    const key=event.key.toLowerCase();keys.current.add(key);
@@ -483,9 +490,9 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
   };
   const up=(event:KeyboardEvent)=>keys.current.delete(event.key.toLowerCase());
   const blur=()=>keys.current.clear();
-  const pointerDown=(event:PointerEvent)=>{if(event.button===0)dragging.current=true};const pointerUp=()=>{dragging.current=false};
-  document.addEventListener('pointerlockchange',lock);document.addEventListener('mousemove',move);document.addEventListener('keydown',down);document.addEventListener('keyup',up);window.addEventListener('blur',blur);gl.domElement.addEventListener('pointerdown',pointerDown);window.addEventListener('pointerup',pointerUp);
-  return()=>{document.removeEventListener('pointerlockchange',lock);document.removeEventListener('mousemove',move);document.removeEventListener('keydown',down);document.removeEventListener('keyup',up);window.removeEventListener('blur',blur);gl.domElement.removeEventListener('pointerdown',pointerDown);window.removeEventListener('pointerup',pointerUp)};
+  const pointerDown=(event:PointerEvent)=>{if(event.button===0){dragging.current=true;lastX=event.clientX;lastY=event.clientY}};const pointerUp=()=>{dragging.current=false};
+  document.addEventListener('pointerlockchange',lock);document.addEventListener('pointermove',move);document.addEventListener('keydown',down);document.addEventListener('keyup',up);window.addEventListener('blur',blur);gl.domElement.addEventListener('pointerdown',pointerDown);window.addEventListener('pointerup',pointerUp);
+  return()=>{document.removeEventListener('pointerlockchange',lock);document.removeEventListener('pointermove',move);document.removeEventListener('keydown',down);document.removeEventListener('keyup',up);window.removeEventListener('blur',blur);gl.domElement.removeEventListener('pointerdown',pointerDown);window.removeEventListener('pointerup',pointerUp)};
  },[active,gl.domElement,onLock,layout,travel]);
  useEffect(()=>{if(!active&&document.pointerLockElement===gl.domElement)document.exitPointerLock()},[active,gl.domElement]);
  useEffect(()=>()=>{if(document.pointerLockElement===gl.domElement)document.exitPointerLock()},[gl.domElement]);
@@ -501,7 +508,7 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
   const now=performance.now();
   if(now-probe.current>110){
    probe.current=now;let candidate:Action|null=null;
-   if(active&&!motion){raycaster.setFromCamera(new THREE.Vector2(0,0),camera);for(const hit of raycaster.intersectObjects(scene.children,true)){let object:THREE.Object3D|null=hit.object;let id:string|undefined;while(object&&!id){id=object.userData?.action;object=object.parent}candidate=id?actions.get(id)||null:null;break}}
+   if(active&&!motion){raycaster.setFromCamera(new THREE.Vector2(0,0),camera);for(const hit of raycaster.intersectObjects(scene.children,true)){let object:THREE.Object3D|null=hit.object;let id:string|undefined;while(object&&!id){id=object.userData?.action;object=object.parent}if(id==='chrome'&&hit.uv)reticleUv.x=hit.uv.x,reticleUv.y=hit.uv.y;candidate=id?actions.get(id)||null:null;break}}
    if(candidate?.id!==near.current?.id){near.current=candidate;onNear(candidate)}
    const zone=zoneAt(camera.position.x,camera.position.z,layout);const id=zone?.kind==='room'?zone.id||null:null;if(id!==room.current){room.current=id;onRoom(id)}
    if(now-saved.current>1000&&!motion&&active){saved.current=now;sessionStorage.setItem(storageKey,JSON.stringify({x:camera.position.x,z:camera.position.z,yaw:yaw.current,pitch:pitch.current}))}
@@ -631,13 +638,15 @@ export function FirstPersonOffice(props:OfficeProps){
  useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.key.toLowerCase()==='m'&&!event.metaKey&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))toggleSound()};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[toggleSound]);
  const layout=useMemo(()=>layoutOffice(props.world,props.snapshot,props.appearance),[props.world,props.snapshot,props.appearance]);
  const live=useMemo(()=>livePreviewSet(layout,room,props.previewActive&&visible&&!props.stale),[layout,room,props.previewActive,visible]);
+const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.Camera}).__lhqCamera;return camera?Math.hypot(camera.position.x+5.37,camera.position.z-3.95):99};
  const onDesk=useCallback((target:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>{
   const x=kind==='status'?-.56:.56;
   focus.current={position:new THREE.Vector3(...deskPoint(target,index,x,1.36,.62)),target:new THREE.Vector3(...deskPoint(target,index,x,1.23,-.16)),then:()=>kind==='status'?props.onGlance(pane):props.onEnter(pane)};
  },[props.onGlance,props.onEnter]);
  const actions=useMemo(()=>{
   const map=new Map<string,Action>();const add=(id:string,label:string,run:()=>void)=>map.set(id,{id,label,run});
-  add('dashboard','View CEO dashboard',props.onDashboard);add('desk','View CEO operations screen',props.onDashboard);add('board','Open Markdown task board',props.onBoard);
+  add('dashboard','View CEO dashboard',props.onDashboard);
+  add('chrome','Use Chrome here · click to click · Y to type',()=>{if(Math.abs(focusDistance())>1.8){focus.current={position:new THREE.Vector3(-3.72,1.68,3.95),target:new THREE.Vector3(-5.37,1.68,3.95),then:()=>{},stay:true}}else chromeInput({kind:'click',u:reticleUv.x,v:reticleUv.y})});add('desk','View CEO operations screen',props.onDashboard);add('board','Open Markdown task board',props.onBoard);
   add('assistant',props.assistantConnected?'Talk to assistant':'Set up your assistant',props.onAssistant);
   add('archive','Take the lift to the archive floor',props.onArchive);
   if(props.onStyle)add('style','Open the architect drafting desk',props.onStyle);
