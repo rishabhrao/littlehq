@@ -9,6 +9,7 @@ import ScreenCaptureKit
 import CoreImage
 import CoreMedia
 import AppKit
+import ApplicationServices
 
 setvbuf(stdout, nil, _IONBF, 0)
 // ScreenCaptureKit streams need an initialized window-server connection; stay invisible (no Dock icon).
@@ -75,6 +76,50 @@ func run() async {
             try await stream.startCapture()
             retained = [stream, writer]
             DispatchQueue.global().async { _ = FileHandle.standardInput.readDataToEndOfFile(); exit(0) }
+        case "trusted":
+            // Prompts once for Accessibility; input forwarding needs it (capture permission is separate).
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            output.write((AXIsProcessTrustedWithOptions(options) ? "true" : "false").data(using: .utf8)!)
+            exit(0)
+        case "click", "type", "key":
+            // click <windowID> <u> <v> | type <windowID> <text> | key <windowID> <virtualKeyCode> [cmd,shift,alt,ctrl]
+            guard arguments.count >= 4, let id = UInt32(arguments[2]) else { fail("bad input arguments") }
+            guard AXIsProcessTrusted() else { fail("accessibility-required") }
+            guard let window = try await chromeWindows().first(where: { $0.windowID == id }), let pid = window.owningApplication?.processID else { fail("window-gone") }
+            let source = CGEventSource(stateID: .hidSystemState)
+            if arguments[1] == "click" {
+                guard arguments.count >= 5, let u = Double(arguments[3]), let v = Double(arguments[4]) else { fail("bad click") }
+                let point = CGPoint(x: window.frame.minX + window.frame.width * min(max(u, 0), 1), y: window.frame.minY + window.frame.height * min(max(v, 0), 1))
+                NSRunningApplication(processIdentifier: pid)?.activate()
+                usleep(120_000)
+                for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                    CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+                    usleep(30_000)
+                }
+            } else if arguments[1] == "type" {
+                for character in arguments[3] {
+                    let units = Array(String(character).utf16)
+                    for down in [true, false] {
+                        let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                        event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                        event?.postToPid(pid)
+                    }
+                }
+            } else {
+                guard let code = CGKeyCode(arguments[3]) else { fail("bad key") }
+                var flags = CGEventFlags()
+                let modifiers = arguments.count > 4 ? arguments[4] : ""
+                if modifiers.contains("cmd") { flags.insert(.maskCommand) }
+                if modifiers.contains("shift") { flags.insert(.maskShift) }
+                if modifiers.contains("alt") { flags.insert(.maskAlternate) }
+                if modifiers.contains("ctrl") { flags.insert(.maskControl) }
+                for down in [true, false] {
+                    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+                    event?.flags = flags
+                    event?.postToPid(pid)
+                }
+            }
+            exit(0)
         default:
             fail("unknown command")
         }

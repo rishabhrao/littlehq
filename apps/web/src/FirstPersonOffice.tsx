@@ -271,6 +271,9 @@ function ProjectWall({z,groups,tasks,archived,onTopic,onBoard,onArchive}:{z:numb
  </group>;
 }
 // Polls the in-memory Chrome frame while mirroring is live and the scene is active.
+function chromeInput(event:Record<string,unknown>){return fetch('/api/chrome/input',{method:'POST',headers:{Authorization:`Bearer ${token()}`,'Content-Type':'application/json'},body:JSON.stringify(event)}).then(response=>response.json()).then(result=>Boolean(result.queued)).catch(()=>false)}
+const macKeys:Record<string,number>={a:0,s:1,d:2,f:3,h:4,g:5,z:6,x:7,c:8,v:9,b:11,q:12,w:13,e:14,r:15,y:16,t:17,'1':18,'2':19,'3':20,'4':21,'6':22,'5':23,'=':24,'9':25,'7':26,'-':27,'8':28,'0':29,']':30,o:31,u:32,'[':33,i:34,p:35,l:37,j:38,"'":39,k:40,';':41,'\\':42,',':43,'/':44,n:45,m:46,'.':47};
+const specialKeys:Record<string,number>={Enter:36,Backspace:51,Tab:48,Delete:117,ArrowLeft:123,ArrowRight:124,ArrowDown:125,ArrowUp:126,Home:115,End:119,PageUp:116,PageDown:121};
 function useChromeFrame(active:boolean){
  const [texture,setTexture]=useState<THREE.Texture|null>(null);
  useEffect(()=>{
@@ -361,7 +364,7 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   <group position={[5.4,2.55,1.2]} rotation={[0,-Math.PI/2,0]}><Model name="wall_clock" position={[0,0,0]} scale={1.2}/></group>
   <group position={[-5.37,1.68,3.95]} rotation={[0,Math.PI/2,0]}>
    <FramedPanel position={[0,0,0]} width={2.35} height={1.36} action="dashboard" onOpen={onDashboard}>
-    {chrome?<><mesh position={[0,0,.012]} scale={[1,-1,1]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={chrome} toneMapped={false}/></mesh><Text position={[1.05,.58,.03]} anchorX="right" fontSize={.05} color="#ff8a70">● CHROME LIVE</Text></>:presentation?shown?<mesh position={[0,0,.012]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={shown} toneMapped={false}/></mesh>
+    {chrome?<><mesh position={[0,0,.012]} scale={[1,-1,1]} onClick={event=>{event.stopPropagation();if(event.uv)chromeInput({kind:'click',u:event.uv.x,v:event.uv.y})}}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={chrome} toneMapped={false}/></mesh><Text position={[1.05,.58,.03]} anchorX="right" fontSize={.05} color="#ff8a70">● CHROME LIVE · click to click · Y to type</Text></>:presentation?shown?<mesh position={[0,0,.012]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={shown} toneMapped={false}/></mesh>
      :<><Text position={[-1.05,.52,.025]} anchorX="left" fontSize={.08} color="#bfa67d">{`ON SCREEN · ${presentation.path.split('/').pop()}`}</Text><Text position={[-1.05,.4,.025]} anchorX="left" anchorY="top" fontSize={.07} maxWidth={2.1} lineHeight={1.3} color="#e1e8e2">{(presentation.text||'Preview unavailable').slice(0,700)}</Text></>
     :<>
      <Text position={[-1.05,.48,.025]} anchorX="left" fontSize={.095} color="#bfa67d">OPERATIONS</Text>
@@ -538,7 +541,7 @@ function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
   <Text position={[0,-.06,0]} fontSize={.056} maxWidth={1.15} color="#f1ece2">{item.title.slice(0,44)}</Text>
  </group>;
 }
-function Scene({props,layout,actions,live,focus,reducedMotion,follow,sound,looks,perf,onPerf,onNear,onLock,onRoom,onDesk}:{props:OfficeProps;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
+function Scene({props,layout,actions,live,focus,reducedMotion,follow,sound,looks,typingLock,perf,onPerf,onNear,onLock,onRoom,onDesk}:{props:OfficeProps;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;typingLock:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
  const mood=moods[props.appearance.palette]||moods.sage;const lush=props.appearance.greenery==='lush';
  const floor=useSurface('wood_floor',[3.2,2.4],.38,'#ffffff');const wall=useSurface('plastered_wall_02',[2,1],.84,mood.wall);const wood=useSurface('walnut_veneer',[2.1,2.1],.4,'#ffffff');
  const {rooms,hallEnd,hallWalls}=layout;
@@ -572,7 +575,7 @@ function Scene({props,layout,actions,live,focus,reducedMotion,follow,sound,looks
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:'standing'}} route={route} reducedMotion={reducedMotion} action="assistant" onClick={props.onAssistant} labelY={2.0} label={<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
   {sound&&!props.stale&&<SoundListener sound={sound} layout={layout}/>}
-  <WalkRig layout={layout} actions={actions} active={props.previewActive} focus={focus} reducedMotion={reducedMotion} storageKey={`littlehq.fpv.camera.${props.world.id}`} onNear={onNear} onLock={onLock} onRoom={onRoom}/>
+  <WalkRig layout={layout} actions={actions} active={props.previewActive&&!typingLock} focus={focus} reducedMotion={reducedMotion} storageKey={`littlehq.fpv.camera.${props.world.id}`} onNear={onNear} onLock={onLock} onRoom={onRoom}/>
  </>;
 }
 preloadPeople();
@@ -594,6 +597,20 @@ export function FirstPersonOffice(props:OfficeProps){
  const canvas=useRef<HTMLDivElement>(null);const focus=useRef<Focus|null>(null);
  const [tour,setTour]=useState<{index:number;caption:string}|null>(null);
  const [follow,setFollow]=useState(false);
+ const [typing,setTyping]=useState(false);
+ useEffect(()=>{
+  const key=(event:KeyboardEvent)=>{
+   if(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement)return;
+   if(!typing){if(event.key.toLowerCase()==='y'&&!event.metaKey&&props.previewActive){event.preventDefault();fetch('/api/chrome',{headers:{Authorization:`Bearer ${token()}`}}).then(response=>response.json()).then(state=>{if(state.wanted&&state.status==='live')setTyping(true)}).catch(()=>{})}return}
+   event.preventDefault();event.stopImmediatePropagation();
+   if(event.key==='Escape'){setTyping(false);return}
+   const mods=[event.metaKey&&'cmd',event.shiftKey&&'shift',event.altKey&&'alt',event.ctrlKey&&'ctrl'].filter(Boolean).join(',');
+   if(specialKeys[event.key]!==undefined)chromeInput({kind:'key',code:specialKeys[event.key],mods});
+   else if((event.metaKey||event.ctrlKey)&&macKeys[event.key.toLowerCase()]!==undefined)chromeInput({kind:'key',code:macKeys[event.key.toLowerCase()],mods});
+   else if(event.key.length===1)chromeInput({kind:'type',text:event.key}).then(ok=>{if(!ok)setTyping(false)});
+  };
+  document.addEventListener('keydown',key,true);return()=>document.removeEventListener('keydown',key,true);
+ },[typing,props.previewActive]);
  const looksKey=`littlehq.fpv.looks.${props.world.id}`;
  const [looks,setLooks]=useState<Record<string,string>>(()=>{try{return JSON.parse(localStorage.getItem(looksKey)||'{}')}catch{return {}}});
  const nearRef=useRef<Action|null>(null);nearRef.current=near;
@@ -659,9 +676,10 @@ export function FirstPersonOffice(props:OfficeProps){
  const mood=moods[props.appearance.palette]||moods.sage;
  const pending=props.attention.filter(item=>item.state==='pending').length;
  return <div className="fpv-scene" ref={canvas}>
-  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
+  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.ACESFilmicToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={props} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} typingLock={typing} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
+  {typing&&<div className="fpv-stale" role="status" style={{background:'#1f2f2ae6',borderColor:'#8fd0a888'}}>Typing into the mirrored Chrome window · Esc to stop</div>}
   {welcome&&<div className="fpv-welcome" role="dialog" aria-label="Welcome to your office"><span>WELCOME TO YOUR OFFICE</span><p>Every person here is an agent Herdr reports in this session; their pose is their observed state. Workers who need you wait at your door.</p><ul><li><kbd>W A S D</kbd> walk · <kbd>Shift</kbd> faster · drag or <b>Click to look</b></li><li><kbd>E</kbd> or click: use what the crosshair names</li><li><kbd>1–9</kbd> jump to a department · <kbd>H</kbd> your desk · <kbd>T</kbd> tour</li><li><kbd>⌘K</kbd> Jump anywhere without walking</li></ul><button onClick={closeWelcome}>Start</button></div>}
   {tour?.caption&&<div className="fpv-tour" role="status" aria-live="polite"><span>OFFICE TOUR · {tour.index+1}/{stops.length}</span>{tour.caption}<small>Any key stops the tour</small></div>}
   {perf&&<div className="fpv-perf">{perfSample||'Measuring…'} · {live.size} live previews</div>}

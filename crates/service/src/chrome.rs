@@ -6,7 +6,7 @@ use std::{sync::Mutex,time::{SystemTime,UNIX_EPOCH}};
 // permission) polls `control`, runs the capture helper, and pushes window lists and frames here.
 // Nothing is written to disk; the latest frame is dropped when capture stops.
 #[derive(Clone,Default,Serialize,Deserialize)]
-pub struct Control {pub wanted:bool,pub window:Option<u32>,pub list_requested:bool,pub fps:u32}
+pub struct Control {pub wanted:bool,pub window:Option<u32>,pub list_requested:bool,pub fps:u32,#[serde(default)]pub inputs:Vec<Value>}
 #[derive(Default)]
 struct Inner {control:Control,windows:Value,status:String,error:Option<String>,app_seen:u128,frame:Option<Vec<u8>>,frame_at:u128}
 #[derive(Default)]
@@ -20,9 +20,11 @@ impl Relay {
         serde_json::json!({"app_connected":now().saturating_sub(inner.app_seen)<4000,"wanted":inner.control.wanted,"window":inner.control.window,"windows":if inner.windows.is_null(){Value::Array(vec![])}else{inner.windows.clone()},"status":inner.status,"error":inner.error,"frame_at":inner.frame_at,"listing":inner.control.list_requested})
     }
     pub fn request_list(&self){let mut inner=self.inner.lock().unwrap();inner.control.list_requested=true;inner.error=None}
-    pub fn start(&self,window:u32){let mut inner=self.inner.lock().unwrap();inner.control=Control{wanted:true,window:Some(window),list_requested:false,fps:6};inner.error=None;inner.status="starting".into()}
+    pub fn start(&self,window:u32){let mut inner=self.inner.lock().unwrap();inner.control=Control{wanted:true,window:Some(window),list_requested:false,fps:6,inputs:Vec::new()};inner.error=None;inner.status="starting".into()}
     pub fn stop(&self){let mut inner=self.inner.lock().unwrap();inner.control.wanted=false;inner.control.window=None;inner.frame=None;inner.frame_at=0;inner.status="stopped".into()}
-    pub fn control(&self)->Control{let mut inner=self.inner.lock().unwrap();inner.app_seen=now();inner.control.clone()}
+    pub fn control(&self)->Control{let mut inner=self.inner.lock().unwrap();inner.app_seen=now();let control=inner.control.clone();inner.control.inputs.clear();control}
+    // Owner input for the mirrored window; only accepted while mirroring, bounded, and handed to the app once.
+    pub fn input(&self,event:Value)->bool{let mut inner=self.inner.lock().unwrap();if !inner.control.wanted||inner.control.inputs.len()>=64{return false}inner.control.inputs.push(event);true}
     pub fn windows(&self,list:Value){let mut inner=self.inner.lock().unwrap();inner.windows=list;inner.control.list_requested=false}
     pub fn status(&self,status:&str,error:Option<String>){let mut inner=self.inner.lock().unwrap();inner.status=status.chars().take(40).collect();inner.error=error.map(|text|text.chars().take(400).collect());if inner.error.is_some(){inner.control.list_requested=false}}
     pub fn frame(&self,bytes:Vec<u8>){let mut inner=self.inner.lock().unwrap();if inner.control.wanted{inner.frame=Some(bytes);inner.frame_at=now();inner.status="live".into()}}

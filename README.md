@@ -64,7 +64,7 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 - **Worklog intake**: turn a recorded conversation (transcript plus timestamped screenshots) into numbered actionables. Select, edit, merge or split them, then send them to a Markdown board. An optional Worklog specialist department can do the reading in its own visible pane.
 - **Markdown boards**: per-office boards in the Backlog.md format with topics, priorities, assignment to idle agents, owner-accepted completion and PR links. Edits made outside Little HQ are detected and never overwritten.
 - **Architect**: hire an office architect into its own department. It proposes palettes, greenery, window views (city, mountains, coast), wall art and department placement, and nothing changes until you preview and approve.
-- **Chrome on the TV**: mirror one of your existing Chrome windows onto the CEO TV through ScreenCaptureKit. The frames stay in memory and are never written to disk.
+- **Chrome on the TV**: mirror one of your existing Chrome windows onto the CEO TV through ScreenCaptureKit. Click the TV to click in it, or press **Y** to type into it. The frames stay in memory and are never written to disk.
 - **Interrupt, don't kill**: send a confirmed Ctrl-C to a runaway worker from its desk. The process keeps running.
 
 <p align="center">
@@ -134,7 +134,7 @@ Details: [architecture](docs/architecture.md) · [identities, lifecycles and rec
 
 ## Status
 
-Little HQ is a private, working macOS app ready for daily-use trials, not a released product. People are MakeHuman-quality with procedural poses, not motion capture. Interactive input into the mirrored Chrome window is not built yet, and clicking the TV hands off to real Chrome. Not yet measured: the packaged WebKit window's frame time, and Retina scale.
+Little HQ is a private, working macOS app ready for daily-use trials, not a released product. People are MakeHuman-quality with procedural poses, not motion capture. Not yet measured: the packaged WebKit window's frame time, and Retina scale.
 
 ## Docs
 

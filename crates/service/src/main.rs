@@ -115,6 +115,7 @@ async fn main()->anyhow::Result<()> {
         .route("/chrome/windows",axum::routing::post(chrome_windows))
         .route("/chrome/status",axum::routing::post(chrome_status))
         .route("/chrome/frame",axum::routing::post(chrome_frame))
+        .route("/chrome/input",axum::routing::post(chrome_input))
         .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/appearance",get(appearance_listing))
@@ -220,6 +221,11 @@ async fn chrome_windows(State(app):State<App>,Json(input):Json<Value>)->ApiResul
 #[derive(Deserialize)]struct ChromeStatus{state:String,#[serde(default)]error:Option<String>}
 async fn chrome_status(State(app):State<App>,Json(input):Json<ChromeStatus>)->ApiResult<Value>{app.chrome.status(&input.state,input.error);Ok(Json(json!({"ok":true})))}
 async fn chrome_frame(State(app):State<App>,body:axum::body::Bytes)->ApiResult<Value>{if body.len()>=4_000_000||!body.starts_with(&[0xff,0xd8]){return Err(anyhow::anyhow!("Frame must be a JPEG under 4 MB").into())}app.chrome.frame(body.to_vec());Ok(Json(json!({"ok":true})))}
+async fn chrome_input(State(app):State<App>,Json(input):Json<Value>)->ApiResult<Value>{
+    let valid=match input["kind"].as_str(){Some("click")=>input["u"].is_number()&&input["v"].is_number(),Some("type")=>input["text"].as_str().is_some_and(|text|!text.is_empty()&&text.chars().count()<=200),Some("key")=>input["code"].as_u64().is_some_and(|code|code<128),_=>false};
+    if !valid{return Err(anyhow::anyhow!("Unsupported Chrome input").into())}
+    Ok(Json(json!({"queued":app.chrome.input(input)})))
+}
 async fn open_chrome()->ApiResult<Value>{
     if std::env::var("LITTLEHQ_DEMO").as_deref()==Ok("1") {return Err(anyhow::anyhow!("Chrome handoff is unavailable in the synthetic demo").into())}
     #[cfg(target_os="macos")]

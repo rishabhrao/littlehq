@@ -46,6 +46,18 @@ fn chrome_relay(token:String,helper:PathBuf){
                 }
             }
             let wanted=control["wanted"]==true;let window=control["window"].as_u64().map(|id|id as u32);
+            if let (true,Some(id))=(wanted,window){for event in control["inputs"].as_array().into_iter().flatten(){
+                let id=id.to_string();
+                let args:Vec<String>=match event["kind"].as_str(){
+                    Some("click")=>vec!["click".into(),id,event["u"].as_f64().unwrap_or(0.5).to_string(),event["v"].as_f64().unwrap_or(0.5).to_string()],
+                    Some("type")=>vec!["type".into(),id,event["text"].as_str().unwrap_or("").into()],
+                    Some("key")=>vec!["key".into(),id,event["code"].as_u64().unwrap_or(0).to_string(),event["mods"].as_str().unwrap_or("").into()],
+                    _=>continue};
+                if let Ok(out)=Command::new(&helper).args(&args).output(){if !out.status.success(){
+                    let error=String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                    if error.contains("accessibility-required"){let _=Command::new(&helper).arg("trusted").output();post_json("/api/chrome/status",&token,&serde_json::json!({"state":"live","error":"To type or click in the mirrored window, allow Little HQ in System Settings → Privacy & Security → Accessibility."}));break}
+                }}
+            }}
             if let Some((process,_))=child.as_mut(){
                 if let Ok(Some(status))=process.try_wait(){
                     let mut error=String::new();if let Some(mut stderr)=process.stderr.take(){let _=stderr.read_to_string(&mut error);}
