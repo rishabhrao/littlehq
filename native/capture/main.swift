@@ -8,8 +8,12 @@ import Foundation
 import ScreenCaptureKit
 import CoreImage
 import CoreMedia
+import AppKit
 
 setvbuf(stdout, nil, _IONBF, 0)
+// ScreenCaptureKit streams need an initialized window-server connection; stay invisible (no Dock icon).
+_ = NSApplication.shared
+NSApp.setActivationPolicy(.prohibited)
 let arguments = CommandLine.arguments
 let output = FileHandle.standardOutput
 nonisolated(unsafe) var retained: [AnyObject] = []
