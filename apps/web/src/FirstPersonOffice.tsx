@@ -116,15 +116,21 @@ function TerminalScreen({world,pane,active}:{world:string;pane:Pane;active:boole
   return()=>{disposed=true;socket.close();terminal.dispose();host.remove()};
  },[world,pane.terminal_id,active,texture]);
  useEffect(()=>()=>texture.dispose(),[texture]);
- return <mesh position={[0,-.035,.059]}><planeGeometry args={[.92,.5]}/><meshBasicMaterial map={texture} toneMapped={false}/></mesh>;
+ return <mesh position={[0,-.03,.057]}><planeGeometry args={[.95,.46]}/><meshBasicMaterial map={texture} toneMapped={false}/></mesh>;
 }
 function DeskMonitor({position,title,tone,action,children,onOpen}:{position:[number,number,number];title:string;tone:string;action:string;children:ReactNode;onOpen:()=>void}){
  return <group position={position} userData={{action}} onClick={event=>{event.stopPropagation();onOpen()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
-  <RoundedBox args={[1.08,.7,.07]} radius={.045} smoothness={4} castShadow userData={{action}}><meshStandardMaterial color="#1d2428" metalness={.48} roughness={.3}/></RoundedBox>
-  <Block position={[0,0,.045]} size={[.96,.57,.012]} color="#101c20" roughness={.2} action={action}/>
-  <Text position={[-.44,.245,.055]} anchorX="left" fontSize={.05} color={tone}>{title}</Text>
-  {children}
-  <Block position={[0,-.42,-.03]} size={[.045,.14,.05]} color="#30393b" metalness={.55}/><Block position={[0,-.49,-.02]} size={[.35,.02,.23]} color="#30393b" metalness={.55}/>
+  <group rotation={[-.06,0,0]}>
+   <RoundedBox args={[.99,.575,.02]} radius={.008} smoothness={3} castShadow userData={{action}}><meshStandardMaterial color="#141719" metalness={.6} roughness={.35}/></RoundedBox>
+   <mesh position={[0,0,.0105]} userData={{action}}><planeGeometry args={[.972,.547]}/><meshStandardMaterial color="#0a1113" roughness={.12} metalness={.2}/></mesh>
+   <RoundedBox args={[.36,.22,.04]} radius={.012} smoothness={3} position={[0,-.02,-.028]}><meshStandardMaterial color="#1b1e20" metalness={.5} roughness={.4}/></RoundedBox>
+   <group position={[0,0,-.045]}>
+    <Text position={[-.44,.235,.057]} anchorX="left" fontSize={.042} color={tone}>{title}</Text>
+    {children}
+   </group>
+  </group>
+  <mesh position={[0,-.25,-.07]} castShadow><boxGeometry args={[.05,.42,.02]}/><meshStandardMaterial color="#8d9296" metalness={.9} roughness={.25}/></mesh>
+  <mesh position={[0,-.46,-.02]} scale={[1,1,.6]} castShadow receiveShadow><cylinderGeometry args={[.16,.17,.012,40]}/><meshStandardMaterial color="#8d9296" metalness={.9} roughness={.25}/></mesh>
  </group>;
 }
 function WorkDesk({world,room,pane,index,task,lead,stale,previewActive,onEnter,onGlance}:{world:string;room:RoomLayout;pane:Pane;index:number;task:string|null;lead:boolean;stale:boolean;previewActive:boolean;onEnter:()=>void;onGlance:()=>void}){
@@ -332,17 +338,7 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   <RoundedBox args={[3.55,.16,1.25]} radius={.06} smoothness={4} position={[0,.79,3.1]} castShadow receiveShadow material={wood}/>
   <Block position={[-1.48,.37,3.04]} size={[.09,.7,1.0]} color="#20282a" metalness={.7}/><Block position={[1.48,.37,3.04]} size={[.09,.7,1]} color="#20282a" metalness={.7}/>
   <Block position={[0,.43,2.72]} size={[2.75,.55,.1]} material={wood}/>
-  <FramedPanel position={[0,1.28,2.79]} rotation={[-.08,0,0]} width={2.9} height={.78} action="desk" onOpen={onDashboard}>
-   <Text position={[-1.36,.3,.025]} anchorX="left" fontSize={.06} color="#d1b98e">{`LITTLE HQ / COMMAND · ${world.name.slice(0,30)}`}</Text>
-   <Text position={[-1.36,.17,.025]} anchorX="left" fontSize={.05} color="#e8b894">AT YOUR DOOR</Text>
-   {doorTitles.slice(0,4).map((title,index)=><Text key={index} position={[-1.36,.07-index*.09,.025]} anchorX="left" fontSize={.045} maxWidth={.95} color="#ece6da">{`• ${title.slice(0,34)}`}</Text>)}
-   {!doorTitles.length&&<Text position={[-1.36,.07,.025]} anchorX="left" fontSize={.045} color="#9fb8ab">Nobody waiting</Text>}
-   <Text position={[-.3,.17,.025]} anchorX="left" fontSize={.05} color="#a9c8b5">THE FLOOR</Text>
-   {Object.entries(statusCounts).slice(0,5).map(([status,count],index)=><Text key={status} position={[-.3,.07-index*.09,.025]} anchorX="left" fontSize={.045} color={statusColor[status]||'#ccc'}>{`${count} ${(statusWords[status]||status).toLowerCase()}`}</Text>)}
-   <Text position={[.55,.17,.025]} anchorX="left" fontSize={.05} color="#c9b68d">BOARD</Text>
-   <Text position={[.55,.07,.025]} anchorX="left" fontSize={.045} color="#ece6da">{boardCounts?`${boardCounts.planned} planned · ${boardCounts.active} active`:'Board unavailable'}</Text>
-   <Text position={[.55,-.3,.025]} anchorX="left" fontSize={.04} color="#8ba99a">Open dashboard ↗</Text>
-  </FramedPanel>
+  <CurvedCommand position={[0,1.24,2.86]} worldName={world.name} doorTitles={doorTitles} statusCounts={statusCounts} board={boardCounts?`${boardCounts.planned} planned · ${boardCounts.active} active`:'Board unavailable'} onOpen={onDashboard}/>
   <Model name="desk_lamp_arm_01" position={[-1.37,.88,3.03]} rotation={[0,.4,0]} scale={.75}/>
   <Model name="stationery_supplies" position={[1.24,.88,3.34]} rotation={[0,-.35,0]}/>
   <Model name="standing_picture_frame_01" position={[1.5,.87,2.95]} rotation={[0,.74,0]} scale={1.2}/>
@@ -420,6 +416,30 @@ function PlanningTable({layout,panes,onJump}:{layout:OfficeLayout;panes:Pane[];o
    </group>})}
   </group></group>
   <Text position={[0,.795,.46]} rotation={[-Math.PI/2,0,0]} fontSize={.035} color="#d6c39c">PLANNING TABLE · click a room to go there</Text>
+ </group>;
+}
+// The CEO's curved ultrawide: live summary drawn on a canvas mapped onto a cylinder segment.
+function CurvedCommand({position,worldName,doorTitles,statusCounts,board,onOpen}:{position:[number,number,number];worldName:string;doorTitles:string[];statusCounts:Record<string,number>;board:string;onOpen:()=>void}){
+ const radius=1.55,arc=1.32,height=.66;
+ const [texture]=useState(()=>{const canvas=document.createElement('canvas');canvas.width=3072;canvas.height=900;const next=new THREE.CanvasTexture(canvas);next.colorSpace=THREE.SRGBColorSpace;next.anisotropy=8;next.wrapS=THREE.RepeatWrapping;next.repeat.x=-1;next.offset.x=1;return next});
+ useEffect(()=>{
+  const canvas=texture.image as HTMLCanvasElement;const context=canvas.getContext('2d');if(!context)return;
+  const gradient=context.createLinearGradient(0,0,0,900);gradient.addColorStop(0,'#0e1a1d');gradient.addColorStop(1,'#081012');context.fillStyle=gradient;context.fillRect(0,0,3072,900);
+  context.fillStyle='#d1b98e';context.font='600 64px Manrope, sans-serif';context.fillText(`LITTLE HQ  /  COMMAND  ·  ${worldName.slice(0,40)}`,110,130);
+  const column=(x:number,heading:string,color:string,lines:{text:string;color?:string}[])=>{context.fillStyle=color;context.font='700 54px Manrope, sans-serif';context.fillText(heading,x,260);context.font='48px Manrope, sans-serif';lines.slice(0,6).forEach((line,index)=>{context.fillStyle=line.color||'#ece6da';context.fillText(line.text,x,350+index*80)})};
+  column(110,'AT YOUR DOOR','#e8b894',doorTitles.length?doorTitles.map(title=>({text:`•  ${title.slice(0,38)}`})):[{text:'Nobody waiting',color:'#9fb8ab'}]);
+  column(1250,'THE FLOOR','#a9c8b5',Object.entries(statusCounts).map(([status,count])=>({text:`${count}  ${(statusWords[status]||status).toLowerCase()}`,color:statusColor[status]||'#ccc'})));
+  column(2150,'BOARD','#c9b68d',[{text:board},{text:''},{text:''},{text:'Open dashboard  ↗',color:'#8ba99a'}]);
+  texture.needsUpdate=true;
+ },[texture,worldName,doorTitles.join('|'),JSON.stringify(statusCounts),board]);
+ useEffect(()=>()=>texture.dispose(),[texture]);
+ return <group position={position} userData={{action:'desk'}} onClick={event=>{event.stopPropagation();onOpen()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+  <group position={[0,0,radius]}>
+   <mesh userData={{action:'desk'}}><cylinderGeometry args={[radius,radius,height,64,1,true,Math.PI-arc/2,arc]}/><meshBasicMaterial map={texture} side={THREE.BackSide} toneMapped={false}/></mesh>
+   <mesh><cylinderGeometry args={[radius+.012,radius+.012,height+.03,64,1,true,Math.PI-arc/2-.006,arc+.012]}/><meshStandardMaterial color="#111416" metalness={.6} roughness={.35} side={THREE.DoubleSide}/></mesh>
+  </group>
+  <mesh position={[0,-.36,-.06]} castShadow><boxGeometry args={[.07,.36,.03]}/><meshStandardMaterial color="#8d9296" metalness={.9} roughness={.25}/></mesh>
+  <mesh position={[0,-.44,.02]} scale={[1.6,1,.8]} castShadow receiveShadow><cylinderGeometry args={[.17,.18,.014,48]}/><meshStandardMaterial color="#8d9296" metalness={.9} roughness={.25}/></mesh>
  </group>;
 }
 function HallEnd({z,wall,name}:{z:number;wall:THREE.Material;name:string}){
