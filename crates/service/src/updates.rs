@@ -1,7 +1,7 @@
 use crate::{herdr::Herdr,store::{private_write,Store}};
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
-use std::{collections::HashMap,fs,path::PathBuf,sync::Mutex,time::{SystemTime,UNIX_EPOCH}};
+use std::{collections::HashMap,fs,path::{Path,PathBuf},sync::Mutex,time::{SystemTime,UNIX_EPOCH}};
 use uuid::Uuid;
 
 #[derive(Clone,Serialize,Deserialize)]
@@ -20,12 +20,12 @@ impl Updates {
     fn directory(&self,store:&Store,world:&str)->Result<PathBuf>{store.world(world)?;Ok(self.root.join(world).join("updates"))}
     fn request_path(&self,store:&Store,world:&str,id:&str)->Result<PathBuf>{Uuid::parse_str(id).context("Invalid update ID")?;Ok(self.directory(store,world)?.join(format!("{id}.request.json")))}
     fn result_path(&self,store:&Store,world:&str,id:&str)->Result<PathBuf>{Uuid::parse_str(id).context("Invalid update ID")?;Ok(self.directory(store,world)?.join(format!("{id}.result.json")))}
-    fn latest_id(&self,dir:&PathBuf,pane:&str)->Result<Option<String>>{
+    fn latest_id(&self,dir:&Path,pane:&str)->Result<Option<String>>{
         let path=dir.join("latest.json");if !path.exists(){return Ok(None)}
         let map:HashMap<String,String>=serde_json::from_slice(&fs::read(path)?)?;
         Ok(map.get(pane).cloned())
     }
-    fn set_latest(&self,dir:&PathBuf,pane:&str,id:&str)->Result<()> {
+    fn set_latest(&self,dir:&Path,pane:&str,id:&str)->Result<()> {
         let path=dir.join("latest.json");
         let mut map:HashMap<String,String>=if path.exists(){serde_json::from_slice(&fs::read(&path)?)?}else{HashMap::new()};
         map.insert(pane.into(),id.into());
@@ -44,7 +44,8 @@ impl Updates {
         anyhow::ensure!(request.world==world&&request.id==id,"Quick update belongs to another world");
         let result=self.result_path(store,world,id)?;
         if result.exists(){
-            let bytes=fs::read(result)?;anyhow::ensure!(bytes.len()<=20_000,"Agent update is too large");
+            // The agent writes this file; check its size before reading it into memory.
+            anyhow::ensure!(fs::metadata(&result)?.len()<=20_000,"Agent update is too large");let bytes=fs::read(result)?;
             let answer:Answer=serde_json::from_slice(&bytes).context("Agent update is not valid JSON")?;
             anyhow::ensure!(!answer.summary.trim().is_empty()&&answer.summary.len()<=4000&&answer.next.len()<=2000&&answer.blockers.len()<=20&&answer.blockers.iter().all(|s|s.len()<=500),"Agent update is invalid");
             if answer.needs_owner||!answer.blockers.is_empty(){
@@ -124,5 +125,14 @@ mod tests {
         let result=updates.latest_room(&store,&world.id,"w1").unwrap().unwrap();
         assert_eq!(result.workspace.as_deref(),Some("w1"));assert_eq!(result.state,"ready");
         assert_eq!(store.attention(&world.id).unwrap()[0]["title"],"Department update needs your attention");
+    }
+    #[test]
+    fn oversized_agent_update_is_rejected_without_attention(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();let updates=Updates::new(&store);
+        let id=Uuid::new_v4().to_string();fs::create_dir_all(updates.directory(&store,&world.id).unwrap()).unwrap();
+        private_write(&updates.request_path(&store,&world.id,&id).unwrap(),&serde_json::to_vec(&Request{id:id.clone(),world:world.id.clone(),pane:"w1:p1".into(),terminal:"term1".into(),created_at:now().unwrap(),workspace:None}).unwrap()).unwrap();
+        private_write(&updates.result_path(&store,&world.id,&id).unwrap(),format!(r#"{{"summary":"{}","needs_owner":true}}"#,"x".repeat(30_000)).as_bytes()).unwrap();
+        assert!(updates.read(&store,&world.id,&id).err().unwrap().to_string().contains("too large"));
+        assert!(store.attention(&world.id).unwrap().is_empty());
     }
 }

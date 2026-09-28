@@ -62,7 +62,7 @@ impl Store {
     fn lock_worlds(&self)->Result<(MutexGuard<'_,()>,fs::File)>{
         use std::os::unix::fs::OpenOptionsExt;
         let guard=self.worlds.lock().unwrap();
-        let file=fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600).open(self.root.join("worlds").join(".lock"))?;
+        let file=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(self.root.join("worlds").join(".lock"))?;
         file.lock()?;
         Ok((guard,file))
     }
@@ -376,9 +376,11 @@ impl Store {
         let rows = statement.query_map(params![world,limit], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,Option<String>>(7)?,r.get::<_,Option<String>>(8)?,r.get::<_,Option<String>>(9)?,r.get::<_,Option<i64>>(10)?,r.get::<_,Option<String>>(11)?,r.get::<_,Option<String>>(12)?)))?;
         rows.map(|row|{let (id,terminal,pane,title,kind,state,created,summary,options,resolution,resolved_at,task_id,artifacts)=row?;let options:Vec<String>=serde_json::from_str(options.as_deref().unwrap_or("[]"))?;let artifacts:Vec<String>=serde_json::from_str(artifacts.as_deref().unwrap_or("[]"))?;Ok(json!({"id":id,"terminal":terminal,"pane":pane,"title":title,"kind":kind,"state":state,"created":created,"summary":summary.unwrap_or_default(),"options":options,"resolution":resolution,"resolved_at":resolved_at,"task_id":task_id,"artifacts":artifacts}))}).collect()
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn report_attention(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str,task_id:Option<&str>)->Result<Value>{
         self.report_attention_with_artifacts(world,terminal,pane,kind,title,summary,options,report_key,task_id,&[])
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn report_attention_with_artifacts(&self,world:&str,terminal:&str,pane:&str,kind:&str,title:&str,summary:&str,options:&[String],report_key:&str,task_id:Option<&str>,artifacts:&[String])->Result<Value>{
         self.world(world)?;
         Uuid::parse_str(report_key).context("Invalid report ID")?;
@@ -396,7 +398,13 @@ impl Store {
         let existing:Option<String>=tx.query_row("SELECT a.id FROM attention a LEFT JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND a.terminal=? AND a.kind=? AND a.state!='resolved' AND a.created>? AND d.attention_id IS NULL ORDER BY a.created DESC LIMIT 1",params![world,terminal,automatic,now-300_000],|r|r.get(0)).optional()?;
         let reused=existing.is_some();let id=existing.unwrap_or_else(||Uuid::new_v4().to_string());
         if !reused{let created=next_attention_time(&tx,world,terminal,kind,now)?;tx.execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,?,?,?,?,?)",params![id,world,terminal,pane,title,kind,created])?;}
-        else{tx.execute("UPDATE attention SET pane=?,title=?,kind=?,state='pending' WHERE id=?",params![pane,title,kind,id])?;}
+        else{
+            // Changing kind keeps the alert's time unless another row of the new kind already holds it (UNIQUE(world,terminal,kind,created)).
+            let created:i64=tx.query_row("SELECT created FROM attention WHERE id=?",[&id],|r|r.get(0))?;
+            let clash:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM attention WHERE world=? AND terminal=? AND kind=? AND created=? AND id!=?)",params![world,terminal,kind,created,id],|r|r.get(0))?;
+            let created=if clash{next_attention_time(&tx,world,terminal,kind,created)?}else{created};
+            tx.execute("UPDATE attention SET pane=?,title=?,kind=?,state='pending',created=? WHERE id=?",params![pane,title,kind,created,id])?;
+        }
         tx.execute("INSERT INTO attention_details(attention_id,world,report_key,summary,options_json,task_id,artifacts_json) VALUES(?,?,?,?,?,?,?)",params![id,world,report_key,summary,serde_json::to_string(options)?,task_id,serde_json::to_string(artifacts)?])?;
         tx.commit()?;
         Ok(json!({"id":id,"duplicate":false}))
@@ -422,6 +430,9 @@ impl Store {
                 tx.execute("INSERT INTO attention_resolution_revisions(id,attention_id,note,recorded_at) VALUES(?,?,?,?)",params![Uuid::new_v4().to_string(),id,note,now])?;
                 tx.execute("INSERT INTO attention_resolutions(attention_id,note,resolved_at) VALUES(?,?,?) ON CONFLICT(attention_id) DO UPDATE SET note=excluded.note,resolved_at=excluded.resolved_at",params![id,note,now])?;
             }
+        }else{
+            // A reopened item has no current outcome; its earlier outcomes stay in the revision history.
+            tx.execute("DELETE FROM attention_resolutions WHERE attention_id=?",[id])?;
         }
         tx.commit()?;
         Ok(())
@@ -718,6 +729,26 @@ mod tests {
         store.attention_state(&world.id,report["id"].as_str().unwrap(),"resolved",Some("Ship now")).unwrap();
         let revisions=store.attention_revisions(&world.id,report["id"].as_str().unwrap()).unwrap();
         assert_eq!(revisions.len(),2);assert_eq!(revisions[0]["note"],"Wait until morning");assert_eq!(revisions[1]["note"],"Ship now");
+    }
+    #[test] fn reopened_item_drops_stale_outcome_and_re_resolution_is_recorded(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        let report=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a window","Two options",&[],&Uuid::new_v4().to_string(),None).unwrap();let id=report["id"].as_str().unwrap();
+        store.attention_state(&world.id,id,"resolved",Some("Ship now")).unwrap();
+        store.attention_state(&world.id,id,"pending",None).unwrap();
+        let queue=store.attention(&world.id).unwrap();assert_eq!(queue[0]["state"],"pending");assert!(queue[0]["resolution"].is_null()&&queue[0]["resolved_at"].is_null());
+        assert_eq!(store.reception("ship",0,50,false).unwrap().total,0);
+        store.attention_state(&world.id,id,"resolved",Some("Ship now")).unwrap();
+        assert_eq!(store.attention_revisions(&world.id,id).unwrap().len(),2);
+        assert_eq!(store.recent_attention(&world.id,1).unwrap()[0]["resolution"],"Ship now");
+    }
+    #[test] fn report_enriching_alert_survives_same_time_row_of_new_kind(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();
+        store.observe(&world.id,&[json!({"terminal_id":"term1","pane_id":"w1:p1","agent_status":"blocked","agent":"codex"})]).unwrap();
+        let alert=store.attention(&world.id).unwrap().remove(0);
+        store.db.lock().unwrap().execute("INSERT INTO attention(id,world,terminal,pane,title,kind,created) VALUES(?,?,'term1','w1:p1','Earlier choice','decision',?)",params![Uuid::new_v4().to_string(),world.id,alert["created"].as_i64().unwrap()]).unwrap();
+        let report=store.report_attention(&world.id,"term1","w1:p1","decision","Choose a database","Postgres or SQLite?",&[],&Uuid::new_v4().to_string(),None).unwrap();
+        assert_eq!(report["id"],alert["id"]);
+        let queue=store.attention(&world.id).unwrap();assert_eq!(queue.len(),2);assert!(queue.iter().all(|item|item["kind"]=="decision"));
     }
     #[test] fn rapid_reports_from_one_pane_keep_distinct_ordered_items(){
         let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().into()).unwrap();let world=store.create_world("Studio","lab").unwrap();

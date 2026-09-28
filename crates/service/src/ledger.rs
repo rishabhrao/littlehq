@@ -1,7 +1,7 @@
 use crate::store::{private_write,Store};
 use anyhow::Result;
 use serde::{Deserialize,Serialize};
-use std::{fs,io::{BufRead,Write},time::{SystemTime,UNIX_EPOCH}};
+use std::{fs,io::Write,time::{SystemTime,UNIX_EPOCH}};
 
 // Owner-controlled standing permissions for actions the assistant takes through the CLI,
 // plus an append-only local ledger of staffing and assignment decisions from any actor.
@@ -50,7 +50,8 @@ pub fn record(store:&Store,actor:&str,action:&str,world:&str,summary:&str,outcom
 pub fn list(store:&Store,limit:usize)->Result<Vec<Entry>>{
     let path=dir(store).join("ledger.jsonl");
     if !path.exists(){return Ok(Vec::new())}
-    let mut entries:Vec<Entry>=std::io::BufReader::new(fs::File::open(path)?).lines().map_while(|line|line.ok()).filter_map(|line|serde_json::from_str(&line).ok()).collect();
+    // Skip damaged lines (including torn, non-UTF-8 writes) rather than stopping: newer entries must still count toward the hire limit.
+    let mut entries:Vec<Entry>=fs::read(path)?.split(|byte|*byte==b'\n').filter_map(|line|serde_json::from_slice(line).ok()).collect();
     entries.reverse();entries.truncate(limit);
     Ok(entries)
 }
@@ -103,5 +104,14 @@ mod tests {
         record(&store,"assistant","assign","w","second","submitted").unwrap();
         let entries=list(&store,10).unwrap();
         assert_eq!(entries.len(),2);assert_eq!(entries[0].summary,"second");
+    }
+    #[test]
+    fn torn_non_utf8_line_does_not_reset_daily_hire_count(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        set_authority(&store,Authority{max_hires_per_day:Some(1),..Authority::default()}).unwrap();
+        fs::OpenOptions::new().append(true).open(store.root.join("assistant/ledger.jsonl")).unwrap().write_all(b"{\"at\":1,\"actor\":\"assi\xe2\x80\n").unwrap();
+        record(&store,"assistant","hire","w","first","submitted").unwrap();
+        assert_eq!(list(&store,10).unwrap()[0].summary,"first");
+        assert!(require(&store,"hire","w","second").unwrap_err().to_string().contains("at most 1"));
     }
 }

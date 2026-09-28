@@ -1,7 +1,7 @@
 use crate::store::Store;
 use anyhow::Result;
 use serde::{Deserialize,Serialize};
-use std::{fs,io::{BufRead,Write},time::{SystemTime,UNIX_EPOCH}};
+use std::{fs,io::Write,time::{SystemTime,UNIX_EPOCH}};
 
 // Durable, deterministic change records so the assistant can catch up without constant LLM polling.
 #[derive(Clone,Debug,Deserialize,Serialize)]
@@ -15,9 +15,10 @@ pub fn record(store:&Store,world:&str,kind:&str,summary:&str)->Result<()>{
     use std::os::unix::fs::OpenOptionsExt;
     let file=path(store);
     if fs::metadata(&file).is_ok_and(|meta|meta.len()>LIMIT_BYTES){
-        // Keep the newest half so the log stays bounded.
-        let lines:Vec<String>=std::io::BufReader::new(fs::File::open(&file)?).lines().map_while(|line|line.ok()).collect();
-        let keep=lines[lines.len()/2..].join("\n");crate::store::private_write(&file,format!("{keep}\n").as_bytes())?;
+        // Keep the newest half by bytes, starting at a line boundary, so the log stays bounded even with damaged or oversized lines.
+        let bytes=fs::read(&file)?;let middle=bytes.len()/2;
+        let keep=bytes[middle..].iter().position(|byte|*byte==b'\n').map_or(&[][..],|at|&bytes[middle+at+1..]);
+        crate::store::private_write(&file,keep)?;
     }
     let change=Change{at:now(),world:world.into(),kind:kind.into(),summary:summary.chars().take(300).collect()};
     let mut out=fs::OpenOptions::new().create(true).append(true).mode(0o600).open(file)?;
@@ -28,7 +29,8 @@ pub fn record(store:&Store,world:&str,kind:&str,summary:&str)->Result<()>{
 pub fn list(store:&Store,world:Option<&str>,limit:usize)->Result<Vec<Change>>{
     let file=path(store);
     if !file.exists(){return Ok(Vec::new())}
-    let mut changes:Vec<Change>=std::io::BufReader::new(fs::File::open(file)?).lines().map_while(|line|line.ok()).filter_map(|line|serde_json::from_str::<Change>(&line).ok()).filter(|change|world.is_none_or(|id|change.world==id)).collect();
+    // Skip damaged lines (including torn, non-UTF-8 writes) instead of stopping, so one bad line cannot hide newer changes.
+    let mut changes:Vec<Change>=fs::read(file)?.split(|byte|*byte==b'\n').filter_map(|line|serde_json::from_slice::<Change>(line).ok()).filter(|change|world.is_none_or(|id|change.world==id)).collect();
     changes.reverse();changes.truncate(limit);
     Ok(changes)
 }
@@ -45,5 +47,28 @@ mod tests {
         let changes=list(&store,Some("a"),10).unwrap();
         assert_eq!(changes.len(),2);assert_eq!(changes[0].summary,"second");
         assert_eq!(list(&store,None,1).unwrap()[0].summary,"second");
+    }
+    #[test]
+    fn damaged_non_utf8_line_does_not_hide_newer_changes(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        record(&store,"a","status","before").unwrap();
+        fs::OpenOptions::new().append(true).open(path(&store)).unwrap().write_all(b"{\"at\":1,\"summ\xff\xfe\n").unwrap();
+        record(&store,"a","status","after").unwrap();
+        let changes=list(&store,None,10).unwrap();
+        assert_eq!(changes.len(),2);assert_eq!(changes[0].summary,"after");
+    }
+    #[test]
+    fn rotation_shrinks_log_with_oversized_line_and_keeps_newest(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        fs::write(path(&store),vec![b'x';LIMIT_BYTES as usize+10]).unwrap();
+        record(&store,"a","status","fresh").unwrap();
+        assert!(fs::metadata(path(&store)).unwrap().len()<1000);
+        assert_eq!(list(&store,None,10).unwrap()[0].summary,"fresh");
+        let line=format!("{}\n",serde_json::to_string(&Change{at:1,world:"a".into(),kind:"status".into(),summary:"old".into()}).unwrap());
+        fs::write(path(&store),line.repeat(LIMIT_BYTES as usize/line.len()+2)).unwrap();
+        record(&store,"a","status","newest").unwrap();
+        let kept=list(&store,None,usize::MAX).unwrap();
+        assert_eq!(kept[0].summary,"newest");assert!(kept.len()>1&&kept[1..].iter().all(|change|change.summary=="old"));
+        assert!(fs::metadata(path(&store)).unwrap().len()<=LIMIT_BYTES/2+line.len() as u64*2);
     }
 }
