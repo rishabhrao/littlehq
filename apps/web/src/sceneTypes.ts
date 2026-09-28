@@ -36,5 +36,6 @@ export type OfficeProps={
  onStyle?:()=>void;
  onWorklog?:()=>void;
  onAskFaster?:()=>void;
+ assistantBinding?:{session:string;pane:string;terminal:string}|null;
  onTeamUpdate?:(workspace:string,pane:Pane)=>void;
 };
