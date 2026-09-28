@@ -272,6 +272,11 @@ function ProjectWall({z,groups,tasks,archived,onTopic,onBoard,onArchive}:{z:numb
 }
 // Polls the in-memory Chrome frame while mirroring is live and the scene is active.
 const reticleUv={x:.5,y:.5};
+// Inside the desktop app WebKit has no Pointer Lock, so the app grabs and hides the cursor itself.
+type TauriInternals={invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
+const tauri=()=>(window as unknown as {__TAURI_INTERNALS__?:TauriInternals}).__TAURI_INTERNALS__;
+const nativeLook={on:false};
+async function setNativeLook(on:boolean){const api=tauri();if(!api)return false;try{await api.invoke('plugin:window|set_cursor_grab',{label:'main',value:on});await api.invoke('plugin:window|set_cursor_visible',{label:'main',value:!on});nativeLook.on=on;const canvas=document.querySelector('.fpv-scene canvas') as HTMLElement|null;if(canvas)canvas.style.pointerEvents=on?'none':'';return true}catch{return false}}
 function chromeInput(event:Record<string,unknown>){return fetch('/api/chrome/input',{method:'POST',headers:{Authorization:`Bearer ${token()}`,'Content-Type':'application/json'},body:JSON.stringify(event)}).then(response=>response.json()).then(result=>Boolean(result.queued)).catch(()=>false)}
 const macKeys:Record<string,number>={a:0,s:1,d:2,f:3,h:4,g:5,z:6,x:7,c:8,v:9,b:11,q:12,w:13,e:14,r:15,y:16,t:17,'1':18,'2':19,'3':20,'4':21,'6':22,'5':23,'=':24,'9':25,'7':26,'-':27,'8':28,'0':29,']':30,o:31,u:32,'[':33,i:34,p:35,l:37,j:38,"'":39,k:40,';':41,'\\':42,',':43,'/':44,n:45,m:46,'.':47};
 const specialKeys:Record<string,number>={Enter:36,Backspace:51,Tab:48,Delete:117,ArrowLeft:123,ArrowRight:124,ArrowDown:125,ArrowUp:126,Home:115,End:119,PageUp:116,PageDown:121};
@@ -472,12 +477,18 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
   tween.current={from:camera.position.clone(),to:position,fromYaw:yaw.current,toYaw:yaw.current+turn,fromPitch:pitch.current,toPitch:nextPitch,start:performance.now(),duration:reducedMotion?0:Math.min(650,260+camera.position.distanceTo(position)*90),then};
  },[camera,reducedMotion]);
  useEffect(()=>{
-  const lock=()=>onLock(document.pointerLockElement===gl.domElement);
+  const lock=()=>onLock(document.pointerLockElement===gl.domElement||nativeLook.on);
+  // While the app holds the cursor, a click uses whatever the crosshair names (like E).
+  const lockedClick=(event:MouseEvent)=>{if(nativeLook.on&&event.button===0&&active&&near.current){event.preventDefault();near.current.run()}};
+  window.addEventListener('mousedown',lockedClick);
+  const releaseNative=(event:KeyboardEvent)=>{if(event.key==='Escape'&&nativeLook.on)setNativeLook(false).then(()=>onLock(false))};
+  document.addEventListener('keydown',releaseNative);
   let lastX=0,lastY=0;
   const move=(event:MouseEvent)=>{
-   const locked=document.pointerLockElement===gl.domElement;
+   const locked=document.pointerLockElement===gl.domElement||nativeLook.on;
    const dx=locked?event.movementX:event.clientX-lastX,dy=locked?event.movementY:event.clientY-lastY;lastX=event.clientX;lastY=event.clientY;
    if(tween.current||!locked&&!dragging.current)return;
+   if(Math.abs(dx)>150||Math.abs(dy)>150)return; // pointer re-entered the window: ignore the jump
    yaw.current-=dx*.0022;pitch.current=THREE.MathUtils.clamp(pitch.current-dy*.0022,-1.2,1.2);
   };
   const down=(event:KeyboardEvent)=>{
@@ -492,9 +503,10 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
   const blur=()=>keys.current.clear();
   const pointerDown=(event:PointerEvent)=>{if(event.button===0){dragging.current=true;lastX=event.clientX;lastY=event.clientY}};const pointerUp=()=>{dragging.current=false};
   document.addEventListener('pointerlockchange',lock);document.addEventListener('pointermove',move);document.addEventListener('keydown',down);document.addEventListener('keyup',up);window.addEventListener('blur',blur);gl.domElement.addEventListener('pointerdown',pointerDown);window.addEventListener('pointerup',pointerUp);
-  return()=>{document.removeEventListener('pointerlockchange',lock);document.removeEventListener('pointermove',move);document.removeEventListener('keydown',down);document.removeEventListener('keyup',up);window.removeEventListener('blur',blur);gl.domElement.removeEventListener('pointerdown',pointerDown);window.removeEventListener('pointerup',pointerUp)};
+  return()=>{document.removeEventListener('pointerlockchange',lock);document.removeEventListener('keydown',releaseNative);window.removeEventListener('mousedown',lockedClick);document.removeEventListener('pointermove',move);document.removeEventListener('keydown',down);document.removeEventListener('keyup',up);window.removeEventListener('blur',blur);gl.domElement.removeEventListener('pointerdown',pointerDown);window.removeEventListener('pointerup',pointerUp)};
  },[active,gl.domElement,onLock,layout,travel]);
- useEffect(()=>{if(!active&&document.pointerLockElement===gl.domElement)document.exitPointerLock()},[active,gl.domElement]);
+ useEffect(()=>{if(!active&&document.pointerLockElement===gl.domElement)document.exitPointerLock();if(!active&&nativeLook.on)setNativeLook(false).then(()=>onLock(false))},[active,gl.domElement,onLock]);
+ useEffect(()=>{const blur=()=>{if(nativeLook.on)setNativeLook(false).then(()=>onLock(false))};window.addEventListener('blur',blur);return()=>window.removeEventListener('blur',blur)},[onLock]);
  useEffect(()=>()=>{if(document.pointerLockElement===gl.domElement)document.exitPointerLock()},[gl.domElement]);
  // Returning from a work surface walks the camera back to where the owner stood before the monitor zoom.
  useEffect(()=>{if(active&&home.current){const back=home.current;home.current=null;travel(back.position,back.yaw,back.pitch)}},[active,travel]);
@@ -681,7 +693,7 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
   return()=>{clearTimeout(timer);document.removeEventListener('keydown',stopTour);if('speechSynthesis' in window)speechSynthesis.cancel()};
  },[tour?.index]);// eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.key.toLowerCase()==='t'&&props.previewActive&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))setTour(current=>current?null:{index:0,caption:''})};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[props.previewActive]);
- const requestLook=()=>{const element=canvas.current?.querySelector('canvas');if(!element?.requestPointerLock){setLookFallback(true);return}try{Promise.resolve(element.requestPointerLock()).catch(()=>setLookFallback(true))}catch{setLookFallback(true)}};
+ const requestLook=()=>{if(tauri()){setNativeLook(true).then(ok=>{if(ok)setLocked(true);else setLookFallback(true)});return}const element=canvas.current?.querySelector('canvas');if(!element?.requestPointerLock){setLookFallback(true);return}try{Promise.resolve(element.requestPointerLock()).catch(()=>setLookFallback(true))}catch{setLookFallback(true)}};
  const mood=moods[props.appearance.palette]||moods.sage;
  const pending=props.attention.filter(item=>item.state==='pending').length;
  return <div className="fpv-scene" ref={canvas}>

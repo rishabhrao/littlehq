@@ -1,11 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
+  "description": "Main window, including the local office page served from the loopback service",
   "windows": [
     "main"
   ],
+  "remote": {
+    "urls": ["http://127.0.0.1:43170/*"]
+  },
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-set-cursor-grab",
+    "core:window:allow-set-cursor-visible"
   ]
 }
