@@ -1,3 +1,4 @@
+mod activity;
 mod assistant;
 mod appearance;
 mod assignments;
@@ -157,6 +158,7 @@ async fn main()->anyhow::Result<()> {
         .route("/assistant/briefing",get(assistant_briefing))
         .route("/assistant/authority",get(assistant_authority).put(save_assistant_authority))
         .route("/assistant/ledger",get(assistant_ledger))
+        .route("/activity",get(activity_list))
         .route("/worlds/{id}/panes/{pane}/interrupt",axum::routing::post(interrupt_pane))
         .route("/assistant/memory",get(assistant_memory).put(save_assistant_memory))
         .route("/assistant/message",axum::routing::post(assistant_message))
@@ -446,6 +448,7 @@ async fn interrupt_pane(State(app):State<App>,Path((id,pane)):Path<(String,Strin
     let _=ledger::record(&app.store,"owner","interrupt",&id,&format!("Sent Ctrl-C to {name} in pane {pane}"),if result.is_ok(){"sent"}else{"failed"});
     result?;Ok(Json(json!({"sent":true})))
 }
+async fn activity_list(State(app):State<App>)->ApiResult<Vec<activity::Change>>{Ok(Json(activity::list(&app.store,None,100)?))}
 async fn assistant_authority(State(app):State<App>)->ApiResult<ledger::Authority>{Ok(Json(ledger::authority(&app.store)?))}
 async fn save_assistant_authority(State(app):State<App>,Json(input):Json<ledger::Authority>)->ApiResult<ledger::Authority>{Ok(Json(ledger::set_authority(&app.store,input)?))}
 async fn assistant_ledger(State(app):State<App>)->ApiResult<Vec<ledger::Entry>>{Ok(Json(ledger::list(&app.store,200)?))}
@@ -486,9 +489,39 @@ async fn latest_update(State(app):State<App>,Path((id,pane)):Path<(String,String
 async fn request_room_update(State(app):State<App>,Path((id,workspace)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.request_room(&app.store,&app.herdr,&id,&workspace).await?))}
 async fn latest_room_update(State(app):State<App>,Path((id,workspace)):Path<(String,String)>)->ApiResult<Option<updates::Update>>{Ok(Json(app.updates.latest_room(&app.store,&id,&workspace)?))}
 async fn update_status(State(app):State<App>,Path((id,update)):Path<(String,String)>)->ApiResult<updates::Update>{Ok(Json(app.updates.read(&app.store,&id,&update)?))}
+// While the owner's door is closed and they opted in, send new door items to the assistant for triage (never action).
+async fn triage_while_away(app:&App)->anyhow::Result<()>{
+    let authority=ledger::authority(&app.store)?;
+    if !authority.triage_when_away||app.assistant.config()?.is_none(){return Ok(())}
+    let state_path=app.store.root.join("assistant/triaged.json");
+    let mut state:Value=std::fs::read(&state_path).ok().and_then(|bytes|serde_json::from_slice(&bytes).ok()).unwrap_or_else(||json!({"ids":[],"last_sent":0}));
+    let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64;
+    if now.saturating_sub(state["last_sent"].as_u64().unwrap_or(0))<120_000{return Ok(())}
+    let seen:std::collections::HashSet<String>=state["ids"].as_array().into_iter().flatten().filter_map(|id|id.as_str().map(str::to_owned)).collect();
+    let mut fresh=Vec::new();
+    for world in app.store.worlds()?.into_iter().filter(|world|world.dnd){
+        for item in app.store.attention(&world.id)?{
+            let Some(id)=item["id"].as_str() else{continue};
+            if item["state"]=="pending"&&!seen.contains(id){fresh.push((world.name.clone(),world.id.clone(),item.clone()))}
+        }
+    }
+    if fresh.is_empty(){return Ok(())}
+    let mut text=format!("The owner's door is closed and they asked you to triage new items while away. {} new item(s):\n",fresh.len());
+    for (name,_,item) in fresh.iter().take(12){text.push_str(&format!("- [{}] {} ({}): {}\n",name,item["title"].as_str().unwrap_or(""),item["kind"].as_str().unwrap_or(""),item["summary"].as_str().unwrap_or("").chars().take(300).collect::<String>()))}
+    text.push_str("For each: say what it needs, how urgent it is, and your recommended response, ready for the owner's return. Do not resolve, hire, assign or reply to workers unless the owner directly asks.");
+    let result=app.assistant.message(&app.herdr,&text).await;
+    let _=ledger::record(&app.store,"little-hq","triage","",&format!("Sent {} door item(s) to the assistant while the door was closed",fresh.len()),if result.is_ok(){"sent"}else{"failed"});
+    if result.is_ok(){
+        let mut ids:Vec<Value>=state["ids"].as_array().cloned().unwrap_or_default();ids.extend(fresh.iter().filter_map(|(_,_,item)|item["id"].as_str().map(|id|json!(id))));
+        let keep=ids.len().saturating_sub(2000);state=json!({"ids":ids[keep..],"last_sent":now});
+        crate::store::private_write(&state_path,&serde_json::to_vec(&state)?)?;
+    }
+    Ok(())
+}
 async fn observe_worlds(app:App){
     let mut interval=tokio::time::interval(Duration::from_secs(2));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut departments:std::collections::HashMap<String,std::collections::BTreeSet<String>>=std::collections::HashMap::new();
     loop {
         interval.tick().await;
         if let Ok(worlds)=app.store.worlds(){
@@ -499,13 +532,21 @@ async fn observe_worlds(app:App){
             })).buffer_unordered(4);
             while let Some((world,result))=pending.next().await {
                 if let Ok(snapshot)=result {
-                    let _=app.store.reconcile_rooms(&world.id,&workspace_ids(&snapshot));
+                    let ids=workspace_ids(&snapshot);
+                    let now:std::collections::BTreeSet<String>=ids.iter().cloned().collect();
+                    if let Some(before)=departments.get(&world.id){
+                        for id in now.difference(before){let _=activity::record(&app.store,&world.id,"department",&format!("Department {id} opened in Herdr"));}
+                        for id in before.difference(&now){let _=activity::record(&app.store,&world.id,"department",&format!("Department {id} closed in Herdr (saved profile kept)"));}
+                    }
+                    departments.insert(world.id.clone(),now);
+                    let _=app.store.reconcile_rooms(&world.id,&ids);
                     let _=app.store.save_observation(&world.id,&snapshot);
                     if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}
                     snapshots.push((world.id,snapshot));
                 }
             }
             let _=app.assistant.briefing(&app.store,&app.boards,&snapshots);
+            let _=triage_while_away(&app).await;
         }
     }
 }

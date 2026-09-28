@@ -293,6 +293,11 @@ impl Store {
             let Some(terminal) = agent["terminal_id"].as_str() else { continue };
             let status = agent["agent_status"].as_str().unwrap_or("unknown");
             let previous: Option<String> = tx.query_row("SELECT status FROM observed WHERE world=? AND terminal=?", params![world,terminal], |r| r.get(0)).ok();
+            if previous.as_deref() != Some(status) {
+                let name = agent["name"].as_str().or(agent["agent"].as_str()).unwrap_or("Agent");
+                let summary = match previous.as_deref() {Some(from)=>format!("{name} in pane {} went from {from} to {status}",agent["pane_id"].as_str().unwrap_or("?")),None=>format!("{name} appeared in pane {} ({status})",agent["pane_id"].as_str().unwrap_or("?"))};
+                let _ = crate::activity::record(self, world, "status", &summary);
+            }
             if previous.as_deref() != Some(status) && ["done", "blocked"].contains(&status) {
                 let name = agent["name"].as_str().or(agent["title"].as_str()).or(agent["agent"].as_str()).unwrap_or("Agent");
                 let title = format!("{} · {}", name, if status == "blocked" { "needs your attention" } else { "turn finished" });

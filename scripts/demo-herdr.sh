@@ -19,6 +19,9 @@ JSON
   "pane send-keys "*)
     exit 0
     ;;
+  "agent prompt "*)
+    printf '%s\n' '{"result":{"submitted":true,"simulated":true}}'
+    ;;
   "terminal session observe"|"terminal session control")
     pane="${4:-demo}"
     message=$(printf 'Little HQ synthetic demo\r\n%s is a simulated pane. No real agent is connected.\r\n' "$pane" | base64 | tr -d '\n')

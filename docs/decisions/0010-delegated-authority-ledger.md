@@ -10,4 +10,6 @@ Decision: `<data-root>/assistant/authority.json` holds owner-controlled `hire` a
 
 Consequences and recovery: the ledger is evidence, not the source of truth; hire and assignment receipts remain authoritative for idempotency. Damaged ledger lines are skipped when read. Deleting the ledger loses history only. Revocation does not stop work already sent to Herdr. The permission is global across worlds; per-world scopes can be added once real use shows the need.
 
+Update (2026-09-28): authority also holds an opt-in `triage_when_away` (while a world's door is closed, new pending door items are batched to the assistant pane at most every two minutes, recorded as `little-hq` / `triage`; the assistant is told only to summarize and recommend) and an optional `max_hires_per_day` for assistant CLI hires (further hires are refused and recorded). A deterministic change log at `<data-root>/activity.jsonl` records agent status transitions and departments opening or closing; the assistant briefing lists the latest entries and points to the file so the assistant can catch up incrementally.
+
 Evidence: unit tests cover refusal recording and damaged-line tolerance; in the synthetic demo, revoking hiring made `littlehq-service hire` fail with the explanatory error, and the ledger listed the owner change and the refused attempt.
