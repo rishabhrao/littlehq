@@ -69,6 +69,7 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
         if previous.state=="prompt_submitted" {
             return Ok(HireResult{workspace_id:previous.workspace_id.context("Hire receipt missing workspace")?,pane_id:previous.pane_id.context("Hire receipt missing pane")?,agent:input.name,task_submitted:true})
         }
+        if ["layout_created","agent_started"].contains(&previous.state.as_str()) {return resume(store,herdr,world_id,&world.session,&path,previous).await}
         anyhow::bail!("Hire request may have changed Herdr (state: {}{}). Inspect the session before starting another request",previous.state,previous.pane_id.map(|pane|format!(", pane: {pane}")).unwrap_or_default())
     }
     anyhow::ensure!(input.name.len()<=32&&input.name.chars().next().is_some_and(|c|c.is_ascii_lowercase())&&input.name.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c=='_'||c=='-'),"Agent name must be 1–32 lowercase letters, digits, hyphens or underscores, starting with a letter");
@@ -121,9 +122,34 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
     receipt.workspace_id=Some(workspace_id.clone());receipt.pane_id=Some(pane_id.clone());receipt.state="layout_created".into();save(&path,&receipt)?;
     store.reconcile_rooms(world_id,&[workspace_id.clone()])?;
     if new_room {store.room_goal(world_id,&workspace_id,&input.goal)?;if let Some(role)=input.role.as_deref(){store.room_role(world_id,&workspace_id,role)?;}if let Some(source)=&continuation{store.room_continuation(world_id,&workspace_id,&source.workspace_id)?;}}
-    herdr.json_timeout(Some(&world.session),&["agent","start",&input.name,"--kind",&input.kind,"--pane",&pane_id],Duration::from_secs(90)).await
-        .with_context(||format!("Workspace {workspace_id}, pane {pane_id} were created, but the agent did not start; inspect the shell pane before retrying"))?;
-    receipt.state="agent_started".into();save(&path,&receipt)?;
+    finish(store,herdr,world_id,&world.session,&path,receipt,continuation,false).await
+}
+
+/// Continues a hire that stopped after its pane was created, for example when the
+/// provider held the agent on a startup prompt such as a folder trust check.
+async fn resume(store:&Store,herdr:&Herdr,world_id:&str,session:&str,path:&PathBuf,receipt:Receipt)->Result<HireResult>{
+    let pane_id=receipt.pane_id.clone().context("Hire receipt missing pane")?;
+    let snapshot=herdr.snapshot(session).await?;
+    anyhow::ensure!(snapshot["panes"].as_array().is_some_and(|panes|panes.iter().any(|pane|pane["pane_id"]==pane_id.as_str())),"Pane {pane_id} from this hire request is gone; start a new hire request with a new request ID and name");
+    let agent=snapshot["agents"].as_array().and_then(|agents|agents.iter().find(|agent|agent["pane_id"]==pane_id.as_str()));
+    if let Some(agent)=agent {anyhow::ensure!(agent["interactive_ready"]==true,"Agent in pane {pane_id} is still not ready (status: {}); answer any startup prompt in that pane, then rerun this hire request with the same request ID",agent["agent_status"].as_str().unwrap_or("unknown"))}
+    let continuation=match receipt.input.continue_from.as_deref(){
+        Some(source_id)=>Some(store.world(world_id)?.rooms.into_iter().find(|room|room.workspace_id==source_id).context("Archived source department not found")?),
+        None=>None,
+    };
+    finish(store,herdr,world_id,session,path,receipt,continuation,agent.is_some()).await
+}
+
+async fn finish(store:&Store,herdr:&Herdr,world_id:&str,session:&str,path:&PathBuf,mut receipt:Receipt,continuation:Option<crate::store::RoomProfile>,running:bool)->Result<HireResult>{
+    let input=receipt.input.clone();
+    let workspace_id=receipt.workspace_id.clone().context("Hire receipt missing workspace")?;let pane_id=receipt.pane_id.clone().context("Hire receipt missing pane")?;
+    if receipt.state=="layout_created" {
+        if !running {
+            herdr.json_timeout(Some(session),&["agent","start",&input.name,"--kind",&input.kind,"--pane",&pane_id],Duration::from_secs(90)).await
+                .with_context(||format!("Workspace {workspace_id}, pane {pane_id} were created, but the agent did not start. It may be waiting on a startup prompt such as a folder trust check; answer it in that pane, then rerun this hire request with the same request ID"))?;
+        }
+        receipt.state="agent_started".into();save(path,&receipt)?;
+    }
     let goal=store.world(world_id)?.rooms.into_iter().find(|room|room.workspace_id==workspace_id).map(|room|room.goal).unwrap_or_default();
     let mut task=if goal.is_empty(){input.task.clone()}else{format!("Department goal: {goal}\n\nFirst task:\n{}",input.task.trim())};
     if let Some(source)=continuation {task=format!("This is a new worker continuing archived Little HQ department {}. Inspect the project before acting; do not assume the previous agent process or conversation was resumed.\n\nOwner handover:\n{}\n\n{task}",source.workspace_id,source.handover)}
@@ -137,9 +163,9 @@ pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Resu
         task.push_str(&format!("\n\nYour Little HQ role is the Worklog specialist, in a visible Herdr pane in a dedicated department. The owner's recordings are read through the Worklog CLI at {binary} (library {library}); use it read-only and only for time ranges the owner asks about. Turn what was said into numbered actionables, decisions, suggestions and open questions, each with its time and source, and say plainly when something was ambiguous or missing. Send the result to the owner with the report command below (kind review), never by creating tasks or messaging anyone yourself. The owner selects and edits actionables in Little HQ's Worklog review before anything reaches a board."));
     }
     let prompt=format!("{task}\n\n{}",report_guide(store,world_id,&pane_id)?);
-    herdr.json(Some(&world.session),&["agent","prompt",&input.name,&prompt]).await
+    herdr.json(Some(session),&["agent","prompt",&pane_id,&prompt]).await
         .with_context(||format!("Agent {} started in pane {pane_id}, but the task was not submitted; visit the pane to continue",input.name))?;
-    receipt.state="prompt_submitted".into();save(&path,&receipt)?;
+    receipt.state="prompt_submitted".into();save(path,&receipt)?;
     Ok(HireResult{workspace_id,pane_id,agent:input.name,task_submitted:true})
 }
 
@@ -192,6 +218,34 @@ mod tests {
         assert_eq!(result.pane_id,"w2:p1");
         let mut changed=input;changed.task="Different task".into();
         assert!(hire(&store,&missing_herdr,&world.id,changed).await.is_err());
+    }
+    fn stalled_hire(ready:bool)->(tempfile::TempDir,Store,String,HireInput,Herdr,PathBuf){
+        use std::os::unix::fs::PermissionsExt;
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();
+        let world=store.create_world("Test","lab").unwrap();let log=temp.path().join("resumed-prompt.txt");
+        let input=HireInput{request_id:Uuid::new_v4().to_string(),workspace:None,continue_from:None,name:"greeter".into(),kind:"claude".into(),role:None,cwd:temp.path().to_string_lossy().into(),goal:"Greeting".into(),task:"Say hi".into()};
+        let path=receipt_path(&store,&world.id,&input.request_id).unwrap();fs::create_dir_all(path.parent().unwrap()).unwrap();
+        save(&path,&Receipt{input:input.clone(),state:"layout_created".into(),workspace_id:Some("w3".into()),pane_id:Some("w3:p1".into())}).unwrap();
+        let fake=temp.path().join("fake-herdr");
+        let script=format!("#!/bin/sh\nif [ \"$1\" = '--session' ]; then shift 2; fi\ncase \"$1 $2\" in\n 'api snapshot') printf '%s\\n' '{{\"result\":{{\"snapshot\":{{\"agents\":[{{\"name\":\"greeter\",\"pane_id\":\"w3:p1\",\"agent_status\":\"{}\",\"interactive_ready\":{ready}}}],\"workspaces\":[{{\"workspace_id\":\"w3\"}}],\"panes\":[{{\"pane_id\":\"w3:p1\"}}]}}}}}}';;\n 'agent prompt') printf '%s\\n' \"$*\" > '{}'; printf '%s\\n' '{{}}';;\n *) exit 1;;\nesac\n",if ready{"idle"}else{"blocked"},log.display());
+        fs::write(&fake,script).unwrap();fs::set_permissions(&fake,fs::Permissions::from_mode(0o700)).unwrap();
+        (temp,store,world.id,input,Herdr{binary:fake.to_string_lossy().into(),config:None,state:None},log)
+    }
+    #[tokio::test]
+    async fn retry_finishes_a_hire_once_the_stalled_agent_is_ready(){
+        let (_temp,store,world,input,herdr,log)=stalled_hire(true);
+        let result=hire(&store,&herdr,&world,input.clone()).await.unwrap();
+        assert_eq!(result.pane_id,"w3:p1");
+        assert!(fs::read_to_string(log).unwrap().contains("agent prompt w3:p1 Say hi"));
+        let receipt:Receipt=serde_json::from_slice(&fs::read(receipt_path(&store,&world,&input.request_id).unwrap()).unwrap()).unwrap();
+        assert_eq!(receipt.state,"prompt_submitted");
+    }
+    #[tokio::test]
+    async fn retry_explains_an_agent_still_held_on_a_startup_prompt(){
+        let (_temp,store,world,input,herdr,log)=stalled_hire(false);
+        let error=hire(&store,&herdr,&world,input).await.err().unwrap().to_string();
+        assert!(error.contains("still not ready (status: blocked)")&&error.contains("same request ID"),"{error}");
+        assert!(!log.exists());
     }
     #[tokio::test]
     async fn different_request_cannot_reuse_name_when_snapshot_lags(){
