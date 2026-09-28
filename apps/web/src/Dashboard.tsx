@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {api,Attention,Snapshot,World} from './api';
+import {ChromeTv} from './ChromeTv';
 
 type Props={
  world:World;
@@ -38,7 +39,7 @@ export function Dashboard({world,snapshot,live,observedAt,attention,history,boar
    <button className="modal-close" aria-label="Close dashboard" onClick={onClose}>×</button>
    <span className="eyebrow">CEO OFFICE TV</span><h2>Office dashboard</h2>
    <p>{world.name} · {live?(snapshot?.demo?'Simulated demo view':'Live Herdr view'):`Herdr unavailable — saved goals and attention remain visible${observedAt?`; room names last observed ${new Date(observedAt).toLocaleString()}`:''}`}</p>
-   {!snapshot?.demo&&<div className="dashboard-chrome"><span>Need your browser? Switch to your existing Chrome windows and tabs.</span><button disabled={chromeBusy} onClick={openChrome}>{chromeBusy?'Opening Chrome…':'Open real Chrome'}</button></div>}
+   <ChromeTv/>{!snapshot?.demo&&<div className="dashboard-chrome"><span>Need your browser? Switch to your existing Chrome windows and tabs.</span><button disabled={chromeBusy} onClick={openChrome}>{chromeBusy?'Opening Chrome…':'Open real Chrome'}</button></div>}
    {chromeError&&<div className="error" role="alert">{chromeError}</div>}
    <div className="dashboard-overview">
     <div><strong>{live?working:'—'}</strong><span>working</span></div>

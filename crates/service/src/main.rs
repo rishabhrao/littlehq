@@ -1,5 +1,6 @@
 mod activity;
 mod assistant;
+mod chrome;
 mod appearance;
 mod assignments;
 mod board;
@@ -39,7 +40,7 @@ struct Args {
     AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String,#[arg(long)] wall_art:Option<PathBuf>,#[arg(long="room")] rooms:Vec<String>},
 }
 #[derive(Clone)]
-struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>}
+struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>,chrome:Arc<chrome::Relay>}
 struct ApiError(anyhow::Error);
 impl<E:Into<anyhow::Error>> From<E> for ApiError {fn from(e:E)->Self{Self(e.into())}}
 impl IntoResponse for ApiError {fn into_response(self)->Response{(StatusCode::BAD_REQUEST,Json(json!({"error":self.0.to_string()}))).into_response()}}
@@ -98,13 +99,22 @@ async fn main()->anyhow::Result<()> {
     let origin=format!("http://127.0.0.1:{}",args.port);
     let assistant=Arc::new(assistant::Assistant::new(&store)?);
     let updates=Arc::new(updates::Updates::new(&store));
-    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr,shutdown};
+    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr,shutdown,chrome:Arc::new(chrome::Relay::default())};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/worlds/warnings",get(world_warnings))
         .route("/worlds/{id}/restore-backup",axum::routing::post(restore_world_backup))
         .route("/sessions",get(sessions))
         .route("/desktop/chrome",axum::routing::post(open_chrome))
+        .route("/chrome",get(chrome_view))
+        .route("/chrome/list",axum::routing::post(chrome_list))
+        .route("/chrome/start",axum::routing::post(chrome_start))
+        .route("/chrome/stop",axum::routing::post(chrome_stop))
+        .route("/chrome/frame.jpg",get(chrome_latest))
+        .route("/chrome/control",get(chrome_control))
+        .route("/chrome/windows",axum::routing::post(chrome_windows))
+        .route("/chrome/status",axum::routing::post(chrome_status))
+        .route("/chrome/frame",axum::routing::post(chrome_frame))
         .route("/sessions/{name}/snapshot",get(session_snapshot))
         .route("/worlds/{id}/snapshot",get(snapshot))
         .route("/worlds/{id}/appearance",get(appearance_listing))
@@ -199,6 +209,17 @@ async fn worlds(State(app):State<App>)->ApiResult<Vec<World>>{Ok(Json(app.store.
 async fn world_warnings(State(app):State<App>)->ApiResult<Vec<store::WorldFileWarning>>{Ok(Json(app.store.worlds_report()?.warnings))}
 async fn restore_world_backup(State(app):State<App>,Path(id):Path<String>,Json(reviewed):Json<World>)->ApiResult<World>{Ok(Json(app.store.restore_world_backup(&id,&reviewed)?))}
 async fn sessions(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.herdr.json(None,&["session","list","--json"]).await?))}
+async fn chrome_view(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.chrome.view()))}
+async fn chrome_list(State(app):State<App>)->ApiResult<Value>{app.chrome.request_list();Ok(Json(app.chrome.view()))}
+#[derive(Deserialize)]struct ChromeStart{window:u32}
+async fn chrome_start(State(app):State<App>,Json(input):Json<ChromeStart>)->ApiResult<Value>{app.chrome.start(input.window);Ok(Json(app.chrome.view()))}
+async fn chrome_stop(State(app):State<App>)->ApiResult<Value>{app.chrome.stop();Ok(Json(app.chrome.view()))}
+async fn chrome_latest(State(app):State<App>)->Response{match app.chrome.latest(){Some(bytes)=>([(header::CONTENT_TYPE,"image/jpeg"),(header::CACHE_CONTROL,"no-store")],bytes).into_response(),None=>StatusCode::NO_CONTENT.into_response()}}
+async fn chrome_control(State(app):State<App>)->ApiResult<chrome::Control>{Ok(Json(app.chrome.control()))}
+async fn chrome_windows(State(app):State<App>,Json(input):Json<Value>)->ApiResult<Value>{if !input.is_array(){return Err(anyhow::anyhow!("Window list must be an array").into())}app.chrome.windows(input);Ok(Json(json!({"ok":true})))}
+#[derive(Deserialize)]struct ChromeStatus{state:String,#[serde(default)]error:Option<String>}
+async fn chrome_status(State(app):State<App>,Json(input):Json<ChromeStatus>)->ApiResult<Value>{app.chrome.status(&input.state,input.error);Ok(Json(json!({"ok":true})))}
+async fn chrome_frame(State(app):State<App>,body:axum::body::Bytes)->ApiResult<Value>{if body.len()>=4_000_000||!body.starts_with(&[0xff,0xd8]){return Err(anyhow::anyhow!("Frame must be a JPEG under 4 MB").into())}app.chrome.frame(body.to_vec());Ok(Json(json!({"ok":true})))}
 async fn open_chrome()->ApiResult<Value>{
     if std::env::var("LITTLEHQ_DEMO").as_deref()==Ok("1") {return Err(anyhow::anyhow!("Chrome handoff is unavailable in the synthetic demo").into())}
     #[cfg(target_os="macos")]

@@ -264,6 +264,22 @@ function ProjectWall({z,groups,tasks,archived,onTopic,onBoard,onArchive}:{z:numb
   </group>
  </group>;
 }
+// Polls the in-memory Chrome frame while mirroring is live and the scene is active.
+function useChromeFrame(active:boolean){
+ const [texture,setTexture]=useState<THREE.Texture|null>(null);
+ useEffect(()=>{
+  if(!active){setTexture(null);return}
+  let disposed=false;let busy=false;let current:THREE.Texture|null=null;
+  const tick=async()=>{if(busy||disposed)return;busy=true;try{
+   const state=await fetch('/api/chrome',{headers:{Authorization:`Bearer ${token()}`}}).then(response=>response.json());
+   if(state.wanted&&state.status==='live'){const response=await fetch('/api/chrome/frame.jpg',{headers:{Authorization:`Bearer ${token()}`},cache:'no-store'});if(response.status===200){const bitmap=await createImageBitmap(await response.blob());if(disposed){bitmap.close();return}const next=new THREE.Texture(bitmap as unknown as HTMLImageElement);next.colorSpace=THREE.SRGBColorSpace;next.flipY=false;next.needsUpdate=true;const old=current;current=next;setTexture(next);old?.dispose()}}
+   else if(current){current.dispose();current=null;setTexture(null)}
+  }catch{}finally{busy=false}};
+  tick();const timer=setInterval(tick,170);
+  return()=>{disposed=true;clearInterval(timer);current?.dispose()};
+ },[active]);
+ return texture;
+}
 function useWallArt(world:string,name:string|null|undefined){
  const [texture,setTexture]=useState<THREE.Texture|null>(null);
  useEffect(()=>{
@@ -284,7 +300,7 @@ function usePresentationTexture(url:string|null|undefined){
 }
 function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeProps;pending:number;working:number;wall:THREE.Material;wood:THREE.Material;floor:THREE.Material;ceiling:string;lush:boolean}){
  const {world,boardCounts,assistantConnected,presentation,onDashboard,onBoard,onAssistant}=props;
- const art=useWallArt(world.id,props.appearance.wall_art);const shown=usePresentationTexture(presentation?.imageUrl);
+ const art=useWallArt(world.id,props.appearance.wall_art);const shown=usePresentationTexture(presentation?.imageUrl);const chrome=useChromeFrame(props.previewActive&&!props.stale);
  const away=world.dnd?(world.away_mode==='sleep'?'NAPPING · BACK SOON':'DO NOT DISTURB'):null;
  const decision=props.attention.find(item=>item.state==='pending'&&item.kind==='decision')||null;
  const delivered=props.attention.filter(item=>item.state==='pending'&&(item.artifacts?.length||0)>0);
@@ -349,7 +365,7 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   <group position={[5.4,2.55,1.2]} rotation={[0,-Math.PI/2,0]}><Model name="wall_clock" position={[0,0,0]} scale={1.2}/></group>
   <group position={[-5.37,1.68,3.95]} rotation={[0,Math.PI/2,0]}>
    <FramedPanel position={[0,0,0]} width={2.35} height={1.36} action="dashboard" onOpen={onDashboard}>
-    {presentation?shown?<mesh position={[0,0,.012]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={shown} toneMapped={false}/></mesh>
+    {chrome?<><mesh position={[0,0,.012]} scale={[1,-1,1]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={chrome} toneMapped={false}/></mesh><Text position={[1.05,.58,.03]} anchorX="right" fontSize={.05} color="#ff8a70">● CHROME LIVE</Text></>:presentation?shown?<mesh position={[0,0,.012]}><planeGeometry args={[2.3,1.3]}/><meshBasicMaterial map={shown} toneMapped={false}/></mesh>
      :<><Text position={[-1.05,.52,.025]} anchorX="left" fontSize={.08} color="#bfa67d">{`ON SCREEN · ${presentation.path.split('/').pop()}`}</Text><Text position={[-1.05,.4,.025]} anchorX="left" anchorY="top" fontSize={.07} maxWidth={2.1} lineHeight={1.3} color="#e1e8e2">{(presentation.text||'Preview unavailable').slice(0,700)}</Text></>
     :<>
      <Text position={[-1.05,.48,.025]} anchorX="left" fontSize={.095} color="#bfa67d">OPERATIONS</Text>

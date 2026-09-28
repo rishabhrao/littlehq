@@ -22,6 +22,7 @@
     "resources": {
       "resources/littlehq-service": "bin/littlehq-service",
       "resources/herdr": "bin/herdr",
+      "resources/littlehq-capture": "bin/littlehq-capture",
       "../apps/web/dist/": "web/"
     },
     "icon": [
