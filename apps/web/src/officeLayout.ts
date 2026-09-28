@@ -54,7 +54,7 @@ export function deskPoint(room:RoomLayout,index:number,x:number,y:number,z:numbe
  const angle=deskAngle(room);const cz=deskZ(room,index);
  return [room.centerX+x*Math.cos(angle)+z*Math.sin(angle),y,cz-x*Math.sin(angle)+z*Math.cos(angle)];
 }
-export function seatFor(room:RoomLayout,index:number):Seat{const [x,,z]=deskPoint(room,index,0,0,.98);return {x,z,facing:deskAngle(room)+Math.PI}}
+export function seatFor(room:RoomLayout,index:number):Seat{const [x,,z]=deskPoint(room,index,0,0,.8);return {x,z,facing:deskAngle(room)+Math.PI}}
 
 export function zoneAt(x:number,z:number,layout:OfficeLayout):Zone|null{
  if(Math.abs(x)<5.3&&z>=.02&&z<8.85)return {kind:'ceo'};

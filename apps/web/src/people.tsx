@@ -55,13 +55,12 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
   case 'typing':{
    const glance=Math.sin(t*.37)>.85?.35:0;
    rot('spine_01',.1+breathe);rot('spine_02',.14+breathe);rot('spine_03',.18);rot('neck_01',.2,glance*.5);rot('head',.14,glance);
-   both((s,x)=>{const tap=Math.max(0,Math.sin(t*(s>0?11:9.6)+s))*.12;aim(`upperarm_${x}`,.3*s,-.85,.42);aim(`lowerarm_${x}`,-.28*s,-.05,1,-.9*s);aim(`hand_${x}`,-.12*s,-.18-tap,1,-.9*s)});
+   both((s,x)=>{const tap=Math.max(0,Math.sin(t*(s>0?11:9.6)+s))*.1;aim(`upperarm_${x}`,.26*s,-.8,.5);aim(`lowerarm_${x}`,-.3*s,-.22,1,-1.1*s);aim(`hand_${x}`,-.12*s,-.32-tap,1,-1.1*s)});
    break}
   case 'break':{
    const look=Math.sin(t*.21)*.25;
-   rot('spine_01',-.08+breathe);rot('spine_02',-.1);rot('spine_03',-.1);rot('neck_01',.3,look*.3);rot('head',.45,look);
-   aim('upperarm_l',.24,-1,.05);aim('lowerarm_l',-.3,-.4,1);aim('hand_l',-.35,-.5,1);
-   aim('upperarm_r',-.2,-.95,.25);aim('lowerarm_r',.35,.65,.75,-.6);aim('hand_r',.35,.35,.85,-.6);
+   rot('spine_01',.06+breathe);rot('spine_02',.1);rot('neck_01',.35,look*.2);rot('head',.45,look*.3);
+   both((s,x)=>{aim(`upperarm_${x}`,.18*s,-1,.28);aim(`lowerarm_${x}`,-.45*s,.08,1,-.7*s);aim(`hand_${x}`,-.45*s,.1,1,-.7*s)});
    break}
   case 'finished':{
    rot('spine_01',-.16+breathe);rot('spine_02',-.18);rot('spine_03',-.12);rot('neck_01',-.05);rot('head',-.12,Math.sin(t*.3)*.2);
@@ -80,7 +79,7 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
    break}
   case 'still':{
    rot('spine_01',.02);rot('spine_02',.02);rot('neck_01',.1);rot('head',.05);
-   both((s,x)=>{aim(`upperarm_${x}`,.25*s,-.95,.3);aim(`lowerarm_${x}`,-.15*s,-.35,1,-.9*s);aim(`hand_${x}`,-.1*s,-.4,1,-.9*s)});
+   both((s,x)=>{aim(`upperarm_${x}`,.2*s,-1,.18);aim(`lowerarm_${x}`,-.2*s,-.55,1,-.9*s);aim(`hand_${x}`,-.15*s,-.75,1,-.9*s)});
    break}
   case 'standing':case 'carrying':{
    const sway=Math.sin(t*.9)*.02;
@@ -152,7 +151,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
  useEffect(()=>{
   const hand=bones.get('hand_r');if(!hand)return;
   const scale=new THREE.Vector3();hand.getWorldScale(scale);const inverse=1/Math.max(scale.x,1e-4);
-  phone.scale.setScalar(inverse);folder.scale.setScalar(inverse);phone.position.set(0,.09*inverse,.03*inverse);folder.position.set(.02*inverse,.12*inverse,.05*inverse);
+  phone.scale.setScalar(inverse);folder.scale.setScalar(inverse);phone.position.set(0,.1*inverse,.035*inverse);phone.rotation.set(0,0,0);folder.position.set(.02*inverse,.12*inverse,.05*inverse);
   hand.add(phone,folder);
   return()=>{hand.remove(phone,folder);phone.geometry.dispose();(phone.material as THREE.Material).dispose();folder.geometry.dispose();(folder.material as THREE.Material).dispose()};
  },[bones,phone,folder]);

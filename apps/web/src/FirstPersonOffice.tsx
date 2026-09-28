@@ -14,7 +14,7 @@ const brass='#b29462';
 const statusColor:Record<string,string>={working:'#8bd5a8',idle:'#a8c6d1',done:'#e6c88e',blocked:'#e8a17d',waiting:'#d9c27d',unknown:'#aab6b8'};
 const statusWords:Record<string,string>={working:'WORKING',idle:'ON A BREAK',done:'DONE · FREE',blocked:'BLOCKED',waiting:'WAITING',unknown:'STATUS UNKNOWN'};
 const kindWords:Record<string,string>={decision:'DECISION',blocked:'BLOCKED',review:'REVIEW',fyi:'FYI',done:'FINISHED'};
-const views:Record<AppearanceStyle['view'],string>={city:'canary_wharf_2k.hdr',mountains:'fouriesburg_mountain_lookout_2_2k.hdr',coast:'illovo_beach_balcony_2k.hdr'};
+const views:Record<AppearanceStyle['view'],string>={city:'canary_wharf',mountains:'fouriesburg_mountain_lookout_2',coast:'illovo_beach_balcony'};
 const moods:Record<AppearanceStyle['palette'],{wall:string;ceiling:string;light:string;sun:number;ambient:number;exposure:number;sky:number;lamp:number}>={
  sage:{wall:'#f7f5ef',ceiling:'#d9d7cf',light:'#fff1d9',sun:1.65,ambient:.46,exposure:1.02,sky:.42,lamp:2.6},
  sunset:{wall:'#f6e3d2',ceiling:'#e0d1c1',light:'#ffd9b0',sun:1.35,ambient:.44,exposure:1.06,sky:.5,lamp:3},
@@ -57,6 +57,14 @@ function Model({name,position,rotation=[0,0,0],scale=1,center=false}:{name:strin
  return <primitive object={scene} position={position} rotation={rotation} scale={scale}/>;
 }
 // Emissive ceiling fixture; real light comes from a small pool that follows the camera (see LightPool).
+// Full-resolution (8K) tonemapped view for the windows; the 2K HDR only lights the scene.
+function Backdrop({name,turn,intensity}:{name:string;turn:number;intensity:number}){
+ const texture=useTexture(`${asset}/views/${name}.jpg`) as THREE.Texture;
+ const {scene,gl}=useThree();
+ useEffect(()=>{texture.mapping=THREE.EquirectangularReflectionMapping;texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=gl.capabilities.getMaxAnisotropy();texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.needsUpdate=true;scene.background=texture;scene.backgroundRotation.set(0,turn,0);return()=>{if(scene.background===texture)scene.background=null}},[texture,scene,gl,turn]);
+ useEffect(()=>{scene.backgroundIntensity=intensity},[scene,intensity]);
+ return null;
+}
 function Fixture({position}:{position:[number,number,number]}){
  return <group position={position}>
   <mesh position={[0,-.01,0]}><boxGeometry args={[1.25,.04,.2]}/><meshStandardMaterial color="#2a2d2c" metalness={.6} roughness={.4}/></mesh>
@@ -75,8 +83,13 @@ function LightPool({fixtures,color,intensity}:{fixtures:THREE.Vector3[];color:st
  return <>{Array.from({length:6},(_,index)=><pointLight key={index} ref={light=>{lights.current[index]=light}} intensity={0} distance={9} decay={1.6} color={color}/>)}
   <directionalLight ref={sun} position={[-7,11,5]} intensity={1.65} color="#fff2dc" castShadow shadow-mapSize={[2048,2048]} shadow-bias={-.0005} shadow-camera-left={-15} shadow-camera-right={15} shadow-camera-top={15} shadow-camera-bottom={-15}/></>;
 }
-function Glass({position,size}:{position:[number,number,number];size:[number,number,number]}){
- return <mesh position={position} raycast={()=>{}}><boxGeometry args={size}/><meshPhysicalMaterial color="#cad5d2" transparent opacity={.13} roughness={.06} metalness={.12} depthWrite={false}/></mesh>;
+function Glass({position,size,marked=false}:{position:[number,number,number];size:[number,number,number];marked?:boolean}){
+ const along=size[0]>size[2]?0:2;const bandSize:[number,number,number]=along===0?[size[0],.1,size[2]+.004]:[size[0]+.004,.1,size[2]];
+ return <group position={position}>
+  <mesh raycast={()=>{}}><boxGeometry args={size}/><meshPhysicalMaterial color="#c3d2cf" transparent opacity={marked?.2:.12} roughness={.05} metalness={.15} depthWrite={false}/></mesh>
+  {marked&&<><mesh position={[0,1.08-position[1],0]} raycast={()=>{}}><boxGeometry args={bandSize}/><meshStandardMaterial color="#f4f6f3" transparent opacity={.55} roughness={.9} depthWrite={false}/></mesh>
+   <mesh position={[0,1.5-position[1],0]} raycast={()=>{}}><boxGeometry args={[bandSize[0],.025,bandSize[2]]}/><meshStandardMaterial color="#f4f6f3" transparent opacity={.5} roughness={.9} depthWrite={false}/></mesh></>}
+ </group>;
 }
 function FramedPanel({position,rotation=[0,0,0],width,height,children,action,onOpen}:{position:[number,number,number];rotation?:[number,number,number];width:number;height:number;children:ReactNode;action:string;onOpen:()=>void}){
  return <group position={position} rotation={rotation} userData={{action}} onClick={event=>{event.stopPropagation();onOpen()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
@@ -128,8 +141,8 @@ function WorkDesk({world,room,pane,index,task,lead,stale,previewActive,onEnter,o
   <mesh position={[0,.815,.23]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[.46,.15]}/><meshStandardMaterial color="#2b3132" roughness={.55}/></mesh>
   <mesh position={[.95,.79,0]} castShadow><sphereGeometry args={[.035,12,8]}/><meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={.9}/></mesh>
   <Model name={index%2?'office_notepads':'stationery_supplies'} position={[-.82,.81,.18]} scale={index%2?.35:.78}/>
-  <Model name="modern_arm_chair_01" position={[0,0,.98]} rotation={[0,Math.PI,0]} scale={.95} center/>
-  <group position={[0,.83,.42]} rotation={[-.35,0,0]}><Block position={[0,0,0]} size={[.62,.1,.012]} color={lead?brass:'#2a2b28'} metalness={lead?.6:.2}/><Text position={[0,0,.008]} fontSize={.042} maxWidth={.6} color={lead?'#241c10':'#d8ccb2'}>{(lead?'POINT PERSON · ':'')+(pane.label||pane.agent||pane.pane_id)}</Text></group>
+  {pane.agent?<Model name="modern_arm_chair_01" position={[0,0,.8]} rotation={[0,Math.PI,0]} scale={.95} center/>:<group position={[.95,0,-.1]}><Block position={[0,.36,0]} size={[.42,.72,.5]} color="#1b1f21" metalness={.4} roughness={.5}/>{[.15,.3,.45,.6].map(y=><Block key={y} position={[0,y,.252]} size={[.36,.05,.005]} color="#2b3134"/>)}<mesh position={[.14,.62,.254]}><sphereGeometry args={[.012,8,6]}/><meshBasicMaterial color="#7fe3a0"/></mesh></group>}
+  <group position={[0,.83,.42]} rotation={[-.35,0,0]}><Block position={[0,0,0]} size={[.62,.1,.012]} color={lead?brass:'#2a2b28'} metalness={lead?.6:.2}/><Text position={[0,0,.008]} fontSize={.042} maxWidth={.6} color={lead?'#241c10':'#d8ccb2'}>{(lead?'POINT PERSON · ':pane.agent?'':'TOOL · ')+(pane.label||pane.agent||pane.pane_id)}</Text></group>
  </group>;
 }
 // Hides heavy set dressing when the camera is far away; walls, desks and screens stay visible.
@@ -141,9 +154,10 @@ function Near({center,radius,children}:{center:[number,number];radius:number;chi
 function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
  const x=room.side*OUTER_X;const {centerZ:z,depth}=room;
  return <group>
-  <Block position={[x,.45,z]} size={[.17,.9,depth]} material={wall}/><Block position={[x,3.2,z]} size={[.17,.6,depth]} material={wall}/>
+  <Block position={[x,.45,z]} size={[.17,.9,depth]} material={wall}/><Block position={[x,3.15,z]} size={[.17,.7,depth]} material={wall}/>
   <Glass position={[x,1.85,z]} size={[.04,1.9,depth]}/>
-  {Array.from({length:Math.floor(depth/1.9)+1},(_,index)=>{const offset=-depth/2+index*(depth/Math.floor(depth/1.9));return <Block key={index} position={[x,1.85,z+offset]} size={[.1,1.92,.07]} color="#303c3e" metalness={.7}/>})}
+  <Block position={[x-room.side*.02,2.79,z]} size={[.14,.05,depth]} color="#303c3e" metalness={.7}/>
+  {Array.from({length:Math.floor(depth/1.9)+1},(_,index)=>{const offset=-depth/2+index*(depth/Math.floor(depth/1.9));return <Block key={index} position={[x,1.85,z+offset]} size={[.1,1.9,.07]} color="#303c3e" metalness={.7}/>})}
   <Block position={[x-room.side*.08,.92,z]} size={[.2,.05,depth]} color="#cfc8b8" roughness={.4}/>
  </group>;
 }
@@ -162,7 +176,7 @@ function Department({room,world,taskLinks,attention,live,previewActive,stale,lus
   <OuterWall room={room} wall={wall}/>
   <mesh position={[x+side*.3,.006,z]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[4.4,depth-1.2]}/><meshStandardMaterial color={['#4d5552','#5b5047','#46505a','#55503f'][room.index%4]} roughness={.98}/></mesh>
   <Block position={[x,1.75,z-depth/2+.07]} size={[6.2,3.5,.14]} material={wall}/><Block position={[x,1.75,z+depth/2-.07]} size={[6.2,3.5,.14]} material={wall}/>
-  {[-1,1].map(sign=><group key={sign}><Glass position={[inner,1.67,z+sign*(.94+panel/2)]} size={[.045,3.12,panel]}/></group>)}
+  {[-1,1].map(sign=><group key={sign}><Glass position={[inner,1.67,z+sign*(.94+panel/2)]} size={[.045,3.12,panel]} marked/></group>)}
   <Block position={[inner,3.37,z]} size={[.09,.21,depth]} color="#9c8a6a" metalness={.45}/><Block position={[inner,.09,z]} size={[.09,.16,depth]} color="#9c8a6a" metalness={.45}/>
   <Block position={[inner,1.73,z-.94]} size={[.08,3.3,.055]} color="#8c7b60" metalness={.48}/><Block position={[inner,1.73,z+.94]} size={[.08,3.3,.055]} color="#8c7b60" metalness={.48}/>
   <group position={[inner-side*.09,2.72,z]} rotation={[0,facing,0]} userData={{action:roomAction}} onClick={event=>{event.stopPropagation();onWorkspace(workspace.workspace_id)}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
@@ -239,10 +253,14 @@ function ProjectWall({z,groups,tasks,archived,onTopic,onBoard,onArchive}:{z:numb
    {groups.length>3&&<Text position={[1.45,-.66,.04]} anchorX="right" fontSize={.05} color="#2d2418">+ {groups.length-3} more topics on the board</Text>}
   </group>
   <group position={[-1.6,0,z+1.2]} rotation={[0,Math.PI/2,0]} userData={{action:'archive'}} onClick={event=>{event.stopPropagation();onArchive()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
-   <Block position={[0,1.15,0]} size={[1.3,2.3,.06]} color="#6f6556" metalness={.6} roughness={.35} action="archive"/>
-   <Block position={[0,1.1,.035]} size={[.012,2.1,.01]} color="#2f2a24"/>
-   <Block position={[0,2.52,.02]} size={[.9,.2,.02]} color="#1f2424"/>
-   <Text position={[0,2.52,.035]} fontSize={.07} color="#e8c890">{`ARCHIVE · ${archived}`}</Text>
+   <Block position={[0,1.2,-.02]} size={[1.62,2.5,.08]} color="#3a332b" metalness={.55} roughness={.4} action="archive"/>
+   {[-.3,.3].map(x=><Block key={x} position={[x,1.09,.03]} size={[.59,2.16,.03]} color="#b9bdc0" metalness={.92} roughness={.22} action="archive"/>)}
+   <Block position={[0,1.09,.047]} size={[.01,2.16,.01]} color="#4a4d50" metalness={.8}/>
+   <Block position={[0,2.34,.04]} size={[1.3,.22,.03]} color="#15191a"/>
+   <Text position={[-.3,2.34,.058]} fontSize={.07} color="#e8c890">ARCHIVE</Text>
+   <Text position={[.38,2.34,.058]} fontSize={.09} color="#ff9f5a">{archived>0?String(archived):'—'}</Text>
+   <group position={[.98,1.15,.02]}><Block position={[0,0,0]} size={[.14,.3,.02]} color="#8f8a82" metalness={.85} roughness={.3} action="archive"/><mesh position={[0,.05,.015]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.028,.028,.01,20]}/><meshStandardMaterial color="#ffd9a0" emissive="#ffb35c" emissiveIntensity={.9}/></mesh><mesh position={[0,-.05,.015]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.028,.028,.01,20]}/><meshStandardMaterial color="#d0d0d0" metalness={.8}/></mesh></group>
+   <Text position={[0,-.02,.4]} rotation={[-Math.PI/2,0,0]} fontSize={.05} color="#6d6a62">{`${archived} archived department${archived===1?'':'s'}`}</Text>
   </group>
  </group>;
 }
@@ -282,11 +300,14 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   </group>)}
   <Block position={[-4.45,1.72,9]} size={[2.1,3.44,.16]} material={wall}/><Block position={[4.45,1.72,9]} size={[2.1,3.44,.16]} material={wall}/>
   <Block position={[0,.52,9]} size={[6.8,1.04,.17]} material={wall}/><Block position={[0,3.31,9]} size={[6.8,.33,.17]} material={wall}/>
-  <Glass position={[0,2.0,9]} size={[6.75,2.36,.04]}/>
-  {[-3.38,-1.13,1.13,3.38].map(x=><Block key={x} position={[x,2,8.96]} size={[.075,2.36,.1]} color="#303c3e" metalness={.72}/>)}
-  <Block position={[0,1.04,8.96]} size={[6.8,.08,.11]} color={brass} metalness={.65}/>
+  <Glass position={[0,2.0925,9]} size={[6.8,2.105,.04]}/>
+  {[-1.13,1.13].map(x=><Block key={x} position={[x,2.0925,8.96]} size={[.07,2.105,.1]} color="#303c3e" metalness={.72}/>)}
+  {[-3.36,3.36].map(x=><Block key={x} position={[x,2.0925,8.95]} size={[.09,2.2,.14]} color="#303c3e" metalness={.72}/>)}
+  <Block position={[0,3.14,8.95]} size={[6.82,.07,.14]} color="#303c3e" metalness={.72}/>
+  <Block position={[0,1.06,8.9]} size={[6.9,.05,.28]} color={brass} metalness={.65} roughness={.35}/>
   <Block position={[0,3.16,5.15]} size={[4.1,.055,.72]} color="#d9d5ca" roughness={.38}/><Block position={[0,3.117,5.15]} size={[3.84,.014,.48]} color="#fff4df" roughness={.5}/>
-  {[-3.4,3.4].map(x=><group key={x}><Glass position={[x,1.7,0]} size={[3.9,3.32,.055]}/><Block position={[x,3.39,0]} size={[4,.12,.14]} color="#76664e" metalness={.42}/><Block position={[x,.08,0]} size={[4,.13,.14]} color="#76664e" metalness={.42}/></group>)}
+  {[-3.36,3.36].map(x=><group key={x}><Block position={[x,1.74,0]} size={[4.28,3.48,.16]} material={wall}/><Block position={[x,.13,.09]} size={[4.28,.25,.03]} color="#70583e" roughness={.45}/><Block position={[x,3.23,.09]} size={[4.28,.05,.03]} color="#b49a6a" metalness={.48}/></group>)}
+  <Block position={[0,3.39,0]} size={[2.5,.12,.16]} color="#76664e" metalness={.42}/>
   <Block position={[-1.22,1.7,0]} size={[.09,3.38,.15]} color={brass} metalness={.6}/><Block position={[1.22,1.7,0]} size={[.09,3.38,.15]} color={brass} metalness={.6}/>
   {away&&<group position={[0,2.62,-.1]} rotation={[0,Math.PI,0]}><Block position={[0,0,0]} size={[1.5,.28,.03]} color={world.away_mode==='sleep'?'#324252':'#7a3b2c'}/><Text position={[0,0,.02]} fontSize={.1} color="#f6ead6">{away}</Text></group>}
   <mesh position={[0,.006,3.7]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[5.2,3.6]}/><meshStandardMaterial color="#6c5a4a" roughness={.97}/></mesh>
@@ -347,6 +368,12 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
    {!props.boardTasks.length&&<Text position={[0,-.43,.103]} fontSize={.1} color="#4f5b48">Open Markdown cards ↗</Text>}
   </group>
   {art&&<group position={[5.38,1.85,6.85]} rotation={[0,-Math.PI/2,0]}><Block position={[0,0,-.03]} size={[1.62,1.12,.05]} color="#2d2620" metalness={.3}/><mesh position={[0,0,.001]}><planeGeometry args={[1.5,1]}/><meshStandardMaterial map={art} roughness={.6}/></mesh></group>}
+  {!assistantConnected&&<group position={[4.3,0,5.2]} rotation={[0,-2.2,0]} userData={{action:'assistant'}} onClick={event=>{event.stopPropagation();onAssistant()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+   <RoundedBox args={[1.3,.06,.62]} radius={.02} smoothness={3} position={[0,.74,0]} castShadow material={wood}/>
+   <Block position={[0,.36,0]} size={[1.2,.7,.05]} color="#2a2624" action="assistant"/>
+   <Model name="modern_arm_chair_01" position={[0,0,-.75]} scale={.9} center/>
+   <group position={[0,.95,.1]} rotation={[-.3,Math.PI,0]}><Block position={[0,0,0]} size={[.9,.26,.02]} color="#1f2a28" action="assistant"/><Text position={[0,.04,.012]} fontSize={.055} color="#e4d3ae">ASSISTANT DESK</Text><Text position={[0,-.06,.012]} fontSize={.035} color="#9fb8ab">Nobody here yet · click to choose a Herdr pane</Text></group>
+  </group>}
   {assistantConnected&&<group position={[4.85,0,5.75]} userData={{action:'assistant'}} onClick={event=>{event.stopPropagation();onAssistant()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}><Model name="classic_laptop" position={[0,.55,0]} rotation={[0,-2.3,0]} scale={.7}/><mesh position={[0,.6,0]} userData={{action:'assistant'}}><boxGeometry args={[.8,1.2,.8]}/><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false}/></mesh><Model name="side_table_01" position={[0,0,0]}/></group>}
  </group>;
 }
@@ -391,6 +418,8 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
  const {camera,gl,scene}=useThree();const keys=useRef(new Set<string>());const yaw=useRef(.12);const pitch=useRef(0);const near=useRef<Action|null>(null);const dragging=useRef(false);
  const raycaster=useMemo(()=>{const caster=new THREE.Raycaster();caster.far=3.6;return caster},[]);
  const probe=useRef(0);const room=useRef<string|null>(null);const saved=useRef(0);
+ // Test/automation hook: place the camera directly (x, z, yaw, pitch).
+ useEffect(()=>{(window as unknown as {__cam?:(x:number,z:number,y:number,p:number)=>void}).__cam=(x,z,y,p)=>{camera.position.set(x,1.68,z);yaw.current=y;pitch.current=p}},[camera]);
  const tween=useRef<{from:THREE.Vector3;to:THREE.Vector3;fromYaw:number;toYaw:number;fromPitch:number;toPitch:number;start:number;duration:number;then?:()=>void}|null>(null);
  const home=useRef<{position:THREE.Vector3;yaw:number;pitch:number}|null>(null);
  useEffect(()=>{
@@ -490,7 +519,8 @@ function Scene({props,layout,actions,live,focus,reducedMotion,follow,sound,looks
   return rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({room,pane,index}))).filter(({pane})=>pane.agent).map(({room,pane,index})=>{const visit=away.get(pane.terminal_id);const seat=seatFor(room,index);return {pane,place:visit?.place||{...seat,pose:props.stale?'still' as const:poseForStatus(pane.agent_status)},visit}});
  },[rooms,pending,parked,props.stale]);
  return <>
-  <color attach="background" args={['#c4c8c4']}/><Environment files={`${asset}/${views[props.appearance.view]||views.city}`} background backgroundIntensity={mood.sky} environmentIntensity={mood.sky+.06} backgroundRotation={[0,viewTurn[props.appearance.view]||0,0]} environmentRotation={[0,viewTurn[props.appearance.view]||0,0]}/>
+  <color attach="background" args={['#c4c8c4']}/><Environment files={`${asset}/${views[props.appearance.view]||views.city}_2k.hdr`} environmentIntensity={mood.sky+.06} environmentRotation={[0,viewTurn[props.appearance.view]||0,0]}/>
+  <Backdrop name={views[props.appearance.view]||views.city} turn={viewTurn[props.appearance.view]||0} intensity={mood.sky*2.2}/>
   <ambientLight intensity={mood.ambient}/><hemisphereLight args={['#dce8ee','#756d5f',.55]}/>
   <LightPool fixtures={fixtures} color={mood.light} intensity={mood.lamp}/>
   {fixtures.map((fixture,index)=><Fixture key={index} position={[fixture.x,fixture.y+.08,fixture.z]}/>)}
@@ -555,7 +585,7 @@ export function FirstPersonOffice(props:OfficeProps){
  const actions=useMemo(()=>{
   const map=new Map<string,Action>();const add=(id:string,label:string,run:()=>void)=>map.set(id,{id,label,run});
   add('dashboard','View CEO dashboard',props.onDashboard);add('desk','View CEO operations screen',props.onDashboard);add('board','Open Markdown task board',props.onBoard);
-  if(props.assistantConnected)add('assistant','Talk to assistant',props.onAssistant);
+  add('assistant',props.assistantConnected?'Talk to assistant':'Set up your assistant',props.onAssistant);
   add('archive','Take the lift to the archive floor',props.onArchive);
   if(props.onStyle)add('style','Open the architect drafting desk',props.onStyle);
   if(props.onWorklog)add('worklog','Open Worklog intake',props.onWorklog);
