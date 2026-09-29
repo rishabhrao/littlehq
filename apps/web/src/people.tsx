@@ -16,7 +16,7 @@ export function assignLooks(ids:string[]):Record<string,string>{
 }
 export function preloadPeople(){for(const name of PEOPLE)useGLTF.preload(`${asset}/${name}.glb`)}
 
-const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.35,.25,0))};
+const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),at:new THREE.Vector3(),offset:new THREE.Vector3(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.08,0,.03))};
 export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying'|'cheer'|'sip';
 export type Place={x:number;z:number;facing:number;pose:Pose};
 export function poseForStatus(status:string):Pose{return ({working:'typing',idle:'break',done:'finished',blocked:'stuck',waiting:'waiting'} as Record<string,Pose>)[status]||'still'}
@@ -50,7 +50,7 @@ function rigInfo(scene:THREE.Object3D):RigInfo{
 
 type Target={q:Map<string,THREE.Quaternion>;lift:number};
 const v=new THREE.Vector3();const axis=new THREE.Quaternion();
-function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride:number):Target{
+function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride:number,carry=false):Target{
  const q=new Map<string,THREE.Quaternion>();
  const aim=(name:string,x:number,y:number,z:number,twist=0)=>{const rest=info.rest.get(name);if(!rest?.dir)return;v.set(x,y,z).normalize();const result=new THREE.Quaternion().setFromUnitVectors(rest.dir,v);if(twist)result.premultiply(axis.setFromAxisAngle(v,twist));q.set(name,result)};
  const rot=(name:string,x:number,y=0,z=0)=>q.set(name,new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'YXZ')));
@@ -92,7 +92,7 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
    const sway=Math.sin(t*.9)*.02;
    rot('pelvis',0,0,sway);rot('spine_01',breathe,0,-sway);rot('neck_01',.05);rot('head',.02,Math.sin(t*.25)*.2);
    aim('upperarm_l',.14,-1,.02);aim('lowerarm_l',.06,-1,.1);aim('hand_l',.05,-1,.05);
-   if(pose==='carrying'){aim('upperarm_r',-.12,-1,.2);aim('lowerarm_r',.45,.2,1,-1.2);aim('hand_r',.5,.1,1,-1.2)}
+   if(pose==='carrying'){aim('upperarm_r',-.2,-1,.06);aim('lowerarm_r',-.12,-1,.16);aim('hand_r',-.1,-1,.12,-1.4)}
    else{aim('upperarm_r',-.14,-1,.02);aim('lowerarm_r',-.06,-1,.1);aim('hand_r',-.05,-1,.05)}
    both((s,x)=>{aim(`thigh_${x}`,.06*s,-1,0);aim(`calf_${x}`,.03*s,-1,-.02);aim(`foot_${x}`,.04*s,-.3,1)});
    break}
@@ -117,6 +117,7 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
    both((s,x)=>{const swing=Math.sin(phase+(s>0?0:Math.PI));const lift=Math.max(0,Math.cos(phase+(s>0?0:Math.PI)));
     aim(`thigh_${x}`,.06*s,-1,.42*swing);aim(`calf_${x}`,.03*s,-1,.42*swing-.55*lift);aim(`foot_${x}`,.04*s,-.25,1);
     aim(`upperarm_${x}`,.14*s,-1,-.32*swing);aim(`lowerarm_${x}`,.06*s,-1,-.32*swing+.28);aim(`hand_${x}`,.05*s,-1,-.3*swing+.25)});
+   if(carry){aim('upperarm_r',-.2,-1,.06);aim('lowerarm_r',-.12,-1,.16);aim('hand_r',-.1,-1,.12,-1.4)}
    break}
  }
  // Fill unspecified key bones so every pose blends over the same set.
@@ -144,7 +145,7 @@ function tuneMaterials(root:THREE.Object3D,seed=0){
   mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.raycast=()=>{};
   const name=(mesh.name+' '+(Array.isArray(mesh.material)?'':mesh.material.name)).toLowerCase();
   const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
-  mesh.material=materials.map(source=>{const material=(source as THREE.MeshStandardMaterial).clone();
+  mesh.material=materials.map(source=>{const base=source as THREE.MeshStandardMaterial;const material=new THREE.MeshPhysicalMaterial();THREE.MeshStandardMaterial.prototype.copy.call(material,base);
    const cutout=/eyebrow|eyelash|hair|short0|long0|bob0|braid|ponytail|afro/.test(name);
    material.transparent=false;material.depthWrite=true;material.alphaTest=cutout?.45:0;material.opacity=1;
    if(cutout)material.side=THREE.DoubleSide;
@@ -152,10 +153,24 @@ function tuneMaterials(root:THREE.Object3D,seed=0){
    if(hair)material.color.multiply(new THREE.Color(hairTints[Math.floor(seed*97)%hairTints.length]));
    if(clothing)material.color.multiply(new THREE.Color(clothTints[Math.floor(seed*131)%clothTints.length]));
    material.roughness=/body|skin/.test(name)?.52:cutout?.7:.82;material.metalness=0;material.envMapIntensity=.7;
+   // Realism: skin gets a soft warm sheen and a weak specular (no plastic shine); cloth gets fibre sheen;
+   // hair, brows and lashes use alpha-to-coverage so their cut-out edges are antialiased, not jagged.
+   if(/body|skin/.test(name)){material.sheen=.35;material.sheenRoughness=.6;material.sheenColor=new THREE.Color('#ffb59a');material.specularIntensity=.45;material.roughness=.5}
+   else if(clothing){material.sheen=.3;material.sheenRoughness=.9;material.sheenColor=material.color.clone().multiplyScalar(.6);material.specularIntensity=.2}
+   if(cutout){material.alphaToCoverage=true;material.alphaTest=.2;material.specularIntensity=.3}
+   if(/eye|low-poly/.test(name)&&!cutout){material.roughness=.25;material.clearcoat=.6;material.clearcoatRoughness=.1;material.envMapIntensity=.4}
    return material})[0];
  });
 }
 
+// A soft radial shadow under each person grounds them on the floor (shadow maps alone leave them floating).
+let contactTexture:THREE.Texture|null=null;
+function contactShadow(){
+ if(contactTexture)return contactTexture;
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=128;const context=canvas.getContext('2d')!;
+ const gradient=context.createRadialGradient(64,64,4,64,64,62);gradient.addColorStop(0,'rgba(0,0,0,.75)');gradient.addColorStop(.45,'rgba(0,0,0,.35)');gradient.addColorStop(1,'rgba(0,0,0,0)');
+ context.fillStyle=gradient;context.fillRect(0,0,128,128);contactTexture=new THREE.CanvasTexture(canvas);return contactTexture;
+}
 export type PersonProps={id:string;model:string;place:Place;route:(from:THREE.Vector3,to:Place)=>THREE.Vector3[];action?:string;onClick?:()=>void;reducedMotion:boolean;children?:ReactNode;label?:ReactNode;labelY?:number};
 
 export function Person({id,model,place,route,action,onClick,reducedMotion,label,labelY=2.12}:PersonProps){
@@ -196,19 +211,26 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
    const heading=Math.atan2(dx,dz);let turn=heading-s.facing;turn=Math.atan2(Math.sin(turn),Math.cos(turn));s.facing+=turn*Math.min(1,dt*9);walking=true;
   }else{let turn=place.facing-s.facing;turn=Math.atan2(Math.sin(turn),Math.cos(turn));s.facing+=turn*Math.min(1,dt*5)}
   const pose=walking?'walk':place.pose;
-  const target=poseTarget(info,pose,reducedMotion?0:clock.elapsedTime,seed,s.stride);
+  const target=poseTarget(info,pose,reducedMotion?0:clock.elapsedTime,seed,s.stride,place.pose==='carrying');
   const blend=s.current.size?1-Math.exp(-dt*(walking?12:5)):1;
   for(const [name,value] of target.q){const now=s.current.get(name);if(now)now.slerp(value,blend);else s.current.set(name,value.clone())}
   s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
   applyPose(bones,info,s.current);
   phone.visible=!walking&&place.pose==='break';cup.visible=place.pose==='sip';if(cup.visible&&cup.parent){cup.parent.getWorldQuaternion(folderAim.hand);cup.quaternion.copy(folderAim.hand.invert())}folder.visible=walking?place.pose==='carrying':place.pose==='carrying';
   // The hand bone holds the folder edge-on (it read as a stick). Turn its face toward whoever the person faces, tilted back like a held file.
-  if(folder.visible&&group.current&&folder.parent){group.current.getWorldQuaternion(folderAim.body);folder.parent.getWorldQuaternion(folderAim.hand);folder.quaternion.copy(folderAim.hand.invert()).multiply(folderAim.body).multiply(folderAim.tilt)}
+  // Carried like a real file: hanging beside the thigh, pinched at its top edge between thumb and fingers, face out.
+  if(folder.visible&&group.current&&folder.parent){
+   const hand=folder.parent;group.current.getWorldQuaternion(folderAim.body);hand.getWorldQuaternion(folderAim.hand);hand.getWorldPosition(folderAim.at);
+   const side=Math.sign(group.current.worldToLocal(folderAim.at.clone()).x)||-1;
+   folderAim.offset.set(side*.01,-.19,.085).applyQuaternion(folderAim.body);
+   hand.worldToLocal(folderAim.at.add(folderAim.offset));folder.position.copy(folderAim.at);
+   folder.quaternion.copy(folderAim.hand.invert()).multiply(folderAim.body).multiply(folderAim.tilt)}
   if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing;group.current.visible=camera.position.distanceTo(s.position)<24}
   if(lift.current)lift.current.position.y=s.lift;
  });
  return <group ref={group} userData={action?{action}:undefined} onClick={onClick?event=>{event.stopPropagation();onClick()}:undefined} onPointerOver={onClick?()=>{document.body.style.cursor='pointer'}:undefined} onPointerOut={onClick?()=>{document.body.style.cursor='auto'}:undefined}>
   <group ref={lift}><primitive object={figure}/></group>
+  <mesh position={[0,.012,0]} rotation={[-Math.PI/2,0,0]} renderOrder={1}><planeGeometry args={[1.1,1.1]}/><meshBasicMaterial map={contactShadow()} transparent depthWrite={false} opacity={.55} color="#000000"/></mesh>
   <mesh position={[0,seatedPoses.has(place.pose)?.7:.95,0]} scale={seatedPoses.has(place.pose)?[1,.72,1]:[1,1,1]} userData={action?{action}:undefined}><boxGeometry args={[.62,1.9,.5]}/><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false}/></mesh>
   {label&&<Billboard position={[0,labelY,0]} scale={.72}>{label}</Billboard>}
  </group>;

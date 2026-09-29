@@ -40,11 +40,11 @@ def find(fname, sub):
         print("MISSING", sub, fname)
     return p
 
-def shrink_images(limit=1024):
+def shrink_images(limit=2048):
     for image in bpy.data.images:
-        lim = limit if any(k in image.name.lower() for k in ("skin", "litsphere", "young", "middleage", "old")) else 512
+        lim = limit if any(k in image.name.lower() for k in ("skin", "litsphere", "young", "middleage", "old")) else 1024
         if "normal" in image.name.lower() or "bump" in image.name.lower() or "norm" in image.name.lower():
-            lim = 512
+            lim = 1024
         if image.size[0] > lim or image.size[1] > lim:
             limit_now = lim
             w, h = image.size
@@ -85,15 +85,21 @@ for (name, gender, age, weight, muscle, height, rc, skin, hair, brows, eyes, clo
                 bpy.context.view_layer.objects.active = obj
                 bpy.ops.object.select_all(action="DESELECT"); obj.select_set(True)
                 bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
-            # decimate dense clothing to keep the scene light
-            if len(obj.data.polygons) > 9000:
-                m = obj.modifiers.new("dec", "DECIMATE"); m.ratio = 9000 / len(obj.data.polygons)
+            # Smooth the body once (first in the stack, so the rig still deforms the result); keeps vertex groups.
+            if obj is xb or obj.name == "Human_x":
+                sub = obj.modifiers.new("sub", "SUBSURF"); sub.levels = 1; sub.render_levels = 1
+                bpy.context.view_layer.objects.active = obj
+                bpy.ops.object.modifier_move_to_index(modifier="sub", index=0)
+                bpy.ops.object.modifier_apply(modifier="sub")
+            # decimate only very dense clothing
+            if len(obj.data.polygons) > 20000:
+                m = obj.modifiers.new("dec", "DECIMATE"); m.ratio = 20000 / len(obj.data.polygons)
                 bpy.context.view_layer.objects.active = obj
                 bpy.ops.object.modifier_apply(modifier="dec")
-    shrink_images(1024)
+    shrink_images(2048)
     bpy.ops.object.select_all(action="SELECT")
     path = os.path.join(OUT, name + ".glb")
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_skins=True, export_animations=False,
-                              export_image_format="JPEG", export_image_quality=76, export_yup=True, export_apply=False)
+                              export_image_format="JPEG", export_image_quality=88, export_yup=True, export_apply=False)
     tris = sum(len(o.data.polygons) for o in keep if o.type == "MESH")
     print("WROTE", path, os.path.getsize(path), "faces", tris, [o.name for o in keep])
