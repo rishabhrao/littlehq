@@ -5,6 +5,7 @@ mod appearance;
 mod assignments;
 mod board;
 mod herdr;
+mod insight;
 mod ledger;
 mod staff;
 mod store;
@@ -37,10 +38,12 @@ struct Args {
     /// Send a planned Markdown task to an idle or finished agent pane.
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
     /// Submit a bounded office appearance proposal from a visible Herdr pane.
+    /// Add a planned card to a world's Markdown board (used by the board clerk and other agents on request)
+    AddTask {#[arg(long)] world:String,#[arg(long)] title:String,#[arg(long,default_value="")] notes:String,#[arg(long)] priority:Option<String>,#[arg(long)] group:Option<String>},
     AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String,#[arg(long)] wall_art:Option<PathBuf>,#[arg(long="room")] rooms:Vec<String>,#[arg(long="room-style")] room_styles:Vec<String>,#[arg(long="look")] looks:Vec<String>},
 }
 #[derive(Clone)]
-struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>,chrome:Arc<chrome::Relay>}
+struct App {port:u16,store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>,chrome:Arc<chrome::Relay>}
 struct ApiError(anyhow::Error);
 impl<E:Into<anyhow::Error>> From<E> for ApiError {fn from(e:E)->Self{Self(e.into())}}
 impl IntoResponse for ApiError {fn into_response(self)->Response{(StatusCode::BAD_REQUEST,Json(json!({"error":self.0.to_string()}))).into_response()}}
@@ -83,6 +86,12 @@ async fn main()->anyhow::Result<()> {
                 let result=result?;
                 println!("{}",serde_json::to_string(&result)?);
             },
+            CliCommand::AddTask{world,title,notes,priority,group}=>{
+                store.world(&world)?;
+                let task=board::Boards::new().add_with_details(&store,&world,&title,&notes,group.as_deref(),priority.as_deref())?;
+                let _=activity::record(&store,&world,"board",&format!("Card #{} added by an agent: {}",task.id,task.title));
+                println!("{}",serde_json::to_string(&task)?);
+            },
             CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view,wall_art,rooms,room_styles,looks}=>{
                 // --room-style <workspace-id>=<rug>[:decor,decor]   --look <terminal-id>=<person>
                 let room_styles=room_styles.into_iter().map(|entry|{let (workspace,rest)=entry.split_once('=').ok_or_else(||anyhow::anyhow!("Use --room-style <workspace-id>=<rug>[:decor,...]"))?;let (rug,decor)=rest.split_once(':').unwrap_or((rest,""));Ok(appearance::RoomStyle{workspace:workspace.into(),rug:rug.into(),decor:decor.split(',').filter(|item|!item.is_empty()).map(str::to_owned).collect()})}).collect::<anyhow::Result<Vec<_>>>()?;
@@ -102,7 +111,7 @@ async fn main()->anyhow::Result<()> {
     let origin=format!("http://127.0.0.1:{}",args.port);
     let assistant=Arc::new(assistant::Assistant::new(&store)?);
     let updates=Arc::new(updates::Updates::new(&store));
-    let app=App {store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr,shutdown,chrome:Arc::new(chrome::Relay::default())};
+    let app=App {port:args.port,store,boards:Arc::new(board::Boards::new()),assistant,updates,agent_action_lock:Arc::new(tokio::sync::Mutex::new(())),token,origin:origin.clone(),worklog:worklog::Worklog::new(),herdr,shutdown,chrome:Arc::new(chrome::Relay::default())};
     let api=Router::new()
         .route("/worlds",get(worlds).post(create_world))
         .route("/worlds/warnings",get(world_warnings))
@@ -146,6 +155,10 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/attention/{item}/reply",axum::routing::post(reply_attention))
         .route("/worlds/{id}/panes/{pane}/gist",get(pane_gist))
+        .route("/usage/limits",get(plan_limits))
+        .route("/worlds/{id}/tokens",get(world_tokens))
+        .route("/worlds/{id}/services",get(world_services))
+        .route("/search",get(search_terminals))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/board/paths",get(board_paths))
         .route("/worlds/{id}/groups",axum::routing::post(add_group))
@@ -369,12 +382,20 @@ async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&Attenti
 }
 #[derive(Deserialize)]struct AttentionUpdate{state:String,#[serde(default)]note:Option<String>}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}
+async fn plan_limits()->ApiResult<Value>{Ok(Json(insight::plan_limits().await))}
+async fn world_tokens(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(insight::world_tokens(&snapshot)))}
+async fn world_services(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(json!(insight::services(&snapshot,app.port).await?)))}
+#[derive(Deserialize)]struct SearchQuery{q:String}
+async fn search_terminals(State(app):State<App>,axum::extract::Query(query):axum::extract::Query<SearchQuery>)->ApiResult<Value>{
+    let worlds:Vec<(String,String,String)>=app.store.worlds()?.into_iter().map(|world|(world.id,world.name,world.session)).collect();
+    Ok(Json(json!(insight::search(&app.herdr,&worlds,&query.q).await?)))
+}
 // Read-only gist of a pane's latest output for the in-world status card; never sends input.
 async fn pane_gist(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<Value>{
     let world=app.store.world(&id)?;
     let text=app.herdr.text(Some(&world.session),&["pane","read",&pane,"--source","recent","--lines","60"]).await?;
     let (message,activity)=herdr::pane_gist(&text);
-    Ok(Json(json!({"message":message,"activity":activity})))
+    Ok(Json(json!({"message":message,"activity":activity,"tool":herdr::pane_tool(&text)})))
 }
 #[derive(Deserialize)]struct AttentionReply{text:String}
 // Owner-clicked answer at the door: send it to the worker's live pane as a visible prompt, then resolve with the same text.

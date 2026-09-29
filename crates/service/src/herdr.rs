@@ -43,6 +43,21 @@ impl Herdr {
 
 // The last thing an agent said, for the card above its head. Claude-style panes mark messages with "⏺";
 // otherwise fall back to the last plain lines. Input boxes, status bars and hook lines are skipped.
+// What the agent is doing right now, from the newest tool line Claude Code prints ("⏺ Read(...)", "Ran 3 shell
+// commands", "Web Search(...)"), so the office can act it out. None when nothing recognisable is recent.
+pub fn pane_tool(text:&str)->Option<&'static str>{
+    for line in text.lines().rev().take(60){
+        let t=line.trim().trim_start_matches('⏺').trim();let lower=t.to_lowercase();
+        if lower.starts_with("web search")||lower.starts_with("fetch(")||lower.starts_with("webfetch")||lower.starts_with("searched the web"){return Some("web")}
+        if ["update(","write(","edit(","multiedit(","notebookedit("].iter().any(|p|lower.starts_with(p))||lower.starts_with("updated ")||lower.starts_with("wrote "){return Some("editing")}
+        if lower.starts_with("bash(")||lower.starts_with("ran ")||lower.starts_with("running "){
+            let busy=["test","build","check","cargo","pytest","jest","vitest","make","tsc","lint","compile"].iter().any(|word|lower.contains(word));
+            return Some(if busy{"testing"}else{"shell"})
+        }
+        if ["read(","search(","grep(","glob(","list(","ls("].iter().any(|p|lower.starts_with(p))||lower.starts_with("read ")||lower.starts_with("searched ")||lower.starts_with("listed "){return Some("reading")}
+    }
+    None
+}
 pub fn pane_gist(text:&str)->(String,Option<String>){
     let chrome=|line:&str|{let t=line.trim();t.is_empty()||t.starts_with('─')||t.starts_with('❯')||t.starts_with("⏵")||t.starts_with("⎿")||t.contains("bypass permissions")||t.contains(" │ ")||t.starts_with('>')};
     let lines:Vec<&str>=text.lines().collect();
@@ -82,6 +97,11 @@ fn with_pane_display_fields(mut snapshot:Value)->Value{
         let (message,activity)=pane_gist("⏺ Reading files\n  Ran 2 commands\n⏺ Fixed the bug in store.rs.\n  Tests pass.\n  ⎿  Stop says: done\n✻ Cooked for 4s\n────\n❯ \n────\n  repo │ main\n");
         assert_eq!(message,"Fixed the bug in store.rs. Tests pass.");assert!(activity.is_none());
         assert_eq!(pane_gist("$ cargo test\nok\nall good\n").0,"$ cargo test ok all good");
+        assert_eq!(pane_tool("⏺ Read(src/main.rs)\n  ⎿ 40 lines\n"),Some("reading"));
+        assert_eq!(pane_tool("⏺ Read(a)\n⏺ Update(src/a.rs)\n"),Some("editing"));
+        assert_eq!(pane_tool("⏺ Bash(cargo test -p x)\n"),Some("testing"));
+        assert_eq!(pane_tool("⏺ Web Search(\"three.js\")\n"),Some("web"));
+        assert_eq!(pane_tool("plain output\n"),None);
         let (said,doing)=pane_gist("⏺ Working\n✽ Thinking… (21s)\n");assert_eq!(said,"Working");assert_eq!(doing.as_deref(),Some("✽ Thinking… (21s)"));assert_eq!(joined["panes"][0]["label"],"Implementation");assert_eq!(joined["panes"][0]["title"],"Working");
         assert!(joined["panes"][1].get("agent").is_none());
     }
