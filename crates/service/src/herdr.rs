@@ -29,6 +29,11 @@ impl Herdr {
         anyhow::ensure!(output.status.success(), "Herdr: {}", String::from_utf8_lossy(&output.stderr).chars().take(1200).collect::<String>());
         Ok(())
     }
+    pub async fn text(&self, session: Option<&str>, args: &[&str]) -> Result<String> {
+        let output=tokio::time::timeout(Duration::from_secs(8), self.command(session).args(args).stdin(Stdio::null()).output()).await.context("Herdr command timed out")??;
+        anyhow::ensure!(output.status.success(), "Herdr: {}", String::from_utf8_lossy(&output.stderr).chars().take(1200).collect::<String>());
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
     pub async fn snapshot(&self, session:&str)->Result<Value> {
         let output=self.json(Some(session), &["api","snapshot"]).await?;
         let snapshot=output.get("result").and_then(|r|r.get("snapshot")).cloned().context("Herdr snapshot missing")?;
@@ -36,6 +41,20 @@ impl Herdr {
     }
 }
 
+// The last thing an agent said, for the card above its head. Claude-style panes mark messages with "⏺";
+// otherwise fall back to the last plain lines. Input boxes, status bars and hook lines are skipped.
+pub fn pane_gist(text:&str)->(String,Option<String>){
+    let chrome=|line:&str|{let t=line.trim();t.is_empty()||t.starts_with('─')||t.starts_with('❯')||t.starts_with("⏵")||t.starts_with("⎿")||t.contains("bypass permissions")||t.contains(" │ ")||t.starts_with('>')};
+    let lines:Vec<&str>=text.lines().collect();
+    let activity=lines.iter().rev().take(12).map(|line|line.trim()).find(|t|t.chars().next().is_some_and(|c|"✽✻✶✢·*".contains(c))&&t.contains('…')).map(|t|t.chars().take(80).collect());
+    let message=match lines.iter().rposition(|line|line.trim_start().starts_with('⏺')){
+        Some(start)=>lines[start..].iter().take_while(|line|!line.trim_start().starts_with("⎿")&&!line.trim_start().starts_with('✻')&&!line.trim_start().starts_with('─')).map(|line|line.trim().trim_start_matches('⏺').trim()).filter(|t|!t.is_empty()&&!(t.chars().next().is_some_and(|c|"✽✻✶✢·*".contains(c))&&t.contains('…'))).collect::<Vec<_>>().join(" "),
+        None=>{let kept:Vec<&str>=lines.iter().map(|line|line.trim()).filter(|t|!chrome(t)).collect();kept[kept.len().saturating_sub(3)..].join(" ")}
+    };
+    // Many owners ask agents for a closing recap; the card only needs the answer before it.
+    let message=message.split(" Recap ").next().unwrap_or_default().trim().to_owned();
+    (message.chars().take(280).collect(),activity)
+}
 fn with_pane_display_fields(mut snapshot:Value)->Value{
     let agents:HashMap<String,String>=snapshot["agents"].as_array().into_iter().flatten().filter_map(|agent|Some((agent["pane_id"].as_str()?.to_owned(),agent["agent"].as_str()?.to_owned()))).collect();
     let names:HashMap<String,String>=snapshot["agents"].as_array().into_iter().flatten().filter_map(|agent|Some((agent["pane_id"].as_str()?.to_owned(),agent["name"].as_str()?.to_owned()))).collect();
@@ -59,7 +78,11 @@ fn with_pane_display_fields(mut snapshot:Value)->Value{
     #[test]fn joins_real_herdr_agent_and_tab_rows_into_pane_display_fields(){
         let snapshot=json!({"agents":[{"pane_id":"w1:p1","agent":"codex"}],"tabs":[{"tab_id":"w1:t1","label":"Implementation"}],"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","terminal_title_stripped":"Working","agent_status":"working"},{"pane_id":"w1:p2","tab_id":"w1:t1","terminal_title_stripped":"Shell","agent_status":"idle"}]});
         let joined=with_pane_display_fields(snapshot);
-        assert_eq!(joined["panes"][0]["agent"],"codex");assert_eq!(joined["panes"][0]["label"],"Implementation");assert_eq!(joined["panes"][0]["title"],"Working");
+        assert_eq!(joined["panes"][0]["agent"],"codex");
+        let (message,activity)=pane_gist("⏺ Reading files\n  Ran 2 commands\n⏺ Fixed the bug in store.rs.\n  Tests pass.\n  ⎿  Stop says: done\n✻ Cooked for 4s\n────\n❯ \n────\n  repo │ main\n");
+        assert_eq!(message,"Fixed the bug in store.rs. Tests pass.");assert!(activity.is_none());
+        assert_eq!(pane_gist("$ cargo test\nok\nall good\n").0,"$ cargo test ok all good");
+        let (said,doing)=pane_gist("⏺ Working\n✽ Thinking… (21s)\n");assert_eq!(said,"Working");assert_eq!(doing.as_deref(),Some("✽ Thinking… (21s)"));assert_eq!(joined["panes"][0]["label"],"Implementation");assert_eq!(joined["panes"][0]["title"],"Working");
         assert!(joined["panes"][1].get("agent").is_none());
     }
 }

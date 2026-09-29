@@ -142,6 +142,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/{item}/artifacts/{index}/image",get(attention_artifact_image))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
         .route("/worlds/{id}/attention/{item}/reply",axum::routing::post(reply_attention))
+        .route("/worlds/{id}/panes/{pane}/gist",get(pane_gist))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/board/paths",get(board_paths))
         .route("/worlds/{id}/groups",axum::routing::post(add_group))
@@ -185,6 +186,8 @@ async fn main()->anyhow::Result<()> {
     let router=Router::new().nest("/api",api)
         .route("/health",get(move||{let fingerprint=fingerprint.clone();async move{Json(json!({"app":"littlehq","version":env!("CARGO_PKG_VERSION"),"binary_fingerprint":fingerprint}))}}))
         .fallback_service(ServeDir::new(&args.web_dir).not_found_service(ServeFile::new(args.web_dir.join("index.html"))))
+        // The desktop WebView otherwise keeps an old index.html and shows a stale UI after an update.
+        .layer(tower_http::set_header::SetResponseHeaderLayer::if_not_present(axum::http::header::CACHE_CONTROL,axum::http::HeaderValue::from_static("no-cache")))
         .layer(cors).with_state(app.clone());
     tokio::spawn(observe_worlds(app));
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,args.port)).await?;
@@ -363,6 +366,13 @@ async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&Attenti
 }
 #[derive(Deserialize)]struct AttentionUpdate{state:String,#[serde(default)]note:Option<String>}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}
+// Read-only gist of a pane's latest output for the in-world status card; never sends input.
+async fn pane_gist(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<Value>{
+    let world=app.store.world(&id)?;
+    let text=app.herdr.text(Some(&world.session),&["pane","read",&pane,"--source","recent","--lines","60"]).await?;
+    let (message,activity)=herdr::pane_gist(&text);
+    Ok(Json(json!({"message":message,"activity":activity})))
+}
 #[derive(Deserialize)]struct AttentionReply{text:String}
 // Owner-clicked answer at the door: send it to the worker's live pane as a visible prompt, then resolve with the same text.
 // A working agent is never interrupted, and a failed send leaves the item open.

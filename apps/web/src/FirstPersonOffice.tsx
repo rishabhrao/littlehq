@@ -3,7 +3,7 @@ import {Canvas,useFrame,useThree} from '@react-three/fiber';
 import {Environment,RoundedBox,Text,useGLTF,useProgress,useTexture} from '@react-three/drei';
 import * as THREE from 'three';
 import {Terminal as XTerm} from '@xterm/xterm';
-import {decodeFrame,terminalSocket,token,type AppearanceStyle,type Attention,type Pane} from './api';
+import {api,decodeFrame,terminalSocket,token,type AppearanceStyle,type Attention,type Pane} from './api';
 import type {OfficeProps} from './sceneTypes';
 import {INNER_X,OUTER_X,attentionVisits,deskPoint,deskAngle,deskZ,doorSlot,entranceSlot,layoutOffice,livePreviewSet,seatFor,walkable,zoneAt,type OfficeLayout,type RoomLayout} from './officeLayout';
 import {PEOPLE,Person,assignLooks,poseForStatus,preloadPeople,type Place} from './people';
@@ -289,7 +289,9 @@ const reticleUv={x:.5,y:.5};
 type TauriInternals={invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
 const tauri=()=>(window as unknown as {__TAURI_INTERNALS__?:TauriInternals}).__TAURI_INTERNALS__;
 const nativeLook={on:false};
-async function setNativeLook(on:boolean){const api=tauri();if(!api)return false;try{await api.invoke('plugin:window|set_cursor_grab',{label:'main',value:on});await api.invoke('plugin:window|set_cursor_visible',{label:'main',value:!on});nativeLook.on=on;const canvas=document.querySelector('.fpv-scene canvas') as HTMLElement|null;if(canvas)canvas.style.pointerEvents=on?'none':'';return true}catch{return false}}
+// Look mode the owner chose: a modal pauses it, closing the modal restores it; only Esc or leaving the window turns it off.
+const lookWanted={on:false};
+async function setNativeLook(on:boolean){const api=tauri();if(!api)return false;try{await api.invoke('plugin:window|set_cursor_grab',{label:'main',value:on});await api.invoke('plugin:window|set_cursor_visible',{label:'main',value:!on});nativeLook.on=on;if(on)lookWanted.on=true;const canvas=document.querySelector('.fpv-scene canvas') as HTMLElement|null;if(canvas)canvas.style.pointerEvents=on?'none':'';return true}catch{return false}}
 function chromeInput(event:Record<string,unknown>){return fetch('/api/chrome/input',{method:'POST',headers:{Authorization:`Bearer ${token()}`,'Content-Type':'application/json'},body:JSON.stringify(event)}).then(response=>response.json()).then(result=>Boolean(result.queued)).catch(()=>false)}
 const macKeys:Record<string,number>={a:0,s:1,d:2,f:3,h:4,g:5,z:6,x:7,c:8,v:9,b:11,q:12,w:13,e:14,r:15,y:16,t:17,'1':18,'2':19,'3':20,'4':21,'6':22,'5':23,'=':24,'9':25,'7':26,'-':27,'8':28,'0':29,']':30,o:31,u:32,'[':33,i:34,p:35,l:37,j:38,"'":39,k:40,';':41,'\\':42,',':43,'/':44,n:45,m:46,'.':47};
 const specialKeys:Record<string,number>={Enter:36,Backspace:51,Tab:48,Delete:117,ArrowLeft:123,ArrowRight:124,ArrowDown:125,ArrowUp:126,Home:115,End:119,PageUp:116,PageDown:121};
@@ -490,11 +492,11 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
   tween.current={from:camera.position.clone(),to:position,fromYaw:yaw.current,toYaw:yaw.current+turn,fromPitch:pitch.current,toPitch:nextPitch,start:performance.now(),duration:reducedMotion?0:Math.min(650,260+camera.position.distanceTo(position)*90),then};
  },[camera,reducedMotion]);
  useEffect(()=>{
-  const lock=()=>onLock(document.pointerLockElement===gl.domElement||nativeLook.on);
+  const lock=()=>{const on=document.pointerLockElement===gl.domElement||nativeLook.on;if(on)lookWanted.on=true;else if(active)lookWanted.on=false;onLock(on)};
   // While the app holds the cursor, a click uses whatever the crosshair names (like E).
   const lockedClick=(event:MouseEvent)=>{if(nativeLook.on&&event.button===0&&active&&near.current){event.preventDefault();near.current.run()}};
   window.addEventListener('mousedown',lockedClick);
-  const releaseNative=(event:KeyboardEvent)=>{if(event.key==='Escape'&&nativeLook.on)setNativeLook(false).then(()=>onLock(false))};
+  const releaseNative=(event:KeyboardEvent)=>{if(event.key==='Escape'){lookWanted.on=false;if(nativeLook.on)setNativeLook(false).then(()=>onLock(false))}};
   document.addEventListener('keydown',releaseNative);
   let lastX=0,lastY=0;
   const move=(event:MouseEvent)=>{
@@ -518,8 +520,13 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
   document.addEventListener('pointerlockchange',lock);document.addEventListener('pointermove',move);document.addEventListener('keydown',down);document.addEventListener('keyup',up);window.addEventListener('blur',blur);gl.domElement.addEventListener('pointerdown',pointerDown);window.addEventListener('pointerup',pointerUp);
   return()=>{document.removeEventListener('pointerlockchange',lock);document.removeEventListener('keydown',releaseNative);window.removeEventListener('mousedown',lockedClick);document.removeEventListener('pointermove',move);document.removeEventListener('keydown',down);document.removeEventListener('keyup',up);window.removeEventListener('blur',blur);gl.domElement.removeEventListener('pointerdown',pointerDown);window.removeEventListener('pointerup',pointerUp)};
  },[active,gl.domElement,onLock,layout,travel]);
- useEffect(()=>{if(!active&&document.pointerLockElement===gl.domElement)document.exitPointerLock();if(!active&&nativeLook.on)setNativeLook(false).then(()=>onLock(false))},[active,gl.domElement,onLock]);
- useEffect(()=>{const blur=()=>{if(nativeLook.on)setNativeLook(false).then(()=>onLock(false))};window.addEventListener('blur',blur);return()=>window.removeEventListener('blur',blur)},[onLock]);
+ useEffect(()=>{
+  if(!active){if(document.pointerLockElement===gl.domElement)document.exitPointerLock();if(nativeLook.on)setNativeLook(false).then(()=>onLock(false));return}
+  if(!lookWanted.on||nativeLook.on||document.pointerLockElement===gl.domElement)return;
+  // The click that closed the modal still counts as a user gesture, so the browser allows re-locking right away.
+  if(tauri())setNativeLook(true).then(ok=>{if(ok)onLock(true)});else{try{const result=gl.domElement.requestPointerLock() as unknown as Promise<void>|undefined;result?.catch?.(()=>{})}catch{/* next click locks */}}
+ },[active,gl.domElement,onLock]);
+ useEffect(()=>{const blur=()=>{lookWanted.on=false;if(nativeLook.on)setNativeLook(false).then(()=>onLock(false))};window.addEventListener('blur',blur);return()=>window.removeEventListener('blur',blur)},[onLock]);
  useEffect(()=>()=>{if(document.pointerLockElement===gl.domElement)document.exitPointerLock()},[gl.domElement]);
  // Returning from a work surface walks the camera back to where the owner stood before the monitor zoom.
  useEffect(()=>{if(active&&home.current){const back=home.current;home.current=null;travel(back.position,back.yaw,back.pitch)}},[active,travel]);
@@ -566,6 +573,28 @@ function routeThrough(layout:OfficeLayout){
   return points;
  };
 }
+// Progressive detail above each seated worker: a name/state tag from across the room, and up close the task
+// title plus the last thing the agent said (read-only pane gist), so a glance rarely needs the real terminal.
+function PersonCard({world,pane,seat,stale}:{world:string;pane:Pane;seat:{x:number;z:number};stale:boolean}){
+ const {camera}=useThree();const [range,setRange]=useState<'hidden'|'tag'|'card'>('hidden');const current=useRef(range);
+ const [gist,setGist]=useState<{message:string;activity:string|null}|null>(null);
+ useFrame(()=>{const distance=Math.hypot(camera.position.x-seat.x,camera.position.z-seat.z);const next=distance<5.2?'card':distance<14?'tag':'hidden';if(next!==current.current){current.current=next;setRange(next)}});
+ useEffect(()=>{if(range!=='card'||stale)return;let live=true;const load=()=>api<{message:string;activity:string|null}>(`/worlds/${world}/panes/${encodeURIComponent(pane.pane_id)}/gist`).then(value=>{if(live)setGist(value)}).catch(()=>{});load();const timer=setInterval(load,8000);return()=>{live=false;clearInterval(timer)}},[range,stale,world,pane.pane_id]);
+ if(range==='hidden')return null;
+ const tone=stale?statusColor.unknown:statusColor[pane.agent_status]||statusColor.unknown;
+ const name=(pane.name||pane.agent||'agent').toUpperCase();const state=stale?'LAST SEEN':(statusWords[pane.agent_status]||pane.agent_status.toUpperCase());
+ const task=(pane.title||pane.label||'').slice(0,60);
+ if(range==='tag')return <group><mesh position={[0,0,-.01]}><planeGeometry args={[1.1,.2]}/><meshBasicMaterial color="#141c1d" transparent opacity={.78}/></mesh><Text position={[0,0,0]} fontSize={.07} color={tone}>{`${name} · ${state}`}</Text></group>;
+ const said=gist?.message?gist.message.slice(0,170)+(gist.message.length>170?'…':''):stale?'Herdr is disconnected; showing the last observation.':'Reading the pane…';
+ return <group>
+  <mesh position={[0,-.12,-.01]}><planeGeometry args={[1.7,.78]}/><meshBasicMaterial color="#141c1d" transparent opacity={.9}/></mesh>
+  <mesh position={[0,.26,-.005]}><planeGeometry args={[1.7,.025]}/><meshBasicMaterial color={tone}/></mesh>
+  <Text position={[-.78,.17,0]} anchorX="left" fontSize={.075} color={tone}>{`${name} · ${state}`}</Text>
+  {task&&<Text position={[-.78,.06,0]} anchorX="left" fontSize={.058} maxWidth={1.56} color="#e9dfc6">{task}</Text>}
+  <Text position={[-.78,-.03,0]} anchorX="left" anchorY="top" fontSize={.052} maxWidth={1.56} lineHeight={1.3} color="#cfd9d3">{said}</Text>
+  {gist?.activity&&<Text position={[-.78,-.45,0]} anchorX="left" fontSize={.048} color="#9fc4b0">{gist.activity}</Text>}
+ </group>;
+}
 function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
  return <group>
   <mesh position={[0,0,-.01]}><planeGeometry args={[1.25,.34]}/><meshBasicMaterial color={parked?'#2c3d42':'#3a2a1e'} transparent opacity={.86}/></mesh>
@@ -605,7 +634,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
   <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
   {rooms.map(room=><Department key={room.workspace.workspace_id} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
-  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
+  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:assistantItem?'carrying':'standing'}} route={route} reducedMotion={reducedMotion} action={assistantItem?`visit:${assistantItem.id}`:'assistant'} onClick={assistantItem?()=>props.onAttention(assistantItem):props.onAssistant} labelY={2.0} label={assistantItem?<VisitLabel item={assistantItem} parked={false}/>:<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
   {sound&&!props.stale&&<SoundListener sound={sound} layout={layout}/>}
