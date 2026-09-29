@@ -17,7 +17,7 @@ export function assignLooks(ids:string[]):Record<string,string>{
 export function preloadPeople(){for(const name of PEOPLE)useGLTF.preload(`${asset}/${name}.glb`)}
 
 const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),at:new THREE.Vector3(),offset:new THREE.Vector3(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.08,0,.03)),read:new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.05,0,0))};
-export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying'|'cheer'|'sip'|'reading'|'leanback';
+export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying'|'cheer'|'sip'|'reading'|'leanback'|'box';
 export type Place={x:number;z:number;facing:number;pose:Pose};
 export function poseForStatus(status:string):Pose{return ({working:'typing',idle:'break',done:'finished',blocked:'stuck',waiting:'waiting'} as Record<string,Pose>)[status]||'still'}
 const seatedPoses=new Set<Pose>(['typing','break','finished','stuck','waiting','still','reading','leanback']);
@@ -50,7 +50,7 @@ function rigInfo(scene:THREE.Object3D):RigInfo{
 
 type Target={q:Map<string,THREE.Quaternion>;lift:number};
 const v=new THREE.Vector3();const axis=new THREE.Quaternion();
-function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride:number,carry=false):Target{
+function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride:number,carry=false,boxed=false):Target{
  const q=new Map<string,THREE.Quaternion>();
  const aim=(name:string,x:number,y:number,z:number,twist=0)=>{const rest=info.rest.get(name);if(!rest?.dir)return;v.set(x,y,z).normalize();const result=new THREE.Quaternion().setFromUnitVectors(rest.dir,v);if(twist)result.premultiply(axis.setFromAxisAngle(v,twist));q.set(name,result)};
  const rot=(name:string,x:number,y=0,z=0)=>q.set(name,new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'YXZ')));
@@ -107,6 +107,12 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
    rot('spine_01',-.22+breathe);rot('spine_02',-.2);rot('spine_03',-.1);rot('neck_01',-.08);rot('head',-.1,Math.sin(t*.3)*.15);
    both((s,x)=>{aim(`upperarm_${x}`,.75*s,.6,-.1);aim(`lowerarm_${x}`,-.7*s,.45,-.55);aim(`hand_${x}`,-.6*s,.1,-.8)});
    break}
+  case 'box':{
+   // Leaving the office: a cardboard box of desk things held in front with both hands.
+   rot('spine_01',-.05+breathe);rot('neck_01',.12);rot('head',.18);
+   both((s,x)=>{aim(`upperarm_${x}`,.2*s,-.85,.45);aim(`lowerarm_${x}`,-.25*s,-.15,1,-.4*s);aim(`hand_${x}`,-.35*s,-.1,1,-.4*s)});
+   both((s,x)=>{aim(`thigh_${x}`,.06*s,-1,0);aim(`calf_${x}`,.03*s,-1,-.02);aim(`foot_${x}`,.04*s,-.3,1)});
+   break}
   case 'cheer':{
    // A short celebration when a turn finishes: both arms up with a little bounce.
    const bounce=Math.abs(Math.sin(t*6))*.06;
@@ -129,6 +135,7 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
     aim(`thigh_${x}`,.06*s,-1,.42*swing);aim(`calf_${x}`,.03*s,-1,.42*swing-.55*lift);aim(`foot_${x}`,.04*s,-.25,1);
     aim(`upperarm_${x}`,.14*s,-1,-.32*swing);aim(`lowerarm_${x}`,.06*s,-1,-.32*swing+.28);aim(`hand_${x}`,.05*s,-1,-.3*swing+.25)});
    if(carry){aim('upperarm_r',-.2,-1,.06);aim('lowerarm_r',-.12,-1,.16);aim('hand_r',-.1,-1,.12,-1.4)}
+   if(boxed)both((s,x)=>{aim(`upperarm_${x}`,.2*s,-.85,.45);aim(`lowerarm_${x}`,-.25*s,-.15,1,-.4*s);aim(`hand_${x}`,-.35*s,-.1,1,-.4*s)});
    break}
  }
  // Fill unspecified key bones so every pose blends over the same set.
@@ -222,7 +229,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
    const heading=Math.atan2(dx,dz);let turn=heading-s.facing;turn=Math.atan2(Math.sin(turn),Math.cos(turn));s.facing+=turn*Math.min(1,dt*9);walking=true;
   }else{let turn=place.facing-s.facing;turn=Math.atan2(Math.sin(turn),Math.cos(turn));s.facing+=turn*Math.min(1,dt*5)}
   const pose=walking?'walk':place.pose;
-  const target=poseTarget(info,pose,reducedMotion?0:clock.elapsedTime,seed,s.stride,place.pose==='carrying');
+  const target=poseTarget(info,pose,reducedMotion?0:clock.elapsedTime,seed,s.stride,place.pose==='carrying',place.pose==='box');
   const blend=s.current.size?1-Math.exp(-dt*(walking?12:5)):1;
   for(const [name,value] of target.q){const now=s.current.get(name);if(now)now.slerp(value,blend);else s.current.set(name,value.clone())}
   s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
@@ -245,6 +252,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
  });
  return <group ref={group} userData={action?{action}:undefined} onClick={onClick?event=>{event.stopPropagation();onClick()}:undefined} onPointerOver={onClick?()=>{document.body.style.cursor='pointer'}:undefined} onPointerOut={onClick?()=>{document.body.style.cursor='auto'}:undefined}>
   <group ref={lift}><primitive object={figure}/></group>
+  {place.pose==='box'&&<group position={[0,1.02,.36]}><mesh castShadow><boxGeometry args={[.46,.28,.34]}/><meshStandardMaterial color="#b98a55" roughness={.9}/></mesh><mesh position={[.12,.2,-.04]}><sphereGeometry args={[.1,10,8]}/><meshStandardMaterial color="#4f7a45" roughness={.8}/></mesh><mesh position={[-.1,.18,.02]} rotation={[0,0,.2]}><boxGeometry args={[.12,.16,.02]}/><meshStandardMaterial color="#2f2a24"/></mesh><mesh position={[-.02,.16,-.08]}><cylinderGeometry args={[.04,.035,.09,10]}/><meshStandardMaterial color="#f3efe6"/></mesh></group>}
   <mesh position={[0,.012,0]} rotation={[-Math.PI/2,0,0]} renderOrder={1}><planeGeometry args={[1.1,1.1]}/><meshBasicMaterial map={contactShadow()} transparent depthWrite={false} opacity={.55} color="#000000"/></mesh>
   <mesh position={[0,seatedPoses.has(place.pose)?.7:.95,0]} scale={seatedPoses.has(place.pose)?[1,.72,1]:[1,1,1]} userData={action?{action}:undefined}><boxGeometry args={[.62,1.9,.5]}/><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false}/></mesh>
   {label&&<Billboard position={[0,labelY,0]} scale={.72}>{label}</Billboard>}

@@ -39,4 +39,8 @@ export type OfficeProps={
  assistantBinding?:{session:string;pane:string;terminal:string}|null;
  onTeamUpdate?:(workspace:string,pane:Pane)=>void;
  onHandWork?:(workspace:string)=>void;
+ floors?:{id:string;name:string;session:string;pending:number}[];
+ onFloor?:(id:string)=>void;
+ owner?:{name:string;person:string}|null;
+ onClerk?:()=>void;
 };

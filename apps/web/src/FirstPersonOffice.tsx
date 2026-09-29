@@ -20,6 +20,15 @@ const moods:Record<AppearanceStyle['palette'],{wall:string;ceiling:string;light:
  sunset:{wall:'#f6e3d2',ceiling:'#e0d1c1',light:'#ffd9b0',sun:1.35,ambient:.44,exposure:1.06,sky:.5,lamp:3},
  midnight:{wall:'#c3ccd4',ceiling:'#a2abb1',light:'#ffe2b8',sun:.35,ambient:.26,exposure:.95,sky:.18,lamp:4.5},
 };
+// The office keeps the Mac's time of day: dim sky and warmer, brighter lamps at night; golden light at dawn and dusk.
+function dayPhase(){const hour=new Date().getHours()+new Date().getMinutes()/60;return hour<5.5||hour>=20.5?'night':hour<8||hour>=17.5?'golden':'day'}
+function timeOfDay<T extends {light:string;sun:number;ambient:number;exposure:number;sky:number;lamp:number}>(base:T):T{
+ const phase=dayPhase();
+ if(phase==='night')return {...base,sky:base.sky*.3,sun:base.sun*.12,ambient:base.ambient*.8,lamp:base.lamp*1.35,light:'#ffd9a8',exposure:base.exposure*.97};
+ if(phase==='golden')return {...base,sky:base.sky*.75,sun:base.sun*.6,lamp:base.lamp*1.1,light:'#ffe0bd'};
+ return base;
+}
+function skyTint(){const phase=dayPhase();return phase==='night'?new THREE.Color(.28,.33,.52):phase==='golden'?new THREE.Color(1,.82,.66):new THREE.Color(1,1,1)}
 const viewTurn:Record<string,number>={city:Math.PI*.55,mountains:0,coast:Math.PI};
 type Action={id:string;label:string;run:()=>void};
 type Focus={position:THREE.Vector3;target:THREE.Vector3;then:()=>void;stay?:boolean};
@@ -72,14 +81,58 @@ function ViewPlane({name,arc,position,rotation,width,intensity}:{name:string;arc
  const base=useTexture(`${asset}/views/${name}.jpg`) as THREE.Texture;
  const texture=useMemo(()=>{const arcs=goodArcs[name]||[0];const crop=base.clone();crop.colorSpace=THREE.SRGBColorSpace;crop.wrapS=THREE.RepeatWrapping;crop.repeat.set(.2,.36);crop.offset.set(arcs[arc%arcs.length],name==='canary_wharf'?.46:.37);crop.needsUpdate=true;return crop},[base,name,arc]);
  useEffect(()=>()=>texture.dispose(),[texture]);
- const tone=Math.min(1,.55+intensity*.25);
- return <mesh position={position} rotation={[0,rotation,0]}><planeGeometry args={[width,9]}/><meshBasicMaterial map={texture} color={new THREE.Color(tone,tone,tone)} toneMapped={false}/></mesh>;
+ const tone=Math.min(1,.55+intensity*.25);const tint=skyTint().multiplyScalar(tone);
+ return <mesh position={position} rotation={[0,rotation,0]}><planeGeometry args={[width,9]}/><meshBasicMaterial map={texture} color={tint} toneMapped={false}/></mesh>;
 }
 function ViewCard({name,room,intensity}:{name:string;room:RoomLayout;intensity:number}){
  return <ViewPlane name={name} arc={room.index} position={[room.side*(OUTER_X+6),1.7,room.centerZ]} rotation={-room.side*Math.PI/2} width={room.depth+8} intensity={intensity}/>;
 }
 // The break room at the end of the hall: idle and finished workers drift here for coffee and a chat, then go back.
-function Lounge({hallEnd,loungeEnd,wall,floor,ceiling,view,viewIntensity,name}:{hallEnd:number;loungeEnd:number;wall:THREE.Material;floor:THREE.Material;ceiling:string;view:string;viewIntensity:number;name:string}){
+export type Service={port:number;url:string;command:string;name:string;title?:string|null;pane:string};
+// Dev servers the workers started, on a wall board: who runs it, the page title and port. Click opens it in your browser.
+function ServicesBoard({position,services,onOpen}:{position:[number,number,number];services:Service[];onOpen:(url:string)=>void}){
+ return <group position={position} rotation={[0,-Math.PI/2,0]}>
+  <Block position={[0,0,-.02]} size={[2.2,1.3,.04]} color="#172023" metalness={.3}/>
+  <Text position={[-1,.52,.01]} anchorX="left" fontSize={.075} letterSpacing={.12} color="#d1b98e">SERVICES · DEV SERVERS YOUR TEAM STARTED</Text>
+  {!services.length&&<Text position={[-1,.3,.01]} anchorX="left" anchorY="top" fontSize={.06} maxWidth={2} color="#8aa39a">Nothing running. When a worker starts a dev server it shows up here.</Text>}
+  {services.slice(0,6).map((service,row)=>{const action=`service:${service.port}`;return <group key={service.port} position={[0,.3-row*.17,.01]} userData={{action}} onClick={event=>{event.stopPropagation();onOpen(service.url)}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+   <Block position={[0,0,0]} size={[2.04,.14,.005]} color={row%2?'#1d2a2c':'#223133'} action={action}/>
+   <Text position={[-.98,0,.006]} anchorX="left" fontSize={.052} color="#8bd5a8">{`:${service.port}`}</Text>
+   <Text position={[-.7,0,.006]} anchorX="left" fontSize={.05} maxWidth={1.2} color="#ece6da">{(service.title||service.command).slice(0,36)}</Text>
+   <Text position={[.98,0,.006]} anchorX="right" fontSize={.045} color="#a9c8b5">{`${service.name} ↗`}</Text>
+  </group>})}
+ </group>;
+}
+// A basketball hoop for while the agents think. E shoots; the backboard keeps score.
+function Hoop({position,score,onShoot}:{position:[number,number,number];score:{made:number;taken:number;flight:number;hit:boolean};onShoot:()=>void}){
+ const ball=useRef<THREE.Mesh>(null);const start=useMemo(()=>new THREE.Vector3(0,1.5,2.6),[]);const rest=useMemo(()=>new THREE.Vector3(.5,.12,.6),[]);
+ useFrame(()=>{if(!ball.current)return;const t=(performance.now()-score.flight)/850;
+  if(t<0||t>1.8){ball.current.position.copy(rest);return}
+  // An arc to the rim; a make drops through the net, a miss bounces off the rim to the side.
+  const rim=new THREE.Vector3(score.hit?0:.26,2.8,.08);
+  if(t<=1){ball.current.position.lerpVectors(start,rim,t);ball.current.position.y+=Math.sin(t*Math.PI)*1.1}
+  else{const u=t-1;ball.current.position.set(rim.x+(score.hit?0:u*1.4),Math.max(.12,rim.y-u*u*9-(score.hit?u*1.5:0)),rim.z+u*(score.hit?.2:1.1))}});
+ return <group position={position} rotation={[0,Math.PI/2,0]} userData={{action:'hoop'}} onClick={event=>{event.stopPropagation();onShoot()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+  <Block position={[0,1.6,-.3]} size={[.08,3.2,.08]} color="#2a2d2c" metalness={.6}/>
+  <Block position={[0,3.05,-.2]} size={[1.2,.8,.04]} color="#f4f4f0" action="hoop"/>
+  <Block position={[0,2.95,-.17]} size={[.46,.34,.01]} color="#c4553f"/><Block position={[0,2.95,-.165]} size={[.4,.28,.01]} color="#f4f4f0"/>
+  <mesh position={[0,2.75,.08]} rotation={[Math.PI/2,0,0]}><torusGeometry args={[.23,.015,8,24]}/><meshStandardMaterial color="#e2632e" metalness={.5}/></mesh>
+  <Text position={[0,3.35,-.17]} fontSize={.07} color="#2b3534">{`${score.made} / ${score.taken}`}</Text>
+  <mesh ref={ball} position={[1.2,.12,0]} castShadow><sphereGeometry args={[.12,20,14]}/><meshStandardMaterial color="#d8692f" roughness={.7}/></mesh>
+ </group>;
+}
+// Seasonal dressing: string lights and a tree in December, pumpkins at the end of October.
+function HolidayDecor(){
+ const now=new Date();const december=now.getMonth()===11;const halloween=now.getMonth()===9&&now.getDate()>=24;
+ if(!december&&!halloween)return null;
+ return <group>
+  {december&&<><group position={[-4.3,0,7.6]}><mesh position={[0,1.1,0]}><coneGeometry args={[.7,1.9,12]}/><meshStandardMaterial color="#2f5d3a" roughness={.8}/></mesh><mesh position={[0,.12,0]}><cylinderGeometry args={[.1,.1,.24,8]}/><meshStandardMaterial color="#5a3b24"/></mesh><mesh position={[0,2.1,0]}><octahedronGeometry args={[.12]}/><meshStandardMaterial color="#f3d36b" emissive="#f3d36b" emissiveIntensity={1}/></mesh>
+   {Array.from({length:14},(_,i)=><mesh key={i} position={[Math.cos(i*1.7)*(.6-i*.035),.4+i*.11,Math.sin(i*1.7)*(.6-i*.035)]}><sphereGeometry args={[.04,8,6]}/><meshStandardMaterial color={['#e24a3b','#f3d36b','#5cb3e8'][i%3]} emissive={['#e24a3b','#f3d36b','#5cb3e8'][i%3]} emissiveIntensity={.8}/></mesh>)}</group>
+   {Array.from({length:30},(_,i)=><mesh key={i} position={[-5.2+i*.36,3.3-Math.abs(Math.sin(i*.52))*.12,8.8]}><sphereGeometry args={[.03,6,5]}/><meshStandardMaterial color={['#ffd98a','#ff8a7a','#8ad0ff'][i%3]} emissive={['#ffd98a','#ff8a7a','#8ad0ff'][i%3]} emissiveIntensity={1.4}/></mesh>)}</>}
+  {halloween&&[[-4.6,7.8],[4.6,7.8],[-.9,.5]].map(([x,z])=><group key={x} position={[x,0,z]}><mesh position={[0,.18,0]} scale={[1,.8,1]}><sphereGeometry args={[.2,16,12]}/><meshStandardMaterial color="#e2762e" roughness={.6}/></mesh><mesh position={[0,.36,0]}><cylinderGeometry args={[.02,.025,.08,6]}/><meshStandardMaterial color="#3f5a2a"/></mesh></group>)}
+ </group>;
+}
+function Lounge({hallEnd,loungeEnd,wall,floor,ceiling,view,viewIntensity,name,services,onService,onCoffee,onHoop,hoop}:{hallEnd:number;loungeEnd:number;wall:THREE.Material;floor:THREE.Material;ceiling:string;view:string;viewIntensity:number;name:string;services:Service[];onService:(url:string)=>void;onCoffee:()=>void;onHoop:()=>void;hoop:{made:number;taken:number;flight:number;hit:boolean}}){
  const depth=hallEnd-loungeEnd;const mid=(hallEnd+loungeEnd)/2;const X=LOUNGE_X+.06;
  return <group>
   <Block position={[0,-.09,mid]} size={[2*X,.18,depth]} material={floor}/><Block position={[0,3.48,mid]} size={[2*X,.15,depth]} color={ceiling}/>
@@ -95,12 +148,30 @@ function Lounge({hallEnd,loungeEnd,wall,floor,ceiling,view,viewIntensity,name}:{
   <Glass position={[0,1.85,loungeEnd]} size={[2*X,1.9,.04]}/>
   {[-4,-2,0,2,4].map(x=><Block key={x} position={[x*1.3,1.85,loungeEnd]} size={[.07,1.9,.1]} color="#303c3e" metalness={.7}/>)}
   <Suspense fallback={null}><ViewPlane name={view} arc={1} position={[0,1.7,loungeEnd-6]} rotation={0} width={2*X+8} intensity={viewIntensity}/></Suspense>
+  <ServicesBoard position={[5.28,1.75,hallEnd-4.5]} services={services} onOpen={onService}/>
+  <group position={[5.3,1.3,hallEnd-2.45]} rotation={[0,-Math.PI/2,0]} userData={{action:'lift'}}>
+   <Block position={[0,0,-.02]} size={[.34,.56,.04]} color="#2a2724" metalness={.6} action="lift"/>
+   <Text position={[0,.18,.01]} fontSize={.05} letterSpacing={.12} color="#d9c08a">FLOORS</Text>
+   {[.05,-.1].map((y,index)=><mesh key={y} position={[0,y,.01]} userData={{action:'lift'}}><circleGeometry args={[.05,20]}/><meshStandardMaterial color="#d9c08a" emissive="#d9c08a" emissiveIntensity={.35} metalness={.7}/></mesh>)}
+   <Text position={[0,.05,.02]} fontSize={.05} color="#2a2724">▲</Text><Text position={[0,-.1,.02]} fontSize={.05} color="#2a2724">▼</Text>
+  </group>
+  <Hoop position={[-4.9,0,loungeEnd+1.4]} score={hoop} onShoot={onHoop}/>
   {/* Coffee bar along the left wall. */}
-  <group position={[-4.75,0,hallEnd-2.5]}>
-   <Block position={[0,.5,0]} size={[.7,1,3.4]} color="#3b2f28" roughness={.5}/>
+  <group position={[-4.75,0,hallEnd-2.5]} userData={{action:'coffee'}} onClick={event=>{event.stopPropagation();onCoffee()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+   <Block position={[0,.5,0]} size={[.7,1,3.4]} color="#3b2f28" roughness={.5} action="coffee"/>
    <Block position={[0,1.03,0]} size={[.78,.06,3.5]} color="#d9d2c4" roughness={.25}/>
-   <Block position={[.02,1.3,-1]} size={[.4,.48,.36]} color="#1e2224" metalness={.6} roughness={.3}/>
-   <Block position={[.2,1.36,-1]} size={[.02,.12,.2]} color="#c8a46a" metalness={.8}/>
+   {/* Espresso machine: brushed steel body, dark top, group head with portafilter, drip tray and a cup warming. */}
+   <group position={[.05,1.06,-1]} rotation={[0,-Math.PI/2,0]}>
+    <RoundedBox args={[.52,.36,.36]} radius={.03} smoothness={3} position={[0,.2,-.02]} userData={{action:'coffee'}}><meshStandardMaterial color="#c9ccce" metalness={.85} roughness={.28}/></RoundedBox>
+    <Block position={[0,.39,-.02]} size={[.54,.03,.38]} color="#1c1f21" metalness={.5} roughness={.4} action="coffee"/>
+    <mesh position={[-.1,.13,.17]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.045,.045,.05,20]}/><meshStandardMaterial color="#9da1a3" metalness={.9} roughness={.2}/></mesh>
+    <Block position={[-.1,.1,.24]} size={[.03,.02,.14]} color="#1c1f21"/>
+    <Block position={[0,.012,.12]} size={[.44,.02,.14]} color="#2a2d2f" metalness={.7} roughness={.35}/>
+    <mesh position={[-.1,.06,.13]}><cylinderGeometry args={[.035,.028,.07,16]}/><meshStandardMaterial color="#f3efe6" roughness={.3}/></mesh>
+    <mesh position={[.15,.26,.165]}><circleGeometry args={[.035,20]}/><meshStandardMaterial color="#e8e2d4" roughness={.3}/></mesh>
+    <mesh position={[.15,.26,.167]} rotation={[0,0,.6]}><planeGeometry args={[.004,.03]}/><meshBasicMaterial color="#c4553f"/></mesh>
+    {[-.03,.05].map(x=><mesh key={x} position={[.13+x*1.3,.12,.165]}><circleGeometry args={[.012,12]}/><meshStandardMaterial color="#6fd18b" emissive="#6fd18b" emissiveIntensity={1}/></mesh>)}
+   </group>
    {[-.2,.2,.6].map(z=><mesh key={z} position={[.1,1.1,z]} castShadow><cylinderGeometry args={[.04,.032,.1,14]}/><meshStandardMaterial color="#f3efe6" roughness={.35}/></mesh>)}
    <Model name="ceramic_vase_03" position={[0,1.06,1.3]} scale={.9}/>
    <Text position={[.45,1.75,0]} rotation={[0,Math.PI/2,0]} fontSize={.16} color="#8f7648">COFFEE</Text>
@@ -349,6 +420,10 @@ const reticleUv={x:.5,y:.5};
 type TauriInternals={invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
 const tauri=()=>(window as unknown as {__TAURI_INTERNALS__?:TauriInternals}).__TAURI_INTERNALS__;
 const nativeLook={on:false};
+// A coffee from the lounge bar: a minute of quicker walking.
+const coffeeBoost={until:0};
+// Actions for objects whose data lives in the scene (dev servers): registered by the scene, found by the crosshair.
+const extraActions=new Map<string,Action>();
 // Look mode the owner chose: a modal pauses it, closing the modal restores it; only Esc or leaving the window turns it off.
 const lookWanted={on:false};
 async function setNativeLook(on:boolean){const api=tauri();if(!api)return false;try{await api.invoke('plugin:window|set_cursor_grab',{label:'main',value:on});await api.invoke('plugin:window|set_cursor_visible',{label:'main',value:!on});nativeLook.on=on;if(on)lookWanted.on=true;const canvas=document.querySelector('.fpv-scene canvas') as HTMLElement|null;if(canvas)canvas.style.pointerEvents=on?'none':'';return true}catch{return false}}
@@ -418,6 +493,15 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
  return <group>
   <Block position={[0,-.09,4.5]} size={[11,.18,9]} material={floor}/><Block position={[0,3.47,4.5]} size={[11,.16,9]} color={ceiling}/>
   <TodayBoard attention={props.attention} history={props.history} panes={props.snapshot.panes}/>
+  {props.owner&&<><group position={[.95,.84,4.02]} rotation={[-.35,Math.PI,0]}><Block position={[0,0,0]} size={[.5,.1,.02]} color="#2a2724" metalness={.5}/><Text position={[0,0,.012]} fontSize={.045} color="#d9c08a">{props.owner.name.toUpperCase()} · CEO</Text></group>
+   <Text position={[-1.6,2.25,-.1]} rotation={[0,Math.PI,0]} fontSize={.09} letterSpacing={.1} color="#8f7648">{`${props.owner.name.toUpperCase()}'S OFFICE`}</Text></>}
+  {props.onClerk&&<group position={[4.75,0,4.55]} rotation={[0,-Math.PI/2,0]} userData={{action:'clerk'}} onClick={event=>{event.stopPropagation();props.onClerk!()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+   <mesh position={[0,.55,0]}><cylinderGeometry args={[.05,.08,1.1,12]}/><meshStandardMaterial color="#2a2d2c" metalness={.7}/></mesh>
+   <Block position={[0,1.15,0]} size={[.5,.34,.05]} color="#172023" metalness={.3} action="clerk"/>
+   <Text position={[0,1.24,.03]} fontSize={.045} letterSpacing={.1} color="#d1b98e">BOARD CLERK</Text>
+   <Text position={[0,1.12,.03]} fontSize={.034} maxWidth={.44} color="#c9d4ce">Tell me what to add</Text>
+   <mesh position={[0,1.04,.03]}><planeGeometry args={[.3,.012]}/><meshBasicMaterial color="#8bd5a8"/></mesh>
+  </group>}
   <Block position={[-5.5,1.74,4.5]} size={[.18,3.48,9]} material={wall}/><Block position={[5.5,1.74,4.5]} size={[.18,3.48,9]} material={wall}/>
   {[-1,1].map(side=><group key={side}>
    <Block position={[side*5.38,.13,4.5]} size={[.08,.25,8.8]} color="#70583e" roughness={.45}/>
@@ -622,11 +706,11 @@ function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,on
   const motion=tween.current;
   if(motion){const t=motion.duration?Math.min(1,(performance.now()-motion.start)/motion.duration):1;const ease=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;camera.position.lerpVectors(motion.from,motion.to,ease);yaw.current=motion.fromYaw+(motion.toYaw-motion.fromYaw)*ease;pitch.current=motion.fromPitch+(motion.toPitch-motion.fromPitch)*ease;if(t>=1){tween.current=null;motion.then?.()}}
   camera.rotation.set(pitch.current,yaw.current,0,'YXZ');
-  if(active&&!motion){const forward=Number(keys.current.has('w')||keys.current.has('arrowup'))-Number(keys.current.has('s')||keys.current.has('arrowdown'));const strafe=Number(keys.current.has('d')||keys.current.has('arrowright'))-Number(keys.current.has('a')||keys.current.has('arrowleft'));const length=Math.hypot(forward,strafe)||1;const speed=(keys.current.has('shift')?4.2:2.8)*Math.min(delta,.05)/length;const dx=(Math.sin(yaw.current)*-forward+Math.cos(yaw.current)*strafe)*speed;const dz=(-Math.cos(yaw.current)*forward-Math.sin(yaw.current)*strafe)*speed;const before:[number,number]=[camera.position.x,camera.position.z];if(walkable(before[0]+dx,before[1],before,layout))camera.position.x+=dx;const afterX:[number,number]=[camera.position.x,camera.position.z];if(walkable(afterX[0],afterX[1]+dz,afterX,layout))camera.position.z+=dz}
+  if(active&&!motion){const forward=Number(keys.current.has('w')||keys.current.has('arrowup'))-Number(keys.current.has('s')||keys.current.has('arrowdown'));const strafe=Number(keys.current.has('d')||keys.current.has('arrowright'))-Number(keys.current.has('a')||keys.current.has('arrowleft'));const length=Math.hypot(forward,strafe)||1;const speed=(keys.current.has('shift')?4.2:2.8)*(Date.now()<coffeeBoost.until?1.6:1)*Math.min(delta,.05)/length;const dx=(Math.sin(yaw.current)*-forward+Math.cos(yaw.current)*strafe)*speed;const dz=(-Math.cos(yaw.current)*forward-Math.sin(yaw.current)*strafe)*speed;const before:[number,number]=[camera.position.x,camera.position.z];if(walkable(before[0]+dx,before[1],before,layout))camera.position.x+=dx;const afterX:[number,number]=[camera.position.x,camera.position.z];if(walkable(afterX[0],afterX[1]+dz,afterX,layout))camera.position.z+=dz}
   const now=performance.now();
   if(now-probe.current>110){
    probe.current=now;let candidate:Action|null=null;
-   if(active&&!motion){raycaster.setFromCamera(new THREE.Vector2(0,0),camera);for(const hit of raycaster.intersectObjects(scene.children,true)){let object:THREE.Object3D|null=hit.object;let id:string|undefined;while(object&&!id){id=object.userData?.action;object=object.parent}if(id==='chrome'&&hit.uv)reticleUv.x=hit.uv.x,reticleUv.y=hit.uv.y;candidate=id?actions.get(id)||null:null;break}}
+   if(active&&!motion){raycaster.setFromCamera(new THREE.Vector2(0,0),camera);for(const hit of raycaster.intersectObjects(scene.children,true)){let object:THREE.Object3D|null=hit.object;let id:string|undefined;while(object&&!id){id=object.userData?.action;object=object.parent}if(id==='chrome'&&hit.uv)reticleUv.x=hit.uv.x,reticleUv.y=hit.uv.y;candidate=id?(actions.get(id)||extraActions.get(id))||null:null;break}}
    if(candidate?.id!==near.current?.id){near.current=candidate;onNear(candidate)}
    const zone=zoneAt(camera.position.x,camera.position.z,layout);const id=zone?.kind==='room'?zone.id||null:null;if(id!==room.current){room.current=id;onRoom(id)}
    if(now-saved.current>1000&&!motion&&active){saved.current=now;sessionStorage.setItem(storageKey,JSON.stringify({x:camera.position.x,z:camera.position.z,yaw:yaw.current,pitch:pitch.current}))}
@@ -717,6 +801,12 @@ function RoomDecor({room,decor}:{room:RoomLayout;decor:string[]}){
   {item==='whiteboard'&&<group><Block position={[0,1.35,0]} size={[1.3,.85,.04]} color="#f4f4f0" roughness={.2}/><Block position={[-.5,.5,0]} size={[.04,1,.04]} color="#8a9090" metalness={.6}/><Block position={[.5,.5,0]} size={[.04,1,.04]} color="#8a9090" metalness={.6}/>{[0,1,2].map(row=><Block key={row} position={[-.2+row*.1,1.5-row*.18,.025]} size={[.6-row*.15,.03,.005]} color={['#3b6fb0','#b03b3b','#3b8a55'][row]}/>)}</group>}
  </group>})}</group>;
 }
+// Walks from the empty desk to the lift carrying a box, then is removed.
+function LeavingPerson({item,route,reducedMotion}:{item:{id:string;model:string;from:Place;to:Place};route:(from:THREE.Vector3,to:Place)=>THREE.Vector3[];reducedMotion:boolean}){
+ const [place,setPlace]=useState<Place>(item.from);useEffect(()=>{const timer=window.setTimeout(()=>setPlace(item.to),1800);return()=>window.clearTimeout(timer)},[item.to]);
+ return <Person id={`leaving-${item.id}`} model={item.model} place={place} route={route} reducedMotion={reducedMotion} label={<VisitLabelText text="PACKED UP · HEADING OUT"/>} labelY={2.02}/>;
+}
+function VisitLabelText({text}:{text:string}){return <group><mesh position={[0,0,-.01]}><planeGeometry args={[1.25,.2]}/><meshBasicMaterial color="#2c2a28" transparent opacity={.86}/></mesh><Text fontSize={.06} color="#e8c893">{text}</Text></group>}
 // A short burst of paper confetti when work lands.
 function Confetti({at}:{at:[number,number,number]}){
  const mesh=useRef<THREE.InstancedMesh>(null);const count=90;
@@ -772,8 +862,8 @@ function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
   <Text position={[0,-.06,0]} fontSize={.056} maxWidth={1.15} color="#f1ece2">{item.title.slice(0,44)}</Text>
  </group>;
 }
-function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,follow,sound,looks,typingLock,perf,onPerf,onNear,onLock,onRoom,onDesk,onPins,gongRef}:{onPins:(pins:Pin[])=>void;gongRef:{current:(()=>void)|null};props:OfficeProps;assistantTerminal:string|null;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;typingLock:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
- const mood=moods[props.appearance.palette]||moods.sage;const lush=props.appearance.greenery==='lush';
+function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,follow,sound,looks,typingLock,perf,onPerf,onNear,onLock,onRoom,onDesk,onPins,gongRef,coffeeRef,shootRef}:{onPins:(pins:Pin[])=>void;gongRef:{current:(()=>void)|null};coffeeRef:{current:(()=>void)|null};shootRef:{current:(()=>void)|null};props:OfficeProps;assistantTerminal:string|null;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;typingLock:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
+ const mood=timeOfDay(moods[props.appearance.palette]||moods.sage);const lush=props.appearance.greenery==='lush';
  const floor=useSurface('wood_floor',[3.2,2.4],.38,'#ffffff');const wall=useSurface('plastered_wall_02',[2,1],.84,mood.wall);const wood=useSurface('walnut_veneer',[2.1,2.1],.4,'#ffffff');
  const {rooms,hallEnd,hallWalls}=layout;
  const {pending,parked}=useMemo(()=>attentionVisits(props.attention,props.snapshot.panes),[props.attention,props.snapshot.panes]);
@@ -807,6 +897,25 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
  useEffect(()=>{gongRef.current=ringGong;return()=>{gongRef.current=null}},[ringGong,gongRef]);
  const completed=useRef<number|null>(null);
  useEffect(()=>{const count=props.boardTasks.filter(task=>task.state==='completed').length;if(completed.current!==null&&count>completed.current)ringGong();completed.current=count},[props.boardTasks,ringGong]);
+ const [services,setServices]=useState<Service[]>([]);
+ useEffect(()=>{if(props.stale||props.snapshot.demo||!props.previewActive)return;let live=true;const load=()=>api<Service[]>(`/worlds/${props.world.id}/services`).then(value=>{if(live)setServices(value)}).catch(()=>{});load();const timer=setInterval(load,15000);return()=>{live=false;clearInterval(timer)}},[props.world.id,props.stale,props.snapshot.demo,props.previewActive]);
+ const openService=useCallback((url:string)=>{api('/open-local','POST',{url}).catch(()=>{})},[]);
+ useEffect(()=>{for(const key of [...extraActions.keys()])if(key.startsWith('service:'))extraActions.delete(key);for(const service of services)extraActions.set(`service:${service.port}`,{id:`service:${service.port}`,label:`Open ${service.title||service.command} (:${service.port}) from ${service.name}`,run:()=>openService(service.url)})},[services,openService]);
+ const [hoop,setHoop]=useState(()=>{try{return {...JSON.parse(localStorage.getItem('littlehq.hoop')||''),flight:0,hit:false}}catch{return {made:0,taken:0,flight:0,hit:false}}});
+ const shoot=useCallback(()=>setHoop((current:{made:number;taken:number;flight:number;hit:boolean})=>{if(performance.now()-current.flight<1700)return current;const hit=Math.random()<.55;const next={made:current.made+(hit?1:0),taken:current.taken+1,flight:performance.now(),hit};localStorage.setItem('littlehq.hoop',JSON.stringify({made:next.made,taken:next.taken}));if(hit)window.setTimeout(()=>sound?.cheer(),900);return next}),[sound]);
+ const coffee=useCallback(()=>{sound?.coffee();coffeeBoost.until=Date.now()+60000;window.dispatchEvent(new CustomEvent('littlehq-coffee'))},[sound]);
+ useEffect(()=>{coffeeRef.current=coffee;shootRef.current=shoot},[coffee,shoot,coffeeRef,shootRef]);
+ // A worker whose pane closes packs a box and walks out to the lift instead of vanishing.
+ const [leavers,setLeavers]=useState<{id:string;model:string;from:Place;to:Place}[]>([]);
+ const known=useRef(new Map<string,{place:Place;model:string}>());
+ useEffect(()=>{if(props.stale)return;
+  const now=new Map<string,{place:Place;model:string}>();
+  for(const room of rooms)room.deskPanes.forEach((pane,index)=>{if(pane.agent)now.set(pane.terminal_id,{place:{...seatFor(room,index),pose:'box'},model:looks[pane.terminal_id]||props.appearance.looks?.find(entry=>entry.terminal===pane.terminal_id)?.person||assignLooks(props.snapshot.panes.map(item=>item.terminal_id))[pane.terminal_id]||'eng_m2'})});
+  const gone=[...known.current.entries()].filter(([id])=>!now.has(id)&&!props.snapshot.panes.some(pane=>pane.terminal_id===id));
+  if(known.current.size&&gone.length){const exit:Place={x:4.7,z:layout.hallEnd-2.4,facing:Math.PI/2,pose:'box'};
+   setLeavers(list=>[...list,...gone.map(([id,info])=>({id,model:info.model,from:info.place,to:exit}))]);
+   window.setTimeout(()=>setLeavers(list=>list.filter(item=>!gone.some(([id])=>id===item.id))),30000)}
+  known.current=now},[props.snapshot.panes,props.stale,rooms,layout.hallEnd]);// eslint-disable-line react-hooks/exhaustive-deps
  const people=useMemo(()=>{
   const away=new Map<string,{place:Place;item:Attention;parked:boolean;labelled:boolean;labelY:number}>();
   pending.forEach((visit,index)=>{const slot=doorSlot(index);away.set(visit.pane.terminal_id,{place:{...slot,pose:'carrying'},item:visit.item,parked:false,labelled:index<2,labelY:2.02})});
@@ -840,7 +949,9 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <Block position={[0,-.09,hallEnd/2]} size={[3.2,.18,-hallEnd]} material={floor}/><Block position={[0,3.48,hallEnd/2]} size={[3.32,.15,-hallEnd]} color={mood.ceiling}/>
   {hallWalls.map(segment=><Block key={`${segment.side}:${segment.from}`} position={[segment.side*1.66,1.75,(segment.from+segment.to)/2]} size={[.12,3.5,segment.from-segment.to]} material={wall}/>)}
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
-  <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name}/>
+  <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name} services={services} onService={openService} onCoffee={coffee} onHoop={shoot} hoop={hoop}/>
+  <HolidayDecor/>
+  <Suspense fallback={null}>{leavers.map(item=><LeavingPerson key={item.id} item={item} route={route} reducedMotion={reducedMotion}/>)}</Suspense>
   <group position={[3.5,0,hallEnd-.09]} rotation={[0,Math.PI,0]}><ProjectWall z={0} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/></group>
   {rooms.map(room=><Department key={room.workspace.workspace_id} style={props.appearance.rooms?.find(entry=>entry.workspace===room.workspace.workspace_id)} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} history={props.history} onAttention={props.onAttention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onHandWork={props.onHandWork} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||props.appearance.looks?.find(entry=>entry.terminal===pane.terminal_id)?.person||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale} tokens={tokens[pane.terminal_id]} tool={tools[pane.terminal_id]}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
@@ -872,7 +983,9 @@ function Loading(){const {active,progress}=useProgress();return active?<div clas
 export function FirstPersonOffice(props:OfficeProps){
  const [near,setNear]=useState<Action|null>(null);const [locked,setLocked]=useState(false);const [lookFallback,setLookFallback]=useState(false);const [room,setRoom]=useState<string|null>(null);
  const canvas=useRef<HTMLDivElement>(null);const focus=useRef<Focus|null>(null);
- const gongRef=useRef<(()=>void)|null>(null);
+ const gongRef=useRef<(()=>void)|null>(null);const coffeeRef=useRef<(()=>void)|null>(null);const shootRef=useRef<(()=>void)|null>(null);
+ const [liftOpen,setLiftOpen]=useState(false);
+ const [buzz,setBuzz]=useState(0);useEffect(()=>{const start=()=>setBuzz(60);window.addEventListener('littlehq-coffee',start);return()=>window.removeEventListener('littlehq-coffee',start)},[]);useEffect(()=>{if(buzz<=0)return;const timer=setTimeout(()=>setBuzz(value=>value-1),1000);return()=>clearTimeout(timer)},[buzz]);
  const [pins,setPins]=useState<Pin[]>([]);const setPinsThrottled=useCallback((next:Pin[])=>setPins(current=>JSON.stringify(current)===JSON.stringify(next)?current:next),[]);
  // Plan limits of the Claude account the workers run on (5-hour and weekly), read without starting a conversation.
  const [limits,setLimits]=useState<{available:boolean;windows:{label:string;pct:number;resets_at?:string}[]}|null>(null);
@@ -935,6 +1048,10 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
   const map=new Map<string,Action>();const add=(id:string,label:string,run:()=>void)=>map.set(id,{id,label,run});
   add('dashboard','View CEO dashboard',props.onDashboard);
   add('gong','Bang the ship gong',()=>gongRef.current?.());
+  if(props.onClerk)add('clerk','Tell the board clerk what to add',props.onClerk);
+  add('coffee','Grab a coffee (walk faster for a minute)',()=>coffeeRef.current?.());
+  add('hoop','Shoot a basket',()=>shootRef.current?.());
+  add('lift','Take the lift to another floor',()=>setLiftOpen(true));
   add('chrome','Use Chrome here · click to click · Y to type',()=>{if(Math.abs(focusDistance())>1.8){focus.current={position:new THREE.Vector3(-3.72,1.68,3.95),target:new THREE.Vector3(-5.37,1.68,3.95),then:()=>{},stay:true}}else chromeInput({kind:'click',u:reticleUv.x,v:reticleUv.y})});add('desk','View CEO operations screen',props.onDashboard);add('board','Open Markdown task board',props.onBoard);
   add('assistant',props.assistantConnected?'Talk to assistant':'Set up your assistant',props.onAssistant);
   add('archive','Take the lift to the archive floor',props.onArchive);
@@ -972,11 +1089,11 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
  },[tour?.index]);// eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.key.toLowerCase()==='t'&&props.previewActive&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement))setTour(current=>current?null:{index:0,caption:''})};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[props.previewActive]);
  const requestLook=()=>{if(tauri()){setNativeLook(true).then(ok=>{if(ok)setLocked(true);else setLookFallback(true)});return}const element=canvas.current?.querySelector('canvas');if(!element?.requestPointerLock){setLookFallback(true);return}try{Promise.resolve(element.requestPointerLock()).catch(()=>setLookFallback(true))}catch{setLookFallback(true)}};
- const mood=moods[props.appearance.palette]||moods.sage;
+ const mood=timeOfDay(moods[props.appearance.palette]||moods.sage);
  const pending=props.attention.filter(item=>item.state==='pending').length;
  const waitingNeed=props.attention.filter(item=>item.state==='pending'&&['decision','blocked'].includes(item.kind)).length;const waitingDone=pending-waitingNeed;
  return <div className="fpv-scene" ref={canvas}>
-  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.NeutralToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={officeProps} assistantTerminal={assistantTerminal} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} typingLock={typing} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk} onPins={setPinsThrottled} gongRef={gongRef}/></Canvas>
+  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.NeutralToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={officeProps} assistantTerminal={assistantTerminal} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} typingLock={typing} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk} onPins={setPinsThrottled} gongRef={gongRef} coffeeRef={coffeeRef} shootRef={shootRef}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
   {typing&&<div className="fpv-stale" role="status" style={{background:'#1f2f2ae6',borderColor:'#8fd0a888'}}>Typing into the mirrored Chrome window · Esc to stop</div>}
@@ -984,9 +1101,11 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
   {tour?.caption&&<div className="fpv-tour" role="status" aria-live="polite"><span>OFFICE TOUR · {tour.index+1}/{stops.length}</span>{tour.caption}<small>Any key stops the tour</small></div>}
   {perf&&<div className="fpv-perf">{perfSample||'Measuring…'} · {live.size} live previews</div>}
   {props.stale&&<div className="fpv-stale" role="status">Herdr disconnected · showing the last observation{props.lastObserved?` from ${new Date(props.lastObserved).toLocaleTimeString()}`:''}. Desks are not live.</div>}
-  <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions">{props.assistantConnected&&props.onAskFaster&&<button onClick={props.onAskFaster} title="Ask your assistant how the team could finish sooner">Ask: how to go faster</button>}{props.assistantConnected&&<button onClick={()=>setFollow(value=>!value)}>{follow?'Assistant: wait here':'Assistant: follow me'}</button>}<button onClick={()=>setTour(current=>current?null:{index:0,caption:''})}>{tour?'Stop tour':'Tour'} <kbd>T</kbd></button><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
+  <div className="fpv-top"><div className="fpv-title">{props.owner&&<img className="fpv-owner" src={`${asset}/people/portraits/${props.owner.person}.jpg`} alt="" onError={e=>{(e.target as HTMLImageElement).style.display='none'}}/>}<div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong>{props.owner&&<small className="fpv-owner-name">{props.owner.name} · CEO</small>}</div></div><div className="fpv-top-actions">{props.assistantConnected&&props.onAskFaster&&<button onClick={props.onAskFaster} title="Ask your assistant how the team could finish sooner">Ask: how to go faster</button>}{props.assistantConnected&&<button onClick={()=>setFollow(value=>!value)}>{follow?'Assistant: wait here':'Assistant: follow me'}</button>}<button onClick={()=>setTour(current=>current?null:{index:0,caption:''})}>{tour?'Stop tour':'Tour'} <kbd>T</kbd></button><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
   <div className="fpv-reticle" aria-hidden="true">+</div>
   {near&&<button className="fpv-interact" onClick={near.run}><kbd>E</kbd> {near.label}</button>}
+  {liftOpen&&<div className="fpv-lift" role="dialog" aria-label="Lift"><div><span>LIFT · FLOORS</span><button onClick={()=>setLiftOpen(false)} aria-label="Close">×</button></div>{(props.floors||[]).map(floor=><button key={floor.id} className={floor.id===props.world.id?'here':''} onClick={()=>{setLiftOpen(false);if(floor.id!==props.world.id)props.onFloor?.(floor.id)}}><strong>{floor.name}</strong><small>{floor.id===props.world.id?'You are here':floor.session}</small>{floor.pending>0&&<em>🙋 {floor.pending}</em>}</button>)}<button onClick={()=>{setLiftOpen(false);props.onArchive()}}><strong>Archive floor</strong><small>{props.archivedCount||0} archived rooms</small></button></div>}
+  {buzz>0&&<div className="fpv-buzz">☕ {buzz}s of quick walking</div>}
   {props.previewActive&&<div className="fpv-pins" aria-hidden>{pins.filter(pin=>pin.off).map(pin=><span key={pin.id} className={'fpv-pin '+pin.tone} style={{left:pin.x,top:pin.y}}><i style={{transform:`rotate(${-pin.angle}rad)`}}>➤</i>{pin.label}</span>)}</div>}<div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{plural(layout.rooms.length,'department')} · {plural(officeSnapshot.panes.length,'desk')}</span>{pending>0&&<button className="fpv-waiting" onClick={goNext} title="Go to the one who waited longest (N)">{waitingNeed>0&&<b className="need">🙋 {waitingNeed} waiting</b>}{waitingDone>0&&<b className="done">✅ {waitingDone} done</b>}<kbd>N</kbd></button>}{limits?.available&&<span className="fpv-limits" title="Claude plan use, read from Claude Code without starting a conversation">{limits.windows.map(window=><i key={window.label} className={window.pct>=80?'hot':window.pct>=50?'warm':''}>{window.label} {Math.round(window.pct)}%<em style={{width:`${Math.min(100,window.pct)}%`}}/></i>)}</span>}</div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><button onClick={toggleSound}>{soundOn?'Sound on':'Sound off'} · M</button><span>Esc release mouse</span></div></div>
  </div>;
 }

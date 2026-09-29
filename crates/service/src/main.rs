@@ -159,6 +159,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/tokens",get(world_tokens))
         .route("/worlds/{id}/services",get(world_services))
         .route("/search",get(search_terminals))
+        .route("/open-local",axum::routing::post(open_local))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/board/paths",get(board_paths))
         .route("/worlds/{id}/groups",axum::routing::post(add_group))
@@ -385,6 +386,16 @@ async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,Str
 async fn plan_limits()->ApiResult<Value>{Ok(Json(insight::plan_limits().await))}
 async fn world_tokens(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(insight::world_tokens(&snapshot)))}
 async fn world_services(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(json!(insight::services(&snapshot,app.port).await?)))}
+// Owner-clicked: open a worker's local dev server in the default browser. Only loopback http URLs are allowed.
+#[derive(Deserialize)]struct OpenLocal{url:String}
+async fn open_local(Json(input):Json<OpenLocal>)->ApiResult<Value>{
+    let url=input.url.trim();
+    let rest=url.strip_prefix("http://127.0.0.1:").or_else(||url.strip_prefix("http://localhost:")).ok_or_else(||anyhow::anyhow!("Only local http://127.0.0.1 or localhost addresses can be opened"))?;
+    let port=rest.split(['/','?','#']).next().unwrap_or("");
+    if port.is_empty()||!port.chars().all(|c|c.is_ascii_digit())||url.len()>500||url.chars().any(|c|c.is_whitespace()||c.is_control()){return Err(anyhow::anyhow!("That is not a local address").into())}
+    tokio::process::Command::new("open").arg(url).status().await?;
+    Ok(Json(json!({"opened":true})))
+}
 #[derive(Deserialize)]struct SearchQuery{q:String}
 async fn search_terminals(State(app):State<App>,axum::extract::Query(query):axum::extract::Query<SearchQuery>)->ApiResult<Value>{
     let worlds:Vec<(String,String,String)>=app.store.worlds()?.into_iter().map(|world|(world.id,world.name,world.session)).collect();
