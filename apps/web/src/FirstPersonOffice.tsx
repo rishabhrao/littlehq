@@ -389,11 +389,13 @@ function usePresentationTexture(url:string|null|undefined){
  return texture;
 }
 // A scoreboard over the CEO door: what the team finished today, what the owner answered, and today's most productive desk.
+// Resolutions the service writes by itself; they are housekeeping, not the owner's answers.
+const automaticNotes=new Set(['Pane closed in Herdr','Replaced by a newer update from this desk','The agent is no longer blocked',"Covered by this desk's own report",'Assistant replies stay in its own pane']);
 function TodayBoard({attention,history,panes}:{attention:Attention[];history:Attention[];panes:Pane[]}){
  const start=new Date();start.setHours(0,0,0,0);const since=start.getTime();
  const all=[...attention,...history].filter((item,index,list)=>list.findIndex(other=>other.id===item.id)===index);
  const finished=all.filter(item=>item.created>=since&&(item.kind==='done'||item.kind==='review'));
- const answered=all.filter(item=>(item.resolved_at||0)>=since&&(item.resolution||'').trim());
+ const answered=all.filter(item=>(item.resolved_at||0)>=since&&(item.resolution||'').trim()&&!automaticNotes.has((item.resolution||'').trim()));
  const waiting=attention.filter(item=>item.state==='pending').length;
  const tally=new Map<string,number>();for(const item of finished)tally.set(item.terminal,(tally.get(item.terminal)||0)+1);
  const best=[...tally.entries()].sort((a,b)=>b[1]-a[1])[0];const bestPane=best?panes.find(pane=>pane.terminal_id===best[0]):null;
