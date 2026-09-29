@@ -22,6 +22,12 @@ fn transcript_glance(source:&str)->Option<String>{
 pub struct Assistant {root:PathBuf,lock:Mutex<()>}
 impl Assistant {
     pub fn new(store:&Store)->Result<Self>{let root=store.root.join("assistant");fs::create_dir_all(root.join("intakes"))?;Ok(Self{root,lock:Mutex::new(())})}
+    // Some(false) when Herdr answers and the bound terminal is gone; None when unbound or Herdr cannot be reached.
+    pub async fn live(&self,herdr:&Herdr)->Option<bool>{
+        let config=self.config().ok()??;
+        let snapshot=herdr.snapshot(&config.session).await.ok()?;
+        Some(snapshot["panes"].as_array().is_some_and(|panes|panes.iter().any(|pane|pane["terminal_id"]==config.terminal.as_str())))
+    }
     pub fn config(&self)->Result<Option<AssistantConfig>>{
         let path=self.root.join("assistant.json");if !path.is_file(){return Ok(None)}
         Ok(Some(serde_json::from_slice(&fs::read(path)?)?))
@@ -198,6 +204,7 @@ impl Assistant {
     }
     pub async fn message(&self,herdr:&Herdr,text:&str)->Result<()> {
         let config=self.config()?.context("Choose an assistant agent first")?;
+        anyhow::ensure!(self.live(herdr).await!=Some(false),"Your assistant pane {} in Herdr session {} is closed. Open Assistant and choose a running agent pane.",config.pane,config.session);
         let text=text.trim();
         anyhow::ensure!(!text.is_empty()&&text.len()<=10_000,"Message must be 1–10,000 characters");
         let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));

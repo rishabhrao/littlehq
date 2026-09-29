@@ -464,7 +464,7 @@ async fn worklog_screenshot(State(app):State<App>,Query(input):Query<ScreenshotT
     let (bytes,mime)=app.worklog.screenshot(&input.at).await?;
     Ok(([(header::CONTENT_TYPE,mime),(header::CACHE_CONTROL,"no-store")],bytes).into_response())
 }
-async fn assistant_summary(State(app):State<App>)->ApiResult<Value>{Ok(Json(app.assistant.summary()?))}
+async fn assistant_summary(State(app):State<App>)->ApiResult<Value>{let mut summary=app.assistant.summary()?;summary["live"]=json!(app.assistant.live(&app.herdr).await);Ok(Json(summary))}
 async fn assistant_briefing(State(app):State<App>)->ApiResult<Value>{Ok(Json(json!({"path":app.store.root.join("assistant/briefing.md"),"text":app.assistant.briefing_text()?})))}
 // Owner-clicked Ctrl-C to a live agent pane: stops the current turn, never kills the process.
 async fn interrupt_pane(State(app):State<App>,Path((id,pane)):Path<(String,String)>)->ApiResult<Value>{
@@ -569,6 +569,8 @@ async fn observe_worlds(app:App){
                     let _=app.store.reconcile_rooms(&world.id,&ids);
                     let _=app.store.save_observation(&world.id,&snapshot);
                     if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}
+                    let live:Vec<(String,String)>=snapshot["panes"].as_array().into_iter().flatten().filter_map(|pane|Some((pane["terminal_id"].as_str()?.to_owned(),pane["agent_status"].as_str().unwrap_or("unknown").to_owned()))).collect();
+                    if let Ok(count@1..)=app.store.retire_stale_attention(&world.id,&live){let _=activity::record(&app.store,&world.id,"attention",&format!("{count} outdated alerts closed automatically"));}
                     snapshots.push((world.id,snapshot));
                 }
             }

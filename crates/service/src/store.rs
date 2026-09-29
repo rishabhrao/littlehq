@@ -310,6 +310,30 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    // Automatic alerts (no structured report) describe a moment, not a request. Keep only the newest per desk,
+    // drop "needs attention" once the agent moves on, and drop alerts for panes Herdr no longer has.
+    // Each retirement is a normal resolution with a note, so history still shows it.
+    pub fn retire_stale_attention(&self,world:&str,live:&[(String,String)])->Result<usize>{
+        let mut db=self.db.lock().unwrap();let tx=db.transaction()?;
+        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+        let status:std::collections::HashMap<&str,&str>=live.iter().map(|(t,s)|(t.as_str(),s.as_str())).collect();
+        let rows:Vec<(String,String,String,i64)>={let mut q=tx.prepare("SELECT a.id,a.terminal,a.kind,a.created FROM attention a WHERE a.world=? AND a.state!='resolved' AND a.kind IN ('done','blocked') AND NOT EXISTS(SELECT 1 FROM attention_details d WHERE d.attention_id=a.id) ORDER BY a.created DESC")?;
+            let rows=q.query_map([world],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;rows};
+        let mut newest=std::collections::HashSet::new();let mut retired=0;
+        for (id,terminal,kind,_) in rows{
+            let note=match status.get(terminal.as_str()){
+                None=>Some("Pane closed in Herdr"),
+                Some(_) if !newest.insert(terminal.clone())=>Some("Replaced by a newer update from this desk"),
+                Some(current) if kind=="blocked"&&*current!="blocked"=>Some("The agent is no longer blocked"),
+                _=>None};
+            let Some(note)=note else{continue};
+            tx.execute("UPDATE attention SET state='resolved' WHERE id=?",[&id])?;
+            tx.execute("INSERT INTO attention_resolution_revisions(id,attention_id,note,recorded_at) VALUES(?,?,?,?)",params![Uuid::new_v4().to_string(),id,note,now])?;
+            tx.execute("INSERT INTO attention_resolutions(attention_id,note,resolved_at) VALUES(?,?,?) ON CONFLICT(attention_id) DO UPDATE SET note=excluded.note,resolved_at=excluded.resolved_at",params![id,note,now])?;
+            retired+=1;
+        }
+        tx.commit()?;Ok(retired)
+    }
     pub fn attention(&self, world: &str) -> Result<Vec<Value>> {
         self.attention_rows(world,false,-1)
     }
@@ -472,6 +496,19 @@ mod tests {
         let restored=Store::open(root.path().into()).unwrap().world(&world.id).unwrap();
         assert_eq!(restored.rooms.iter().filter(|room|room.role.as_deref()==Some("architect")).count(),2);
         assert!(restored.rooms.iter().find(|room|room.workspace_id=="w1").unwrap().archived_at.is_some());
+    }
+    #[test] fn stale_automatic_alerts_retire_but_reports_stay(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();let world=store.create_world("A","s").unwrap();
+        let agent=|status:&str|json!({"terminal_id":"t1","pane_id":"w1:p1","agent_status":status,"agent":"codex"});
+        for status in ["done","working","done","blocked"]{store.observe(&world.id,&[agent(status)]).unwrap();std::thread::sleep(std::time::Duration::from_millis(2));}
+        store.report_attention(&world.id,"t2","w2:p1","decision","Pick","Pick one",&[],&Uuid::new_v4().to_string(),None).unwrap();
+        store.retire_stale_attention(&world.id,&[("t1".into(),"blocked".into()),("t2".into(),"idle".into())]).unwrap();
+        let open=store.attention(&world.id).unwrap();
+        assert_eq!(open.len(),2);assert!(open.iter().any(|item|item["kind"]=="blocked"));
+        store.retire_stale_attention(&world.id,&[("t1".into(),"working".into()),("t2".into(),"idle".into())]).unwrap();
+        assert_eq!(store.attention(&world.id).unwrap().len(),1);
+        store.retire_stale_attention(&world.id,&[]).unwrap();
+        assert_eq!(store.attention(&world.id).unwrap()[0]["kind"],"decision");
     }
     #[test] fn attention_survives_dismissal_and_reopen() {
         let temp = tempfile::tempdir().unwrap();

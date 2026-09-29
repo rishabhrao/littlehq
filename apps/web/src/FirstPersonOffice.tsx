@@ -140,8 +140,9 @@ function WorkDesk({world,room,pane,index,task,lead,stale,previewActive,onEnter,o
   {[[-.88,-.28],[.88,-.28],[-.88,.28],[.88,.28]].map(([x,z])=><Block key={`${x}:${z}`} position={[x,.38,z]} size={[.065,.72,.07]} color="#232a2c" metalness={.7}/>)}
   <DeskMonitor position={[-.56,1.23,-.16]} title={pane.agent?pane.agent.toUpperCase():'SHELL'} tone={tone} action={`status:${pane.pane_id}`} onOpen={onGlance}>
    {stale&&<Text position={[0,.2,.057]} fontSize={.042} color="#e8a17d">HERDR DISCONNECTED · LAST SEEN</Text>}
-   <Text position={[0,.1,.057]} fontSize={pane.agent_status.length>7?.085:.11} color={tone}>{statusWords[pane.agent_status]||pane.agent_status.toUpperCase()}</Text>
-   <Text position={[0,-.1,.057]} fontSize={.05} maxWidth={.84} textAlign="center" color="#c6d8cf">{task?task.slice(0,60):'No assigned task card'}</Text>
+   {pane.agent?<><Text position={[0,.1,.057]} fontSize={pane.agent_status.length>7?.085:.11} color={tone}>{statusWords[pane.agent_status]||pane.agent_status.toUpperCase()}</Text>
+   <Text position={[0,-.1,.057]} fontSize={.05} maxWidth={.84} textAlign="center" color="#c6d8cf">{task?task.slice(0,60):'No assigned task card'}</Text></>:<><Text position={[0,.1,.057]} fontSize={.1} color="#b7d3c4">TOOL STATION</Text>
+   <Text position={[0,-.1,.057]} fontSize={.05} maxWidth={.84} textAlign="center" color="#c6d8cf">No agent here · click the right screen to use it</Text></>}
   </DeskMonitor>
   <DeskMonitor position={[.56,1.23,-.16]} title="LIVE HERDR PANE" tone="#b7d3c4" action={`terminal:${pane.pane_id}`} onOpen={onEnter}><TerminalScreen world={world} pane={pane} active={previewActive}/></DeskMonitor>
   <mesh position={[0,.815,.23]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[.46,.15]}/><meshStandardMaterial color="#2b3132" roughness={.55}/></mesh>
@@ -437,7 +438,7 @@ function CurvedCommand({position,worldName,doorTitles,statusCounts,board,onOpen}
   context.fillStyle='#d1b98e';context.font='600 64px Manrope, sans-serif';context.fillText(`LITTLE HQ  /  COMMAND  ·  ${worldName.slice(0,40)}`,110,130);
   const column=(x:number,heading:string,color:string,lines:{text:string;color?:string}[])=>{context.fillStyle=color;context.font='700 54px Manrope, sans-serif';context.fillText(heading,x,260);context.font='48px Manrope, sans-serif';lines.slice(0,6).forEach((line,index)=>{context.fillStyle=line.color||'#ece6da';context.fillText(line.text,x,350+index*80)})};
   column(110,'AT YOUR DOOR','#e8b894',doorTitles.length?doorTitles.map(title=>({text:`•  ${title.slice(0,38)}`})):[{text:'Nobody waiting',color:'#9fb8ab'}]);
-  column(1250,'THE FLOOR','#a9c8b5',Object.entries(statusCounts).map(([status,count])=>({text:`${count}  ${(statusWords[status]||status).toLowerCase()}`,color:statusColor[status]||'#ccc'})));
+  column(1250,'THE FLOOR','#a9c8b5',Object.keys(statusCounts).length?Object.entries(statusCounts).map(([status,count])=>({text:`${count}  ${(statusWords[status]||status).toLowerCase()}`,color:statusColor[status]||'#ccc'})):[{text:'No agents on the floor',color:'#9fb8ab'},{text:'Hire one from the dashboard',color:'#8ba99a'}]);
   column(2150,'BOARD','#c9b68d',[{text:board},{text:''},{text:''},{text:'Open dashboard  ↗',color:'#8ba99a'}]);
   texture.needsUpdate=true;
  },[texture,worldName,doorTitles.join('|'),JSON.stringify(statusCounts),board]);

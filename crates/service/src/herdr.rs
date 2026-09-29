@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use serde_json::Value;
+use serde_json::{json,Value};
 use std::{collections::HashMap,process::Stdio, time::Duration};
 use tokio::process::Command;
 
@@ -46,6 +46,8 @@ fn with_pane_display_fields(mut snapshot:Value)->Value{
             if !object.contains_key("title"){if let Some(title)=object.get("terminal_title_stripped").and_then(Value::as_str){object.insert("title".into(),Value::String(title.to_owned()));}}
         }
     }}
+    // Herdr names a workspace after its folder; a bare home folder shows as "~", which reads as noise on a department sign.
+    if let Some(spaces)=snapshot["workspaces"].as_array_mut(){for space in spaces{if space["label"]=="~"{space["label"]=json!("Home");}}}
     snapshot
 }
 
