@@ -59,7 +59,9 @@ fn created_id<'a>(value:&'a Value,entity:&str,key:&str)->Result<&'a str>{
 pub const ROLES:[&str;2]=["architect","worklog"];
 pub fn role_name(role:&str)->&'static str{match role{"architect"=>"architect","worklog"=>"Worklog specialist",_=>"specialist"}}
 
-pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,input:HireInput)->Result<HireResult>{
+pub async fn hire(store:&Store,herdr:&Herdr,world_id:&str,mut input:HireInput)->Result<HireResult>{
+    // Friendly names like "Aria Chen" become the Herdr-safe "aria-chen" instead of an error.
+    input.name=input.name.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join("-");
     let world=store.world(world_id)?;
     let path=receipt_path(store,world_id,&input.request_id)?;
     let _lock=lock_hires(&path).await?;

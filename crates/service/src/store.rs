@@ -319,10 +319,13 @@ impl Store {
         let status:std::collections::HashMap<&str,&str>=live.iter().map(|(t,s)|(t.as_str(),s.as_str())).collect();
         let rows:Vec<(String,String,String,i64)>={let mut q=tx.prepare("SELECT a.id,a.terminal,a.kind,a.created FROM attention a WHERE a.world=? AND a.state!='resolved' AND a.kind IN ('done','blocked') AND NOT EXISTS(SELECT 1 FROM attention_details d WHERE d.attention_id=a.id) ORDER BY a.created DESC")?;
             let rows=q.query_map([world],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;rows};
+        let reported:std::collections::HashSet<String>={let mut q=tx.prepare("SELECT DISTINCT a.terminal FROM attention a JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND a.state!='resolved'")?;
+            let rows=q.query_map([world],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;rows};
         let mut newest=std::collections::HashSet::new();let mut retired=0;
         for (id,terminal,kind,_) in rows{
             let note=match status.get(terminal.as_str()){
                 None=>Some("Pane closed in Herdr"),
+                Some(_) if reported.contains(&terminal)=>Some("Covered by this desk's own report"),
                 Some(_) if !newest.insert(terminal.clone())=>Some("Replaced by a newer update from this desk"),
                 Some(current) if kind=="blocked"&&*current!="blocked"=>Some("The agent is no longer blocked"),
                 _=>None};
@@ -509,6 +512,9 @@ mod tests {
         assert_eq!(store.attention(&world.id).unwrap().len(),1);
         store.retire_stale_attention(&world.id,&[]).unwrap();
         assert_eq!(store.attention(&world.id).unwrap()[0]["kind"],"decision");
+        store.observe(&world.id,&[json!({"terminal_id":"t2","pane_id":"w2:p1","agent_status":"done","agent":"codex"})]).unwrap();
+        store.retire_stale_attention(&world.id,&[("t2".into(),"done".into())]).unwrap();
+        assert_eq!(store.attention(&world.id).unwrap().len(),1);
     }
     #[test] fn attention_survives_dismissal_and_reopen() {
         let temp = tempfile::tempdir().unwrap();
