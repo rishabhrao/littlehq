@@ -80,6 +80,10 @@ impl Assistant {
             match appearance::list(store,&world.id){
                 Ok(styles)=>{
                     out.push_str(&format!("Approved office appearance: {} palette, {} greenery, {} window (revision {}).\n",styles.active.appearance.palette,styles.active.appearance.greenery,styles.active.appearance.view,styles.active.revision));
+                    let current=&styles.active.appearance;
+                    if !current.placements.is_empty(){out.push_str(&format!("Approved placement: {}\n",current.placements.iter().map(|p|format!("--room {}:{}",p.workspace,p.wing)).collect::<Vec<_>>().join(" ")));}
+                    if !current.rooms.is_empty(){out.push_str(&format!("Approved room styles (repeat them to keep them): {}\n",current.rooms.iter().map(|room|format!("--room-style {}={}{}",room.workspace,room.rug,if room.decor.is_empty(){String::new()}else{format!(":{}",room.decor.join(","))})).collect::<Vec<_>>().join(" ")));}
+                    if !current.looks.is_empty(){out.push_str(&format!("Approved worker looks (repeat them to keep them): {}\n",current.looks.iter().map(|look|format!("--look {}={}",look.terminal,look.person)).collect::<Vec<_>>().join(" ")));}
                     if !styles.active.appearance.placements.is_empty(){
                         let rooms=styles.active.appearance.placements.iter().take(12).map(|room|format!("{}: {}",room.workspace,room.wing)).collect::<Vec<_>>().join(", ");
                         out.push_str(&format!("Approved department placement (ordered; unlisted rooms use the default layout): {rooms}{}\n",if styles.active.appearance.placements.len()>12{"; additional rooms are in the saved appearance"}else{""}));

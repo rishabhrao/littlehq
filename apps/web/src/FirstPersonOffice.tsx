@@ -497,6 +497,19 @@ function MeetingTable({decision,wood,onOpen}:{decision:Attention|null;wood:THREE
   {[0,1,2].map(index=>{const angle=index*2.1+.4;return <Model key={index} name="modern_arm_chair_01" position={[Math.cos(angle)*1.15,0,Math.sin(angle)*1.15]} rotation={[0,Math.atan2(-Math.cos(angle),-Math.sin(angle)),0]} scale={.82} center/>})}
  </group>;
 }
+// The architect's easel beside the planning table: who designs the office and what they are doing, or an invitation to hire one.
+function ArchitectEasel({world,panes,pending,onStyle}:{world:OfficeProps['world'];panes:Pane[];pending:number;onStyle:()=>void}){
+ const studio=world.rooms.find(room=>room.role==='architect'&&!room.archived_at);const pane=studio?panes.find(item=>item.workspace_id===studio.workspace_id&&item.agent):null;
+ const line=!studio?'No architect yet':!pane?'Architect is away':pane.agent_status==='working'?'Designing right now…':pending?`${pending} design${pending===1?'':'s'} to review`:'Free · ask for a new look';
+ return <group position={[2.35,0,.75]} rotation={[0,-.25,0]} userData={{action:"style"}} onClick={event=>{event.stopPropagation();onStyle()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+  {[-.28,.28].map(x=><Block key={x} position={[x,.8,0]} size={[.04,1.6,.04]} color="#6d4a35"/>)}<Block position={[0,.75,-.25]} size={[.04,1.5,.04]} color="#6d4a35"/>
+  <Block position={[0,1.28,.03]} size={[.8,.62,.03]} color="#f4efe4" action="style"/>
+  <Text position={[0,1.5,.05]} fontSize={.05} letterSpacing={.12} color="#8a6a3c">OFFICE ARCHITECT</Text>
+  <Text position={[0,1.36,.05]} fontSize={.075} maxWidth={.72} color="#2b3534">{pane?(pane.name||pane.agent||'architect'):'Hire one'}</Text>
+  <Text position={[0,1.22,.05]} fontSize={.045} maxWidth={.72} color={pane?.agent_status==='working'?'#3b8a55':'#6b5a45'}>{line}</Text>
+  {[['#c98d6b',-.2],['#6b8fa8',0],['#8aa56b',.2]].map(([color,x])=><Block key={String(x)} position={[x as number,1.07,.05]} size={[.16,.1,.005]} color={color as string}/>)}
+ </group>;
+}
 function PlanningTable({layout,panes,onJump}:{layout:OfficeLayout;panes:Pane[];onJump:(room:RoomLayout)=>void}){
  const depth=9-layout.hallEnd;const fit=Math.min(1.55/depth,.9/16);const middle=(9+layout.hallEnd)/2;
  return <group position={[3.9,0,1.65]}>
@@ -740,6 +753,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <ambientLight intensity={mood.ambient}/><hemisphereLight args={['#dce8ee','#756d5f',.55]}/>
   <LightPool fixtures={fixtures} color={mood.light} intensity={mood.lamp}/>
   {fixtures.map((fixture,index)=><Fixture key={index} position={[fixture.x,fixture.y+.08,fixture.z]}/>)}
+  {props.onStyle&&<ArchitectEasel world={props.world} panes={props.snapshot.panes} pending={props.attention.filter(item=>item.state==='pending'&&item.title==='Office appearance ready for review').length} onStyle={props.onStyle}/>}
   <PlanningTable layout={layout} panes={props.snapshot.panes} onJump={room=>{focus.current={position:new THREE.Vector3(room.side*.55,1.68,room.centerZ),target:new THREE.Vector3(room.centerX,1.3,room.centerZ),then:()=>{},stay:true}}}/>
   <CEO props={props} pending={pending.length} working={working} wall={wall} wood={wood} floor={floor} ceiling={mood.ceiling} lush={lush}/>
   <Block position={[0,-.09,hallEnd/2]} size={[3.2,.18,-hallEnd]} material={floor}/><Block position={[0,3.48,hallEnd/2]} size={[3.32,.15,-hallEnd]} color={mood.ceiling}/>

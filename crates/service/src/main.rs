@@ -598,7 +598,7 @@ async fn observe_worlds(app:App){
                     let ids=workspace_ids(&snapshot);
                     let now:std::collections::BTreeSet<String>=ids.iter().cloned().collect();
                     if let Some(before)=departments.get(&world.id){
-                        for id in now.difference(before){let _=activity::record(&app.store,&world.id,"department",&format!("Department {id} opened in Herdr"));}
+                        for id in now.difference(before){let _=activity::record(&app.store,&world.id,"department",&format!("Department {id} opened in Herdr"));dress_new_department(&app,&world,&snapshot,id).await;}
                         for id in before.difference(&now){let _=activity::record(&app.store,&world.id,"department",&format!("Department {id} closed in Herdr (saved profile kept)"));}
                     }
                     departments.insert(world.id.clone(),now);
@@ -614,6 +614,18 @@ async fn observe_worlds(app:App){
             let _=triage_while_away(&app).await;
         }
     }
+}
+// The office grows with the work: when a department opens and this world has an architect that is free, ask it once
+// (a deterministic request ID per department) to propose dressing for the new room. The owner still previews and applies.
+async fn dress_new_department(app:&App,world:&store::World,snapshot:&Value,workspace:&str){
+    let Some(studio)=world.rooms.iter().find(|room|room.role.as_deref()==Some("architect")&&room.archived_at.is_none()) else{return};
+    if studio.workspace_id==workspace{return}
+    let Some(pane)=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["workspace_id"]==studio.workspace_id.as_str()&&pane["agent"].is_string()&&["idle","done"].contains(&pane["agent_status"].as_str().unwrap_or("")))) else{return};
+    let label=snapshot["workspaces"].as_array().and_then(|spaces|spaces.iter().find(|space|space["workspace_id"]==workspace)).and_then(|space|space["label"].as_str()).unwrap_or(workspace).to_owned();
+    let id=uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID,format!("{}:{workspace}:dress",world.id).as_bytes()).to_string();
+    let brief=format!("A new department opened: \"{label}\" (workspace {workspace}). Keep the current office look and propose dressing for this room only: a rug and decor that suit its goal, plus looks for its workers. Keep every other room's style as it is.");
+    let _guard=app.agent_action_lock.lock().await;
+    let _=appearance::request(&app.store,&app.herdr,&world.id,appearance::RequestInput{id,pane:pane["pane_id"].as_str().unwrap_or_default().to_owned(),brief}).await;
 }
 #[cfg(test)]mod tests{
     use super::*;
