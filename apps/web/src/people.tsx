@@ -17,7 +17,7 @@ export function assignLooks(ids:string[]):Record<string,string>{
 export function preloadPeople(){for(const name of PEOPLE)useGLTF.preload(`${asset}/${name}.glb`)}
 
 const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.35,.25,0))};
-export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying';
+export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying'|'cheer'|'sip';
 export type Place={x:number;z:number;facing:number;pose:Pose};
 export function poseForStatus(status:string):Pose{return ({working:'typing',idle:'break',done:'finished',blocked:'stuck',waiting:'waiting'} as Record<string,Pose>)[status]||'still'}
 const seatedPoses=new Set<Pose>(['typing','break','finished','stuck','waiting','still']);
@@ -96,6 +96,21 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
    else{aim('upperarm_r',-.14,-1,.02);aim('lowerarm_r',-.06,-1,.1);aim('hand_r',-.05,-1,.05)}
    both((s,x)=>{aim(`thigh_${x}`,.06*s,-1,0);aim(`calf_${x}`,.03*s,-1,-.02);aim(`foot_${x}`,.04*s,-.3,1)});
    break}
+  case 'cheer':{
+   // A short celebration when a turn finishes: both arms up with a little bounce.
+   const bounce=Math.abs(Math.sin(t*6))*.06;
+   rot('spine_01',-.08+breathe);rot('spine_02',-.1);rot('neck_01',-.15);rot('head',-.2,Math.sin(t*3)*.15);
+   both((s,x)=>{aim(`upperarm_${x}`,.38*s,1,.12+bounce);aim(`lowerarm_${x}`,.18*s,1,.05);aim(`hand_${x}`,.12*s,1,0)});
+   both((s,x)=>{aim(`thigh_${x}`,.06*s,-1,0);aim(`calf_${x}`,.03*s,-1,-.02);aim(`foot_${x}`,.04*s,-.3,1)});
+   break}
+  case 'sip':{
+   // Coffee break: cup in the right hand, the left hand talking, head turning to whoever is near.
+   const talk=Math.sin(t*2.3);const turn=Math.sin(t*.35)*.45;
+   rot('spine_01',breathe);rot('neck_01',.04,turn*.5);rot('head',.02,turn);
+   aim('upperarm_r',-.25,-1,.35);aim('lowerarm_r',.15,.25,1,-1.1);aim('hand_r',.1,.35,1,-1.1);
+   aim('upperarm_l',.3,-1,.3+talk*.12);aim('lowerarm_l',-.1,-.15+talk*.25,1,.6);aim('hand_l',-.1,-.1+talk*.3,1,.6);
+   both((s,x)=>{aim(`thigh_${x}`,.06*s,-1,0);aim(`calf_${x}`,.03*s,-1,-.02);aim(`foot_${x}`,.04*s,-.3,1)});
+   break}
   case 'walk':{
    const phase=stride*Math.PI*2/1.3;
    rot('spine_01',.04,Math.sin(phase)*.06);rot('neck_01',.02);rot('head',0,-Math.sin(phase)*.05);
@@ -147,21 +162,22 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
  const gltf=useGLTF(`${asset}/${model}.glb`);
  const info=useMemo(()=>rigInfo(gltf.scene),[gltf.scene]);
  const seed=useMemo(()=>{let hash=0;for(const char of id)hash=(hash*31+char.charCodeAt(0))|0;return (hash>>>0)%1000/1000},[id]);
- const {figure,bones,phone,folder}=useMemo(()=>{
+ const {figure,bones,phone,folder,cup}=useMemo(()=>{
   const figure=cloneRig(gltf.scene);tuneMaterials(figure,seed);
   const bones=new Map<string,THREE.Bone>();figure.traverse(object=>{if((object as THREE.Bone).isBone)bones.set(object.name,object as THREE.Bone)});
   const phone=new THREE.Mesh(new THREE.BoxGeometry(.075,.15,.009),new THREE.MeshStandardMaterial({color:'#15191c',roughness:.25,metalness:.6}));
   const folder=new THREE.Mesh(new THREE.BoxGeometry(.24,.31,.018),new THREE.MeshStandardMaterial({color:'#e8dfcc',roughness:.8}));
-  for(const item of [phone,folder]){item.castShadow=true;item.visible=false;item.raycast=()=>{}}
-  return {figure,bones,phone,folder};
+  const cup=new THREE.Mesh(new THREE.CylinderGeometry(.038,.03,.1,14),new THREE.MeshStandardMaterial({color:'#f3efe6',roughness:.35}));
+  for(const item of [phone,folder,cup]){item.castShadow=true;item.visible=false;item.raycast=()=>{}}
+  return {figure,bones,phone,folder,cup};
  },[gltf.scene,seed]);
  useEffect(()=>{
   const hand=bones.get('hand_r');if(!hand)return;
   const scale=new THREE.Vector3();hand.getWorldScale(scale);const inverse=1/Math.max(scale.x,1e-4);
-  phone.scale.setScalar(inverse);folder.scale.setScalar(inverse);phone.position.set(0,.1*inverse,.035*inverse);phone.rotation.set(0,0,0);folder.position.set(.02*inverse,.12*inverse,.05*inverse);
-  hand.add(phone,folder);
-  return()=>{hand.remove(phone,folder);phone.geometry.dispose();(phone.material as THREE.Material).dispose();folder.geometry.dispose();(folder.material as THREE.Material).dispose()};
- },[bones,phone,folder]);
+  phone.scale.setScalar(inverse);folder.scale.setScalar(inverse);cup.scale.setScalar(inverse);cup.position.set(0,.1*inverse,.04*inverse);phone.position.set(0,.1*inverse,.035*inverse);phone.rotation.set(0,0,0);folder.position.set(.02*inverse,.12*inverse,.05*inverse);
+  hand.add(phone,folder,cup);
+  return()=>{hand.remove(phone,folder,cup);cup.geometry.dispose();(cup.material as THREE.Material).dispose();phone.geometry.dispose();(phone.material as THREE.Material).dispose();folder.geometry.dispose();(folder.material as THREE.Material).dispose()};
+ },[bones,phone,folder,cup]);
  const group=useRef<THREE.Group>(null);const lift=useRef<THREE.Group>(null);const {camera}=useThree();
  const state=useRef({position:new THREE.Vector3(place.x,0,place.z),facing:place.facing,path:[] as THREE.Vector3[],stride:0,current:new Map<string,THREE.Quaternion>(),lift:0,key:'',initialized:false});
  const placeKey=`${place.x.toFixed(2)}:${place.z.toFixed(2)}`;
@@ -185,7 +201,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
   for(const [name,value] of target.q){const now=s.current.get(name);if(now)now.slerp(value,blend);else s.current.set(name,value.clone())}
   s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
   applyPose(bones,info,s.current);
-  phone.visible=!walking&&place.pose==='break';folder.visible=walking?place.pose==='carrying':place.pose==='carrying';
+  phone.visible=!walking&&place.pose==='break';cup.visible=place.pose==='sip';if(cup.visible&&cup.parent){cup.parent.getWorldQuaternion(folderAim.hand);cup.quaternion.copy(folderAim.hand.invert())}folder.visible=walking?place.pose==='carrying':place.pose==='carrying';
   // The hand bone holds the folder edge-on (it read as a stick). Turn its face toward whoever the person faces, tilted back like a held file.
   if(folder.visible&&group.current&&folder.parent){group.current.getWorldQuaternion(folderAim.body);folder.parent.getWorldQuaternion(folderAim.hand);folder.quaternion.copy(folderAim.hand.invert()).multiply(folderAim.body).multiply(folderAim.tilt)}
   if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing;group.current.visible=camera.position.distanceTo(s.position)<24}

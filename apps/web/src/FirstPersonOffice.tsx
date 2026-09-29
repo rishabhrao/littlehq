@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {Terminal as XTerm} from '@xterm/xterm';
 import {api,decodeFrame,terminalSocket,token,type AppearanceStyle,type Attention,type Pane} from './api';
 import type {OfficeProps} from './sceneTypes';
-import {INNER_X,OUTER_X,attentionVisits,deskPoint,deskAngle,deskZ,doorSlot,entranceSlot,layoutOffice,livePreviewSet,seatFor,walkable,zoneAt,type OfficeLayout,type RoomLayout} from './officeLayout';
+import {INNER_X,OUTER_X,LOUNGE_X,loungeSpots,attentionVisits,deskPoint,deskAngle,deskZ,doorSlot,entranceSlot,layoutOffice,livePreviewSet,seatFor,walkable,zoneAt,type OfficeLayout,type RoomLayout} from './officeLayout';
 import {PEOPLE,Person,assignLooks,poseForStatus,preloadPeople,type Place} from './people';
 import {OfficeSound} from './officeSound';
 
@@ -68,14 +68,63 @@ function Backdrop({name,turn,intensity}:{name:string;turn:number;intensity:numbe
 // Each panorama has an ugly side (a wall, shutters, a hut). Department windows show a flat crop of a good arc
 // instead of the sky sphere, so every wing looks out on the view. Arcs are fractions of the image width.
 const goodArcs:Record<string,number[]>={canary_wharf:[0,.78],illovo_beach_balcony:[.62,.78],fouriesburg_mountain_lookout_2:[.02,.6]};
-function ViewCard({name,room,intensity}:{name:string;room:RoomLayout;intensity:number}){
+function ViewPlane({name,arc,position,rotation,width,intensity}:{name:string;arc:number;position:[number,number,number];rotation:number;width:number;intensity:number}){
  const base=useTexture(`${asset}/views/${name}.jpg`) as THREE.Texture;
- const texture=useMemo(()=>{const arcs=goodArcs[name]||[0];const crop=base.clone();crop.colorSpace=THREE.SRGBColorSpace;crop.wrapS=THREE.RepeatWrapping;crop.repeat.set(.2,.36);crop.offset.set(arcs[room.index%arcs.length],.46);crop.needsUpdate=true;return crop},[base,name,room.index]);
+ const texture=useMemo(()=>{const arcs=goodArcs[name]||[0];const crop=base.clone();crop.colorSpace=THREE.SRGBColorSpace;crop.wrapS=THREE.RepeatWrapping;crop.repeat.set(.2,.36);crop.offset.set(arcs[arc%arcs.length],.46);crop.needsUpdate=true;return crop},[base,name,arc]);
  useEffect(()=>()=>texture.dispose(),[texture]);
  const tone=Math.min(1,.55+intensity*.25);
- return <mesh position={[room.side*(OUTER_X+6),1.7,room.centerZ]} rotation={[0,-room.side*Math.PI/2,0]}><planeGeometry args={[room.depth+8,9]}/><meshBasicMaterial map={texture} color={new THREE.Color(tone,tone,tone)} toneMapped={false}/></mesh>;
+ return <mesh position={position} rotation={[0,rotation,0]}><planeGeometry args={[width,9]}/><meshBasicMaterial map={texture} color={new THREE.Color(tone,tone,tone)} toneMapped={false}/></mesh>;
+}
+function ViewCard({name,room,intensity}:{name:string;room:RoomLayout;intensity:number}){
+ return <ViewPlane name={name} arc={room.index} position={[room.side*(OUTER_X+6),1.7,room.centerZ]} rotation={-room.side*Math.PI/2} width={room.depth+8} intensity={intensity}/>;
+}
+// The break room at the end of the hall: idle and finished workers drift here for coffee and a chat, then go back.
+function Lounge({hallEnd,loungeEnd,wall,floor,ceiling,view,viewIntensity,name}:{hallEnd:number;loungeEnd:number;wall:THREE.Material;floor:THREE.Material;ceiling:string;view:string;viewIntensity:number;name:string}){
+ const depth=hallEnd-loungeEnd;const mid=(hallEnd+loungeEnd)/2;const X=LOUNGE_X+.06;
+ return <group>
+  <Block position={[0,-.09,mid]} size={[2*X,.18,depth]} material={floor}/><Block position={[0,3.48,mid]} size={[2*X,.15,depth]} color={ceiling}/>
+  {[-1,1].map(side=><group key={side}>
+   <Block position={[side*(1.66+(X-1.66)/2),1.75,hallEnd]} size={[X-1.66+.12,3.5,.14]} material={wall}/>
+   <Block position={[side*X,1.75,mid]} size={[.14,3.5,depth]} material={wall}/>
+  </group>)}
+  <Block position={[0,3.02,hallEnd]} size={[3.32,.96,.14]} material={wall}/>
+  <Text position={[0,2.78,hallEnd-.09]} rotation={[0,Math.PI,0]} fontSize={.14} letterSpacing={.16} color="#8f7648">THE LOUNGE</Text>
+  <Text position={[0,2.78,hallEnd+.09]} fontSize={.12} letterSpacing={.16} color="#8f7648">LOUNGE · COFFEE</Text>
+  {/* Back wall: a full-height window onto the skyline. */}
+  <Block position={[0,.45,loungeEnd]} size={[2*X,.9,.17]} material={wall}/><Block position={[0,3.15,loungeEnd]} size={[2*X,.7,.17]} material={wall}/>
+  <Glass position={[0,1.85,loungeEnd]} size={[2*X,1.9,.04]}/>
+  {[-4,-2,0,2,4].map(x=><Block key={x} position={[x*1.3,1.85,loungeEnd]} size={[.07,1.9,.1]} color="#303c3e" metalness={.7}/>)}
+  <Suspense fallback={null}><ViewPlane name={view} arc={1} position={[0,1.7,loungeEnd-6]} rotation={0} width={2*X+8} intensity={viewIntensity}/></Suspense>
+  {/* Coffee bar along the left wall. */}
+  <group position={[-4.75,0,hallEnd-2.5]}>
+   <Block position={[0,.5,0]} size={[.7,1,3.4]} color="#3b2f28" roughness={.5}/>
+   <Block position={[0,1.03,0]} size={[.78,.06,3.5]} color="#d9d2c4" roughness={.25}/>
+   <Block position={[.02,1.3,-1]} size={[.4,.48,.36]} color="#1e2224" metalness={.6} roughness={.3}/>
+   <Block position={[.2,1.36,-1]} size={[.02,.12,.2]} color="#c8a46a" metalness={.8}/>
+   {[-.2,.2,.6].map(z=><mesh key={z} position={[.1,1.1,z]} castShadow><cylinderGeometry args={[.04,.032,.1,14]}/><meshStandardMaterial color="#f3efe6" roughness={.35}/></mesh>)}
+   <Model name="ceramic_vase_03" position={[0,1.06,1.3]} scale={.9}/>
+   <Text position={[.45,1.75,0]} rotation={[0,Math.PI/2,0]} fontSize={.16} color="#8f7648">COFFEE</Text>
+  </group>
+  {/* High table for standing chats. */}
+  <group position={[-1.2,0,hallEnd-4.3]}>
+   <mesh position={[0,.54,0]}><cylinderGeometry args={[.05,.05,1.08,12]}/><meshStandardMaterial color="#232a2c" metalness={.7}/></mesh>
+   <mesh position={[0,1.09,0]} castShadow receiveShadow><cylinderGeometry args={[.42,.42,.04,28]}/><meshStandardMaterial color="#6d4a35" roughness={.4}/></mesh>
+   <mesh position={[0,.02,0]}><cylinderGeometry args={[.28,.28,.04,20]}/><meshStandardMaterial color="#232a2c" metalness={.7}/></mesh>
+  </group>
+  {/* Sofa facing the window, with a coffee table and rug. */}
+  <mesh position={[2.1,.006,loungeEnd+2.4]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[3.6,2.6]}/><meshStandardMaterial color="#7b6a55" roughness={.98}/></mesh>
+  <Model name="sofa_02" position={[2.1,0,loungeEnd+1.55]} rotation={[0,Math.PI,0]} scale={1.25} center/>
+  <Model name="modern_coffee_table_01" position={[2.1,0,loungeEnd+2.9]} scale={1} center/>
+  <Model name="mid_century_lounge_chair" position={[4.2,0,loungeEnd+3.4]} rotation={[0,-Math.PI/2+.5,0]} scale={.95} center/>
+  {[[-1.2,hallEnd-4.3],[2.1,loungeEnd+2.8]].map(([x,z])=><Model key={x} name="modern_ceiling_lamp_01" position={[x,2.5,z]} scale={.9}/>)}
+  <mesh position={[-1.2,.006,hallEnd-4.3]} rotation={[-Math.PI/2,0,0]} receiveShadow><circleGeometry args={[1.5,40]}/><meshStandardMaterial color="#56615c" roughness={.98}/></mesh>
+  <Model name="potted_plant_04" position={[4.7,0,loungeEnd+.6]}/><Model name="potted_plant_02" position={[-4.7,0,loungeEnd+.6]}/>
+  <Model name="planter_box_01" position={[4.6,0,hallEnd-.6]} scale={.8}/>
+  <Text position={[-4.9,2.6,mid]} rotation={[0,Math.PI/2,0]} fontSize={.08} color="#6d6a62">{name}</Text>
+ </group>;
 }
 const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
+const hashOf=(text:string)=>{let hash=2166136261;for(const char of text){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619)}return hash>>>0};
 function Fixture({position}:{position:[number,number,number]}){
  return <group position={position}>
   <mesh position={[0,-.01,0]}><boxGeometry args={[1.25,.04,.2]}/><meshStandardMaterial color="#2a2d2c" metalness={.6} roughness={.4}/></mesh>
@@ -466,20 +515,12 @@ function CurvedCommand({position,worldName,doorTitles,statusCounts,board,onOpen}
   <mesh position={[0,-.44,.02]} scale={[1.6,1,.8]} castShadow receiveShadow><cylinderGeometry args={[.17,.18,.014,48]}/><meshStandardMaterial color="#8d9296" metalness={.9} roughness={.25}/></mesh>
  </group>;
 }
-function HallEnd({z,wall,name}:{z:number;wall:THREE.Material;name:string}){
- return <group>
-  <Block position={[0,1.75,z]} size={[3.44,3.5,.14]} material={wall}/>
-  <Text position={[0,2.9,z+.09]} fontSize={.16} letterSpacing={.18} color="#8f7648">LITTLE HQ</Text>
-  <Text position={[0,2.7,z+.09]} fontSize={.065} color="#6d6a62">{name}</Text>
-  <Model name="potted_plant_02" position={[1.2,0,z+.45]}/>
- </group>;
-}
 function WalkRig({layout,actions,active,focus,reducedMotion,storageKey,onNear,onLock,onRoom}:{layout:OfficeLayout;actions:Map<string,Action>;active:boolean;focus:{current:Focus|null};reducedMotion:boolean;storageKey:string;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void}){
  const {camera,gl,scene}=useThree();const keys=useRef(new Set<string>());const yaw=useRef(.12);const pitch=useRef(0);const near=useRef<Action|null>(null);const dragging=useRef(false);
  const raycaster=useMemo(()=>{const caster=new THREE.Raycaster();caster.far=3.6;return caster},[]);
  const probe=useRef(0);const room=useRef<string|null>(null);const saved=useRef(0);
  // Test/automation hook: place the camera directly (x, z, yaw, pitch).
- useEffect(()=>{(window as unknown as {__cam?:(x:number,z:number,y:number,p:number)=>void;__lhqCamera?:THREE.Camera}).__cam=(x,z,y,p)=>{camera.position.set(x,1.68,z);yaw.current=y;pitch.current=p};(window as unknown as {__lhqCamera?:THREE.Camera}).__lhqCamera=camera},[camera]);
+ useEffect(()=>{(window as unknown as {__cam?:(x:number,z:number,y:number,p:number)=>void;__lhqCamera?:THREE.Camera}).__cam=(x,z,y,p)=>{camera.position.set(x,1.68,z);yaw.current=y;pitch.current=p};(window as unknown as {__lhqCamera?:THREE.Camera;__lhqLayout?:OfficeLayout}).__lhqCamera=camera;(window as unknown as {__lhqLayout?:OfficeLayout}).__lhqLayout=layout},[camera,layout]);
  const tween=useRef<{from:THREE.Vector3;to:THREE.Vector3;fromYaw:number;toYaw:number;fromPitch:number;toPitch:number;start:number;duration:number;then?:()=>void}|null>(null);
  const home=useRef<{position:THREE.Vector3;yaw:number;pitch:number}|null>(null);
  useEffect(()=>{
@@ -566,7 +607,10 @@ function routeThrough(layout:OfficeLayout){
   const points:THREE.Vector3[]=[];const a=zoneAt(from.x,from.z,layout);const b=zoneAt(to.x,to.z,layout);
   const roomOf=(id?:string)=>layout.rooms.find(room=>room.workspace.workspace_id===id);
   const same=a?.kind===b?.kind&&a?.id===b?.id;
+  const toHallEnd=[new THREE.Vector3(0,0,layout.hallEnd+.7),new THREE.Vector3(0,0,layout.hallEnd-.9)];
+  if(a?.kind==='lounge'&&!same)points.push(...[...toHallEnd].reverse());
   if(a?.kind==='room'&&!same){const room=roomOf(a.id);if(room)points.push(new THREE.Vector3(room.side*2.7,0,from.z),new THREE.Vector3(room.side*2.2,0,room.centerZ),new THREE.Vector3(room.side*.7,0,room.centerZ))}
+  if(b?.kind==='lounge'&&!same)points.push(...toHallEnd);
   if(b?.kind==='room'&&!same){const room=roomOf(b.id);if(room)points.push(new THREE.Vector3(room.side*.7,0,room.centerZ),new THREE.Vector3(room.side*2.2,0,room.centerZ),new THREE.Vector3(room.side*2.7,0,to.z))}
   if(same&&b?.kind==='room'){const room=roomOf(b.id);if(room)points.push(new THREE.Vector3(room.side*2.7,0,from.z),new THREE.Vector3(room.side*2.7,0,to.z))}
   points.push(new THREE.Vector3(to.x,0,to.z));
@@ -611,15 +655,33 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
  const route=useMemo(()=>routeThrough(layout),[layout]);
  const assistantItem=assistantTerminal?props.attention.find(item=>item.state==='pending'&&item.terminal===assistantTerminal)||null:null;
  const companion=useCompanion(follow,layout);
- const fixtures=useMemo(()=>{const list=[[-2.7,3.35,3.2],[2.7,3.35,3.2],[-2.7,3.35,7.1],[2.7,3.35,7.1]].map(([x,y,z])=>new THREE.Vector3(x,y,z));for(let z=-2;z>hallEnd;z-=4)list.push(new THREE.Vector3(0,3.36,z));for(const room of rooms)room.deskPanes.forEach((_,index)=>list.push(new THREE.Vector3(...deskPoint(room,index,0,3.37,.3))));for(const room of rooms)if(!room.deskPanes.length)list.push(new THREE.Vector3(room.centerX,3.37,room.centerZ));return list},[rooms,hallEnd]);
+ const fixtures=useMemo(()=>{const list=[[-2.7,3.35,3.2],[2.7,3.35,3.2],[-2.7,3.35,7.1],[2.7,3.35,7.1]].map(([x,y,z])=>new THREE.Vector3(x,y,z));for(let z=-2;z>hallEnd;z-=4)list.push(new THREE.Vector3(0,3.36,z));for(const [x,dz] of [[-2.8,-2],[2.8,-2],[-2.8,-5.2],[2.8,-5.2]])list.push(new THREE.Vector3(x,3.36,hallEnd+dz));for(const room of rooms)room.deskPanes.forEach((_,index)=>list.push(new THREE.Vector3(...deskPoint(room,index,0,3.37,.3))));for(const room of rooms)if(!room.deskPanes.length)list.push(new THREE.Vector3(room.centerX,3.37,room.centerZ));return list},[rooms,hallEnd]);
  const autoLooks=useMemo(()=>assignLooks(props.snapshot.panes.map(pane=>pane.terminal_id)),[props.snapshot.panes]);
+ const [clock,setClock]=useState(()=>Date.now());
+ useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),5000);return()=>clearInterval(timer)},[]);
+ // Remember who was working so a finished turn triggers a short cheer.
+ const cheers=useRef(new Map<string,number>());const lastStatus=useRef(new Map<string,string>());
+ useEffect(()=>{for(const pane of props.snapshot.panes){const before=lastStatus.current.get(pane.terminal_id);if(before==='working'&&pane.agent_status==='done'){cheers.current.set(pane.terminal_id,Date.now()+6000);setClock(Date.now())}lastStatus.current.set(pane.terminal_id,pane.agent_status)}},[props.snapshot.panes]);
  const people=useMemo(()=>{
   const away=new Map<string,{place:Place;item:Attention;parked:boolean;labelled:boolean;labelY:number}>();
   pending.forEach((visit,index)=>{const slot=doorSlot(index);away.set(visit.pane.terminal_id,{place:{...slot,pose:'carrying'},item:visit.item,parked:false,labelled:index<2,labelY:2.02})});
   const perRoom=new Map<string,number>();
   for(const visit of parked){const room=rooms.find(item=>item.workspace.workspace_id===visit.pane.workspace_id);if(!room)continue;const count=perRoom.get(room.workspace.workspace_id)||0;perRoom.set(room.workspace.workspace_id,count+1);away.set(visit.pane.terminal_id,{place:{...entranceSlot(room,count),pose:'carrying'},item:visit.item,parked:true,labelled:count===0,labelY:2.02})}
-  return rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({room,pane,index}))).filter(({pane})=>pane.agent).map(({room,pane,index})=>{const visit=away.get(pane.terminal_id);const seat=seatFor(room,index);return {pane,place:visit?.place||{...seat,pose:props.stale?'still' as const:poseForStatus(pane.agent_status)},visit}});
- },[rooms,pending,parked,props.stale]);
+  // Ambient life, never a status claim: a free (idle or finished) worker takes a coffee break for a while in each
+  // few minutes, and a worker whose turn just finished cheers first. Working and blocked people stay at their desks.
+  const spots=loungeSpots(layout);let spot=0;
+  return rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({room,pane,index}))).filter(({pane})=>pane.agent).map(({room,pane,index})=>{
+   const visit=away.get(pane.terminal_id);const seat=seatFor(room,index);
+   if(visit)return {pane,place:visit.place,visit};
+   const base={...seat,pose:props.stale?'still' as const:poseForStatus(pane.agent_status)};
+   if(props.stale||reducedMotion)return {pane,place:base,visit};
+   if((cheers.current.get(pane.terminal_id)||0)>clock)return {pane,place:{...seat,pose:'cheer' as const},visit};
+   const free=pane.agent_status==='idle'||pane.agent_status==='done';
+   const cycle=(clock/1000+hashOf(pane.terminal_id)%150)%150;
+   if(free&&cycle<80&&spot<spots.length){const at=spots[spot++];return {pane,place:{x:at.x,z:at.z,facing:at.facing,pose:at.seated?'break' as const:'sip' as const},visit,onBreak:true}}
+   return {pane,place:base,visit};
+  });
+ },[rooms,pending,parked,props.stale,layout,clock,reducedMotion]);
  return <>
   <color attach="background" args={['#c4c8c4']}/><Environment files={`${asset}/${views[props.appearance.view]||views.city}_2k.hdr`} environmentIntensity={mood.sky+.06} environmentRotation={[0,viewTurn[props.appearance.view]||0,0]}/>
   <Backdrop name={views[props.appearance.view]||views.city} turn={viewTurn[props.appearance.view]||0} intensity={mood.sky*2.2}/>
@@ -631,8 +693,8 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <Block position={[0,-.09,hallEnd/2]} size={[3.2,.18,-hallEnd]} material={floor}/><Block position={[0,3.48,hallEnd/2]} size={[3.32,.15,-hallEnd]} color={mood.ceiling}/>
   {hallWalls.map(segment=><Block key={`${segment.side}:${segment.from}`} position={[segment.side*1.66,1.75,(segment.from+segment.to)/2]} size={[.12,3.5,segment.from-segment.to]} material={wall}/>)}
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
-  <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
-  <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
+  <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name}/>
+  <group position={[3.5,0,hallEnd-.09]} rotation={[0,Math.PI,0]}><ProjectWall z={0} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/></group>
   {rooms.map(room=><Department key={room.workspace.workspace_id} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:assistantItem?'carrying':'standing'}} route={route} reducedMotion={reducedMotion} action={assistantItem?`visit:${assistantItem.id}`:'assistant'} onClick={assistantItem?()=>props.onAttention(assistantItem):props.onAssistant} labelY={2.0} label={assistantItem?<VisitLabel item={assistantItem} parked={false}/>:<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
