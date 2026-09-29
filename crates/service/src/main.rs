@@ -141,6 +141,7 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/{item}/artifacts/{index}",get(attention_artifact_preview))
         .route("/worlds/{id}/attention/{item}/artifacts/{index}/image",get(attention_artifact_image))
         .route("/worlds/{id}/attention/{item}",patch(update_attention))
+        .route("/worlds/{id}/attention/{item}/reply",axum::routing::post(reply_attention))
         .route("/worlds/{id}/board",get(board))
         .route("/worlds/{id}/board/paths",get(board_paths))
         .route("/worlds/{id}/groups",axum::routing::post(add_group))
@@ -362,6 +363,26 @@ async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&Attenti
 }
 #[derive(Deserialize)]struct AttentionUpdate{state:String,#[serde(default)]note:Option<String>}
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}
+#[derive(Deserialize)]struct AttentionReply{text:String}
+// Owner-clicked answer at the door: send it to the worker's live pane as a visible prompt, then resolve with the same text.
+// A working agent is never interrupted, and a failed send leaves the item open.
+async fn reply_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionReply>)->ApiResult<Value>{
+    let text=input.text.trim();
+    if text.is_empty()||text.len()>2000{return Err(anyhow::anyhow!("Write an answer of 1–2,000 characters").into())}
+    let world=app.store.world(&id)?;
+    let found=app.store.attention(&id)?.into_iter().find(|entry|entry["id"]==item.as_str()).ok_or_else(||anyhow::anyhow!("That request is already resolved or gone"))?;
+    let snapshot=app.herdr.snapshot(&world.session).await?;
+    let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["terminal_id"]==found["terminal"])).cloned().ok_or_else(||anyhow::anyhow!("That worker's pane is closed, so the answer cannot be delivered. Resolve it instead"))?;
+    let pane_id=pane["pane_id"].as_str().unwrap_or_default().to_owned();
+    if pane["agent_status"]=="working"{return Err(anyhow::anyhow!("The worker is busy right now. Try again when it stops, or open its desk").into())}
+    let prompt=format!("The owner answered your Little HQ request \"{}\":\n\n{text}\n\nContinue with this answer. Report to Little HQ again if you need the owner.",found["title"].as_str().unwrap_or("request"));
+    let _guard=app.agent_action_lock.lock().await;
+    let sent=app.herdr.json(Some(&world.session),&["agent","prompt",&pane_id,&prompt]).await;
+    let _=ledger::record(&app.store,"owner","reply",&id,&format!("Answered \"{}\" in pane {pane_id}",found["title"].as_str().unwrap_or("")),if sent.is_ok(){"sent"}else{"failed"});
+    sent.map_err(|error|anyhow::anyhow!("Herdr did not accept the answer: {error}"))?;
+    app.store.attention_state(&id,&item,"resolved",Some(&format!("{text} (sent to the worker)")))?;
+    Ok(Json(json!({"sent":true,"pane":pane_id})))
+}
 async fn board(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::Board>{Ok(Json(app.boards.board(&app.store,&id)?))}
 async fn board_paths(State(app):State<App>,Path(id):Path<String>)->ApiResult<board::BoardPaths>{Ok(Json(board::Boards::paths(&app.store,&id)?))}
 #[derive(Deserialize)]struct NewTask{title:String,#[serde(default)]notes:String,group:Option<String>,priority:Option<String>}

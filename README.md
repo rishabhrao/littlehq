@@ -57,7 +57,7 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 
 - **First-person office**: walk with WASD or glide with **1–9** (departments) and **H** (your desk). Aim at anything and press **E**. **T** gives a tour with a one-line summary per department, optionally read aloud by a voice on your Mac. **⌘K** jumps anywhere without walking, and **Overview** shows a map-like view.
 - **People as presence**: 8 realistic CC0 MakeHuman office workers with per-agent tints and a look you can change (**C**). Six observed states each have their own pose. Workers walk real routes through doors and halls.
-- **Attention at your door**: decisions, blockers, reviews and finished work queue in the hall, sorted and never lost. Choose *Later* and the worker waits by their department. Close your door or take a nap to go do-not-disturb, then get a briefing of what arrived when you return.
+- **Attention at your door**: decisions, blockers, reviews and finished work queue in the hall, sorted and never lost. Pick an option and choose *Answer and tell* to send your answer straight to the worker's pane. Accepting a card closes the worker's reports about it, and outdated automatic alerts (a newer update, a closed pane, a blocker that cleared) close themselves with a note in history. Choose *Later* and the worker waits by their department. Close your door or take a nap to go do-not-disturb, then get a briefing of what arrived when you return.
 - **CEO room**: a curved ultrawide command screen, an operations TV, a meeting table that lays out the oldest pending decision with its options, a deliverables inbox, a planning-table model of the whole floor (click a room to go there), a Markdown task board and a project wall of topics.
 - **Real terminals**: the live monitor streams the pane read-only. Click it and the camera glides in and opens the real Herdr pane with full control. Close it and you're back where you stood. A department opens as a tiled view of all its panes.
 - **Assistant (second brain)**: pick any agent pane in any Herdr session. It gets a continuously refreshed local briefing, an append-only change log to catch up from, and owner-editable memory. It can follow you around the office. On a direct request it can hire workers or assign cards, and you can revoke either permission, cap hires per day, or let it triage your door while you're away. Every staffing, assignment, interrupt and permission change lands in an inspectable decision ledger.
@@ -127,7 +127,7 @@ Details: [architecture](docs/architecture.md) · [identities, lifecycles and rec
 
 ## Verification
 
-- 80 Rust tests.
+- 81 Rust tests.
 - `scripts/real-herdr-check.sh` types into a real (throwaway) Herdr pane through Little HQ and reads the result back. It also proves the interrupt.
 - The synthetic demo exercises every state, outage (`herdr-offline`), triage and recovery.
 - Measured 60 fps with a worst frame of 18 ms at 1400×860 in Chrome on Apple Silicon.
