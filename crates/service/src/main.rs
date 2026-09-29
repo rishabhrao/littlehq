@@ -37,7 +37,7 @@ struct Args {
     /// Send a planned Markdown task to an idle or finished agent pane.
     Assign {#[arg(long)] world:String,#[arg(long)] task:String,#[arg(long)] pane:String},
     /// Submit a bounded office appearance proposal from a visible Herdr pane.
-    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String,#[arg(long)] wall_art:Option<PathBuf>,#[arg(long="room")] rooms:Vec<String>},
+    AppearancePropose {#[arg(long)] world:String,#[arg(long)] pane:String,#[arg(long)] id:String,#[arg(long)] label:String,#[arg(long)] palette:String,#[arg(long)] greenery:String,#[arg(long,default_value="city")] view:String,#[arg(long)] wall_art:Option<PathBuf>,#[arg(long="room")] rooms:Vec<String>,#[arg(long="room-style")] room_styles:Vec<String>,#[arg(long="look")] looks:Vec<String>},
 }
 #[derive(Clone)]
 struct App {store:Arc<Store>,boards:Arc<board::Boards>,assistant:Arc<assistant::Assistant>,updates:Arc<updates::Updates>,agent_action_lock:Arc<tokio::sync::Mutex<()>>,herdr:herdr::Herdr,worklog:worklog::Worklog,token:String,origin:String,shutdown:tokio::sync::watch::Sender<bool>,chrome:Arc<chrome::Relay>}
@@ -83,9 +83,12 @@ async fn main()->anyhow::Result<()> {
                 let result=result?;
                 println!("{}",serde_json::to_string(&result)?);
             },
-            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view,wall_art,rooms}=>{
+            CliCommand::AppearancePropose{world,pane,id,label,palette,greenery,view,wall_art,rooms,room_styles,looks}=>{
+                // --room-style <workspace-id>=<rug>[:decor,decor]   --look <terminal-id>=<person>
+                let room_styles=room_styles.into_iter().map(|entry|{let (workspace,rest)=entry.split_once('=').ok_or_else(||anyhow::anyhow!("Use --room-style <workspace-id>=<rug>[:decor,...]"))?;let (rug,decor)=rest.split_once(':').unwrap_or((rest,""));Ok(appearance::RoomStyle{workspace:workspace.into(),rug:rug.into(),decor:decor.split(',').filter(|item|!item.is_empty()).map(str::to_owned).collect()})}).collect::<anyhow::Result<Vec<_>>>()?;
+                let looks=looks.into_iter().map(|entry|{let (terminal,person)=entry.split_once('=').ok_or_else(||anyhow::anyhow!("Use --look <terminal-id>=<person>"))?;Ok(appearance::WorkerLook{terminal:terminal.into(),person:person.into()})}).collect::<anyhow::Result<Vec<_>>>()?;
                 let placements=rooms.into_iter().map(|room|{let (workspace,wing)=room.rsplit_once(':').ok_or_else(||anyhow::anyhow!("Use --room <workspace-id>:left|right"))?;Ok(appearance::RoomPlacement{workspace:workspace.into(),wing:wing.into()})}).collect::<anyhow::Result<Vec<_>>>()?;
-                let input=appearance::ProposalInput{id:id.clone(),pane,label,appearance:appearance::Appearance{version:1,palette,greenery,view,wall_art:wall_art.as_ref().map(|_|id),placements}};
+                let input=appearance::ProposalInput{id:id.clone(),pane,label,appearance:appearance::Appearance{version:1,palette,greenery,view,wall_art:wall_art.as_ref().map(|_|id),placements,rooms:room_styles,looks}};
                 let result=verified_appearance_proposal(&store,&herdr,&world,input,wall_art.as_deref()).await?;
                 println!("{}",serde_json::to_string(&result)?);
             },

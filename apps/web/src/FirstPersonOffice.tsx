@@ -70,7 +70,7 @@ function Backdrop({name,turn,intensity}:{name:string;turn:number;intensity:numbe
 const goodArcs:Record<string,number[]>={canary_wharf:[0,.78],illovo_beach_balcony:[.62,.78],fouriesburg_mountain_lookout_2:[.02,.6]};
 function ViewPlane({name,arc,position,rotation,width,intensity}:{name:string;arc:number;position:[number,number,number];rotation:number;width:number;intensity:number}){
  const base=useTexture(`${asset}/views/${name}.jpg`) as THREE.Texture;
- const texture=useMemo(()=>{const arcs=goodArcs[name]||[0];const crop=base.clone();crop.colorSpace=THREE.SRGBColorSpace;crop.wrapS=THREE.RepeatWrapping;crop.repeat.set(.2,.36);crop.offset.set(arcs[arc%arcs.length],.46);crop.needsUpdate=true;return crop},[base,name,arc]);
+ const texture=useMemo(()=>{const arcs=goodArcs[name]||[0];const crop=base.clone();crop.colorSpace=THREE.SRGBColorSpace;crop.wrapS=THREE.RepeatWrapping;crop.repeat.set(.2,.36);crop.offset.set(arcs[arc%arcs.length],name==='canary_wharf'?.46:.37);crop.needsUpdate=true;return crop},[base,name,arc]);
  useEffect(()=>()=>texture.dispose(),[texture]);
  const tone=Math.min(1,.55+intensity*.25);
  return <mesh position={position} rotation={[0,rotation,0]}><planeGeometry args={[width,9]}/><meshBasicMaterial map={texture} color={new THREE.Color(tone,tone,tone)} toneMapped={false}/></mesh>;
@@ -228,7 +228,7 @@ function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
   <Block position={[x-room.side*.08,.92,z]} size={[.2,.05,depth]} color="#cfc8b8" roughness={.4}/>
  </group>;
 }
-function Department({view,viewIntensity,room,world,taskLinks,attention,history,onAttention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,onWorklog,wall,floor,ceiling}:{view:string;viewIntensity:number;room:RoomLayout;attention:Attention[];history:Attention[];onAttention:(item:Attention)=>void;onStyle?:()=>void;onWorklog?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
+function Department({style,view,viewIntensity,room,world,taskLinks,attention,history,onAttention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,onWorklog,wall,floor,ceiling}:{style?:{rug:string;decor:string[]};view:string;viewIntensity:number;room:RoomLayout;attention:Attention[];history:Attention[];onAttention:(item:Attention)=>void;onStyle?:()=>void;onWorklog?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
  const {centerX:x,centerZ:z,side,workspace,deskPanes,panes,depth}=room;
  const inner=side*INNER_X;const panel=depth/2-.94;const facing=side===-1?Math.PI/2:-Math.PI/2;
  const linked=(pane:Pane)=>taskLinks.find(task=>task.pane===pane.pane_id)?.title||null;
@@ -243,7 +243,8 @@ function Department({view,viewIntensity,room,world,taskLinks,attention,history,o
   <Block position={[x,-.09,z]} size={[6.2,.18,depth]} material={floor}/><Block position={[x,3.47,z]} size={[6.2,.16,depth]} color={ceiling}/>
   <OuterWall room={room} wall={wall}/>
   <Suspense fallback={null}><ViewCard name={view} room={room} intensity={viewIntensity}/></Suspense>
-  <mesh position={[x+side*.3,.006,z]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[4.4,depth-1.2]}/><meshStandardMaterial color={['#4d5552','#5b5047','#46505a','#55503f'][room.index%4]} roughness={.98}/></mesh>
+  <mesh position={[x+side*.3,.006,z]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[4.4,depth-1.2]}/><meshStandardMaterial color={(style&&rugColors[style.rug])||['#4d5552','#5b5047','#46505a','#55503f'][room.index%4]} roughness={.98}/></mesh>
+  {style&&style.decor.length>0&&<Near center={[x,z]} radius={24}><RoomDecor room={room} decor={style.decor}/></Near>}
   <Block position={[x,1.75,z-depth/2+.07]} size={[6.2,3.5,.14]} material={wall}/><Block position={[x,1.75,z+depth/2-.07]} size={[6.2,3.5,.14]} material={wall}/>
   {[-1,1].map(sign=><group key={sign}><Glass position={[inner,1.67,z+sign*(.94+panel/2)]} size={[.045,3.12,panel]} marked/></group>)}
   <Block position={[inner,3.37,z]} size={[.09,.21,depth]} color="#9c8a6a" metalness={.45}/><Block position={[inner,.09,z]} size={[.09,.16,depth]} color="#9c8a6a" metalness={.45}/>
@@ -291,12 +292,12 @@ function Department({view,viewIntensity,room,world,taskLinks,attention,history,o
    <mesh position={[0,.36,0]}><boxGeometry args={[.06,.7,.06]}/><meshStandardMaterial color="#2a2d2c" metalness={.6}/></mesh>
    {reviews.slice(0,4).map((item,index)=><group key={item.id} position={[0,.75+index*.012,-.4+index*.27]} rotation={[-Math.PI/2,0,(index-1.5)*.08]}><Block position={[0,0,0]} size={[.34,.24,.01]} color={index%2?'#e7f3f8':'#f5ecc1'}/><Text position={[0,0,.008]} fontSize={.028} maxWidth={.3} color="#333">{item.title.slice(0,40)}</Text></group>)}
   </group>}
-  <Near center={[x,z]} radius={depth/2+14}>
+  {!style?.decor.length&&<Near center={[x,z]} radius={depth/2+14}>
   <Model name="drawer_cabinet" position={[side*6.9,0,z+depth/2-.55]} rotation={[0,Math.PI,0]} scale={.8}/>
   <Model name="potted_plant_02" position={[side*7.2,0,z-depth/2+.6]} scale={1.3}/>
   {lush&&<><Model name="potted_plant_02" position={[side*2.2,0,z-depth/2+.55]} scale={1.2}/><Model name="planter_box_01" position={[side*7.3,0,z]} rotation={[0,Math.PI/2,0]}/></>}
   <Model name="book_encyclopedia_set_01" position={[side*6.9-.25,1.505,z+depth/2-.6]} rotation={[0,Math.PI,0]} scale={.9}/>
-  </Near>
+  </Near>}
  </group>;
 }
 function team(room:RoomLayout){
@@ -674,6 +675,22 @@ function WorkNotes({items,onOpen}:{items:Attention[];onOpen:(item:Attention)=>vo
  </group>;
 }
 const ago=(time:number)=>{const minutes=Math.max(0,Math.round((Date.now()-time)/60000));return minutes<1?'just now':minutes<60?`${minutes}m ago`:minutes<1440?`${Math.round(minutes/60)}h ago`:`${Math.round(minutes/1440)}d ago`};
+// Architect-chosen dressing for a department: a rug colour and up to four catalogue pieces in fixed free corners.
+const rugColors:Record<string,string>={slate:'#4d5552',sand:'#8a7c66',moss:'#4f5e46',clay:'#7a5446',navy:'#3a4a63',plum:'#5b4659'};
+function RoomDecor({room,decor}:{room:RoomLayout;decor:string[]}){
+ const s=room.side;const back=room.centerZ-room.depth/2+.75;const front=room.centerZ+room.depth/2-.75;
+ const slots:[number,number,number][]=[[s*7.15,back,-s*Math.PI/2],[s*7.15,front,-s*Math.PI/2],[s*2.35,back,s*Math.PI/2],[s*7.15,room.centerZ,-s*Math.PI/2]];
+ return <group>{decor.slice(0,4).map((item,index)=>{const [x,z,turn]=slots[index];return <group key={`${item}${index}`} position={[x,0,z]} rotation={[0,turn,0]}>
+  {item==='plants'&&<><Model name="potted_plant_04" position={[-.35,0,0]}/><Model name="potted_plant_02" position={[.35,0,0]}/></>}
+  {item==='bookshelf'&&<><Model name="drawer_cabinet" position={[0,0,0]} center/><Model name="book_encyclopedia_set_01" position={[0,.82,0]} scale={.9}/></>}
+  {item==='sofa'&&<Model name="sofa_02" position={[0,0,.2]} scale={.85} center/>}
+  {item==='lamp'&&<><mesh position={[0,.8,0]}><cylinderGeometry args={[.02,.02,1.6,10]}/><meshStandardMaterial color="#2a2d2c" metalness={.7}/></mesh><mesh position={[0,1.65,0]}><coneGeometry args={[.22,.3,24,1,true]}/><meshStandardMaterial color="#efe3c8" emissive="#f3d9a4" emissiveIntensity={.6} side={THREE.DoubleSide}/></mesh><mesh position={[0,.02,0]}><cylinderGeometry args={[.16,.16,.04,20]}/><meshStandardMaterial color="#2a2d2c"/></mesh></>}
+  {item==='art'&&<group position={[0,1.7,-.2]}><Block position={[0,0,0]} size={[1.1,.8,.04]} color="#2f2a24"/><Block position={[0,0,.025]} size={[.98,.68,.01]} color={['#c98d6b','#6b8fa8','#8aa56b','#b58ac4'][room.index%4]}/><Block position={[-.18,.08,.032]} size={[.34,.3,.01]} color="#efe6d4"/></group>}
+  {item==='trophy'&&<><Model name="side_table_01" position={[0,0,0]} center/><mesh position={[0,.72,0]}><cylinderGeometry args={[.09,.05,.18,20]}/><meshStandardMaterial color="#d4a94a" metalness={.9} roughness={.2}/></mesh><mesh position={[0,.6,0]}><cylinderGeometry args={[.06,.08,.06,16]}/><meshStandardMaterial color="#3a2f24"/></mesh></>}
+  {item==='coffee'&&<><Model name="side_table_01" position={[0,0,0]} center/>{[-.08,.08].map(dx=><mesh key={dx} position={[dx,.6,0]}><cylinderGeometry args={[.035,.028,.09,12]}/><meshStandardMaterial color="#f3efe6"/></mesh>)}</>}
+  {item==='whiteboard'&&<group><Block position={[0,1.35,0]} size={[1.3,.85,.04]} color="#f4f4f0" roughness={.2}/><Block position={[-.5,.5,0]} size={[.04,1,.04]} color="#8a9090" metalness={.6}/><Block position={[.5,.5,0]} size={[.04,1,.04]} color="#8a9090" metalness={.6}/>{[0,1,2].map(row=><Block key={row} position={[-.2+row*.1,1.5-row*.18,.025]} size={[.6-row*.15,.03,.005]} color={['#3b6fb0','#b03b3b','#3b8a55'][row]}/>)}</group>}
+ </group>})}</group>;
+}
 function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
  return <group>
   <mesh position={[0,0,-.01]}><planeGeometry args={[1.25,.34]}/><meshBasicMaterial color={parked?'#2c3d42':'#3a2a1e'} transparent opacity={.86}/></mesh>
@@ -730,8 +747,8 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name}/>
   <group position={[3.5,0,hallEnd-.09]} rotation={[0,Math.PI,0]}><ProjectWall z={0} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/></group>
-  {rooms.map(room=><Department key={room.workspace.workspace_id} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} history={props.history} onAttention={props.onAttention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
-  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
+  {rooms.map(room=><Department key={room.workspace.workspace_id} style={props.appearance.rooms?.find(entry=>entry.workspace===room.workspace.workspace_id)} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} history={props.history} onAttention={props.onAttention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
+  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||props.appearance.looks?.find(entry=>entry.terminal===pane.terminal_id)?.person||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:assistantItem?'carrying':'standing'}} route={route} reducedMotion={reducedMotion} action={assistantItem?`visit:${assistantItem.id}`:'assistant'} onClick={assistantItem?()=>props.onAttention(assistantItem):props.onAssistant} labelY={2.0} label={assistantItem?<VisitLabel item={assistantItem} parked={false}/>:<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
   {sound&&!props.stale&&<SoundListener sound={sound} layout={layout}/>}

@@ -6,11 +6,20 @@ use uuid::Uuid;
 
 #[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
 pub struct RoomPlacement {pub workspace:String,pub wing:String}
+// Per-department dressing from a fixed catalogue, and a chosen look per worker: the architect designs rooms and
+// people through bounded, validated data, never through generated scene code.
+pub const RUGS:[&str;6]=["slate","sand","moss","clay","navy","plum"];
+pub const DECOR:[&str;8]=["plants","bookshelf","sofa","lamp","art","trophy","coffee","whiteboard"];
+pub const PEOPLE:[&str;8]=["eng_f2","eng_f3","eng_m2","eng_m4","exec_f1","exec_f4","exec_m1","exec_m3"];
 #[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
-pub struct Appearance {pub version:u8,pub palette:String,pub greenery:String,#[serde(default="default_view")]pub view:String,#[serde(default)]pub wall_art:Option<String>,#[serde(default)]pub placements:Vec<RoomPlacement>}
+pub struct RoomStyle {pub workspace:String,pub rug:String,#[serde(default)]pub decor:Vec<String>}
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+pub struct WorkerLook {pub terminal:String,pub person:String}
+#[derive(Clone,Debug,PartialEq,Eq,Serialize,Deserialize)]
+pub struct Appearance {pub version:u8,pub palette:String,pub greenery:String,#[serde(default="default_view")]pub view:String,#[serde(default)]pub wall_art:Option<String>,#[serde(default)]pub placements:Vec<RoomPlacement>,#[serde(default)]pub rooms:Vec<RoomStyle>,#[serde(default)]pub looks:Vec<WorkerLook>}
 fn default_view()->String{"city".into()}
 impl Default for Appearance {
-    fn default()->Self{Self{version:1,palette:"sage".into(),greenery:"calm".into(),view:default_view(),wall_art:None,placements:Vec::new()}}
+    fn default()->Self{Self{version:1,palette:"sage".into(),greenery:"calm".into(),view:default_view(),wall_art:None,placements:Vec::new(),rooms:Vec::new(),looks:Vec::new()}}
 }
 impl Appearance {
     fn validate(&self)->Result<()> {
@@ -25,6 +34,20 @@ impl Appearance {
             anyhow::ensure!(!placement.workspace.is_empty()&&placement.workspace.len()<=100&&!placement.workspace.chars().any(char::is_control),"Invalid department in office plan");
             anyhow::ensure!(["left","right"].contains(&placement.wing.as_str()),"Choose left or right wing");
             anyhow::ensure!(seen.insert(&placement.workspace),"Office plan repeats a department");
+        }
+        anyhow::ensure!(self.rooms.len()<=128&&self.looks.len()<=256,"Office plan is too large");
+        let valid_id=|id:&str|!id.is_empty()&&id.len()<=100&&!id.chars().any(char::is_control);
+        let mut styled=HashSet::new();
+        for room in &self.rooms{
+            anyhow::ensure!(valid_id(&room.workspace)&&styled.insert(&room.workspace),"Invalid or repeated department style");
+            anyhow::ensure!(RUGS.contains(&room.rug.as_str()),"Choose a rug: {}",RUGS.join(", "));
+            anyhow::ensure!(room.decor.len()<=4,"A department can have at most four decor items");
+            for item in &room.decor{anyhow::ensure!(DECOR.contains(&item.as_str()),"Choose decor from: {}",DECOR.join(", "));}
+        }
+        let mut dressed=HashSet::new();
+        for look in &self.looks{
+            anyhow::ensure!(valid_id(&look.terminal)&&dressed.insert(&look.terminal),"Invalid or repeated worker look");
+            anyhow::ensure!(PEOPLE.contains(&look.person.as_str()),"Choose a person: {}",PEOPLE.join(", "));
         }
         Ok(())
     }
@@ -173,7 +196,7 @@ pub async fn request(store:&Store,herdr:&Herdr,world:&str,input:RequestInput)->R
     let quote=|value:&str|format!("'{}'",value.replace('\'',"'\\''"));
     let executable=quote(&std::env::current_exe()?.to_string_lossy());
     let data_dir=quote(&store.root.to_string_lossy());
-    let prompt=format!("The Little HQ owner asks you to suggest an office appearance for this world. Their direction is below; it is a design brief, not permission to change their office or unrelated work.\n\nOwner direction:\n{}\n\nChoose one bundled palette (sage, sunset, or midnight), greenery setting (calm or lush), and CEO window view (city, mountains, or coast), with a short descriptive label. You may arrange live departments by adding repeated --room <workspace-id>:left|right arguments in the desired front-to-back order. Each room may appear once; omitted and newly created rooms use the safe default placement. This is only an owner-previewed position plan, never permission to change a Herdr workspace. You may also create one local PNG wall-art image (at most 2 MB and 2048 pixels per side) and attach it with --wall-art /absolute/path/to/art.png. Little HQ copies it into this world for owner preview; do not use remote assets. To submit your proposal, run: {executable} --data-dir {data_dir} appearance-propose --world {world} --pane {} --id {} --label '<your label>' --palette <choice> --greenery <choice> --view <choice> [--wall-art /absolute/path/to/art.png] [--room w1:left --room w2:right]. Replace the placeholders; reuse this exact UUID on a retry. This only saves a proposal. The owner will preview and decide whether to apply it. Explain your choice in this visible Herdr pane after submitting. Do not modify scene code, agents, or boards for this request.",input.brief.trim(),input.pane,input.id);
+    let prompt=format!("The Little HQ owner asks you to suggest an office appearance for this world. Their direction is below; it is a design brief, not permission to change their office or unrelated work.\n\nOwner direction:\n{}\n\nChoose one bundled palette (sage, sunset, or midnight), greenery setting (calm or lush), and CEO window view (city, mountains, or coast), with a short descriptive label. You may arrange live departments by adding repeated --room <workspace-id>:left|right arguments in the desired front-to-back order. Each room may appear once; omitted and newly created rooms use the safe default placement. This is only an owner-previewed position plan, never permission to change a Herdr workspace. You may also dress each department with --room-style <workspace-id>=<rug>[:decor,decor] (rug: slate, sand, moss, clay, navy or plum; up to four decor items from plants, bookshelf, sofa, lamp, art, trophy, coffee, whiteboard), and choose how each worker looks with --look <terminal-id>=<person> (eng_f2, eng_f3, eng_m2, eng_m4, exec_f1, exec_f4, exec_m1, exec_m3). Find workspace and terminal IDs in the office briefing. You may also create one local PNG wall-art image (at most 2 MB and 2048 pixels per side) and attach it with --wall-art /absolute/path/to/art.png. Little HQ copies it into this world for owner preview; do not use remote assets. To submit your proposal, run: {executable} --data-dir {data_dir} appearance-propose --world {world} --pane {} --id {} --label '<your label>' --palette <choice> --greenery <choice> --view <choice> [--wall-art /absolute/path/to/art.png] [--room w1:left --room w2:right] [--room-style w1=moss:plants,bookshelf] [--look term_abc=exec_f1]. Replace the placeholders; reuse this exact UUID on a retry. This only saves a proposal. The owner will preview and decide whether to apply it. Explain your choice in this visible Herdr pane after submitting. Do not modify scene code, agents, or boards for this request.",input.brief.trim(),input.pane,input.id);
     match herdr.json(Some(&session),&["agent","prompt",&input.pane,&prompt]).await{
         Ok(_)=>record.state="submitted".into(),
         Err(error)=>{record.state="uncertain".into();record.error=Some(format!("Herdr did not confirm the prompt: {error}. Inspect the pane before making another request."))},
@@ -240,6 +263,15 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
 }
 
 #[cfg(test)]mod tests{
+    #[test]
+    fn room_styles_and_looks_stay_inside_the_catalogue(){
+        let mut plan=Appearance{rooms:vec![RoomStyle{workspace:"w1".into(),rug:"moss".into(),decor:vec!["sofa".into()]}],looks:vec![WorkerLook{terminal:"t1".into(),person:"exec_f1".into()}],..Appearance::default()};
+        assert!(plan.validate().is_ok());
+        plan.rooms[0].decor.push("spaceship".into());assert!(plan.validate().is_err());
+        plan.rooms[0].decor.pop();plan.looks[0].person="robot".into();assert!(plan.validate().is_err());
+        plan.looks[0].person="exec_f1".into();plan.rooms.push(plan.rooms[0].clone());assert!(plan.validate().is_err());
+    }
+
     use super::*;
     #[test]fn bounded_room_plan_keeps_existing_departments_and_rejects_unknown_ones(){
         let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();let world=store.create_world("Sample","sample").unwrap();
@@ -275,7 +307,7 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
     #[test]fn proposal_requires_review_and_refuses_stale_apply(){
         let root=tempfile::tempdir().unwrap();let store=Store::open(root.path().join("littlehq")).unwrap();
         let world=store.create_world("Sample","sample").unwrap();
-        let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into(),view:"coast".into(),wall_art:None,placements:Vec::new()}};
+        let first=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Warm office".into(),appearance:Appearance{version:1,palette:"sunset".into(),greenery:"lush".into(),view:"coast".into(),wall_art:None,placements:Vec::new(),rooms:vec![RoomStyle{workspace:"w1".into(),rug:"moss".into(),decor:vec!["plants".into(),"bookshelf".into()]}],looks:vec![WorkerLook{terminal:"t1".into(),person:"eng_f2".into()}]}};
         let first_id=first.id.clone();let saved=propose(&store,&world.id,first,None).unwrap();
         assert_eq!(saved.base_revision,"default");assert_eq!(list(&store,&world.id).unwrap().active.appearance.palette,"sage");
         let active=apply(&store,&world.id,&first_id).unwrap();assert_eq!(active.appearance.palette,"sunset");assert_eq!(active.appearance.view,"coast");
@@ -285,7 +317,7 @@ pub fn reject(store:&Store,world:&str,id:&str)->Result<Proposal>{
         assert_eq!(list(&store,&world.id).unwrap().history[0].revision,"default");
         let old=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Old version".into(),appearance:Appearance::default()};
         let old_id=old.id.clone();propose(&store,&world.id,old,None).unwrap();
-        let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into(),view:"mountains".into(),wall_art:None,placements:Vec::new()}};
+        let newer=ProposalInput{id:Uuid::new_v4().to_string(),pane:"w1:p1".into(),label:"Night office".into(),appearance:Appearance{version:1,palette:"midnight".into(),greenery:"calm".into(),view:"mountains".into(),wall_art:None,placements:Vec::new(),rooms:Vec::new(),looks:Vec::new()}};
         let newer_id=newer.id.clone();propose(&store,&world.id,newer,None).unwrap();apply(&store,&world.id,&newer_id).unwrap();
         assert!(apply(&store,&world.id,&old_id).unwrap_err().to_string().contains("changed"));
         assert!(root.path().join("littlehq/worlds").join(&world.id).join("appearance-history").join(format!("{}.json",active.revision)).exists());
