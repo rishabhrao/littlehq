@@ -65,6 +65,10 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 - **Markdown boards**: per-office boards in the Backlog.md format with topics, priorities, assignment to idle agents, owner-accepted completion and PR links. Edits made outside Little HQ are detected and never overwritten.
 - **Architect**: hire an office architect into its own department. It designs the whole office: palette, greenery, window view (city, mountains, coast), wall art, department placement, a rug and up to four catalogue pieces per department (plants, bookshelf, sofa, lamp, art, trophy, coffee, whiteboard), and a look for each worker. Nothing changes until you preview and approve.
 - **A living floor**: free workers take coffee breaks in the hall-end lounge and head back, a finished turn gets a cheer, cards above each person show their task and the last thing they said, department boards pin their latest reports, and a scoreboard over your door counts what finished today. Each department has an inbox tray by its door: drop a note in it and it becomes a board card, handed straight to a free worker in that room.
+- **Game feel with real signals**: workers act out what they are doing, read from their pane (papers for reading files, leaning back while tests run, a spinning globe for web searches). A finished turn gets a cheer and confetti; accepting a card rings the ship gong by your door and the free workers celebrate. Press **N** to glide to whoever has waited longest; pins at the screen edge point to people who need you out of view. Optional synthesized sound: keyboards, footsteps, a ding at the door, the gong, the coffee machine, birds by day and crickets at night.
+- **Outside the app**: a macOS notification when someone new needs you (click it to open their request), the waiting count on the Dock icon and in the window title.
+- **Around the office**: the office follows your Mac's clock (night, golden hour) and sometimes it rains outside. The lounge has a coffee bar (a coffee makes you walk faster for a minute), a basketball hoop that keeps score, a services board listing dev servers your workers started (click to open), and the lift panel to other offices (floors) and the archive. A board-clerk kiosk turns plain words into board cards through your assistant. Press **/** to search every terminal in every office. A worker whose pane closes packs a box and walks out. December and late October bring seasonal decorations.
+- **You and your plan**: pick your name and a person on first launch (your name goes on the door and desk). A meter shows your Claude 5-hour and weekly plan use, read from Claude Code without starting a conversation, and each Claude worker's card shows its token use.
 - **Chrome on the TV**: mirror one of your existing Chrome windows onto the CEO TV through ScreenCaptureKit. Aim at the TV and press **E** to step up to it, then click to click in Chrome or press **Y** to type (Esc stops). The frames stay in memory and are never written to disk.
 - **Interrupt, don't kill**: send a confirmed Ctrl-C to a runaway worker from its desk. The process keeps running.
 
@@ -111,6 +115,7 @@ On first launch, choose a running Herdr session in **Add a world**. The app is s
 | E or click | Use what the crosshair names |
 | 1–9 · H | Glide to a department · your desk |
 | T · M · C | Tour · sound · change a person's look |
+| N · / | Next person who needs you · search every terminal |
 | ⌘K | Jump anywhere |
 | \` | Performance readout |
 
@@ -128,7 +133,7 @@ Details: [architecture](docs/architecture.md) · [identities, lifecycles and rec
 
 ## Verification
 
-- 81 Rust tests.
+- 82 Rust tests.
 - `scripts/real-herdr-check.sh` types into a real (throwaway) Herdr pane through Little HQ and reads the result back. It also proves the interrupt.
 - The synthetic demo exercises every state, outage (`herdr-offline`), triage and recovery.
 - Measured 60 fps with a worst frame of 18 ms at 1400×860 in Chrome on Apple Silicon.
