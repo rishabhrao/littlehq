@@ -28,7 +28,17 @@ function timeOfDay<T extends {light:string;sun:number;ambient:number;exposure:nu
  if(phase==='golden')return {...base,sky:base.sky*.75,sun:base.sun*.6,lamp:base.lamp*1.1,light:'#ffe0bd'};
  return base;
 }
-function skyTint(){const phase=dayPhase();return phase==='night'?new THREE.Color(.28,.33,.52):phase==='golden'?new THREE.Color(1,.82,.66):new THREE.Color(1,1,1)}
+// Weather changes by itself: each three-hour block of the day has about a one-in-five chance of rain.
+function raining(){const forced=localStorage.getItem('littlehq.weather');if(forced==='rain')return true;if(forced==='clear')return false;const now=new Date();const block=`${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${Math.floor(now.getHours()/3)}`;let hash=2166136261;for(const char of block){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619)}return (hash>>>0)%100<20}
+function skyTint(){const phase=dayPhase();const base=phase==='night'?new THREE.Color(.28,.33,.52):phase==='golden'?new THREE.Color(1,.82,.66):new THREE.Color(1,1,1);return raining()?base.multiply(new THREE.Color(.72,.76,.82)):base}
+// Rain falling outside the glass (never inside the building footprint), seen through every window.
+function Rain({hallEnd,loungeEnd}:{hallEnd:number;loungeEnd:number}){
+ const mesh=useRef<THREE.InstancedMesh>(null);const count=1400;const dummy=useMemo(()=>new THREE.Object3D(),[]);
+ const drops=useMemo(()=>Array.from({length:count},()=>{let x=0,z=0;for(let tries=0;tries<20;tries++){x=(Math.random()-.5)*34;z=loungeEnd-8+Math.random()*(9+8+8-loungeEnd);const inside=(Math.abs(x)<8.3&&z<9.4&&z>loungeEnd-.4);if(!inside)break}return {x,z,y:Math.random()*9,speed:7+Math.random()*3}}),[loungeEnd]);
+ useFrame((_,delta)=>{if(!mesh.current)return;const dt=Math.min(delta,.05);drops.forEach((drop,i)=>{drop.y-=drop.speed*dt;if(drop.y<0)drop.y+=9;dummy.position.set(drop.x,drop.y,drop.z);dummy.updateMatrix();mesh.current!.setMatrixAt(i,dummy.matrix)});mesh.current.instanceMatrix.needsUpdate=true});
+ void hallEnd;
+ return <instancedMesh ref={mesh} args={[undefined,undefined,count]} frustumCulled={false}><boxGeometry args={[.012,.42,.012]}/><meshBasicMaterial color="#c9d6e0" transparent opacity={.38} depthWrite={false}/></instancedMesh>;
+}
 const viewTurn:Record<string,number>={city:Math.PI*.55,mountains:0,coast:Math.PI};
 type Action={id:string;label:string;run:()=>void};
 type Focus={position:THREE.Vector3;target:THREE.Vector3;then:()=>void;stay?:boolean};
@@ -951,6 +961,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name} services={services} onService={openService} onCoffee={coffee} onHoop={shoot} hoop={hoop}/>
   <HolidayDecor/>
+  {raining()&&!reducedMotion&&<Rain hallEnd={hallEnd} loungeEnd={layout.loungeEnd}/>}
   <Suspense fallback={null}>{leavers.map(item=><LeavingPerson key={item.id} item={item} route={route} reducedMotion={reducedMotion}/>)}</Suspense>
   <group position={[3.5,0,hallEnd-.09]} rotation={[0,Math.PI,0]}><ProjectWall z={0} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/></group>
   {rooms.map(room=><Department key={room.workspace.workspace_id} style={props.appearance.rooms?.find(entry=>entry.workspace===room.workspace.workspace_id)} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} history={props.history} onAttention={props.onAttention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onHandWork={props.onHandWork} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
