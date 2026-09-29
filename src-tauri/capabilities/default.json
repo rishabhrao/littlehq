@@ -11,6 +11,8 @@
   "permissions": [
     "core:default",
     "core:window:allow-set-cursor-grab",
-    "core:window:allow-set-cursor-visible"
+    "core:window:allow-set-cursor-visible",
+    "core:window:allow-set-badge-count",
+    "notification:default"
   ]
 }

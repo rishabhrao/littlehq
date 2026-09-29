@@ -16,11 +16,11 @@ export function assignLooks(ids:string[]):Record<string,string>{
 }
 export function preloadPeople(){for(const name of PEOPLE)useGLTF.preload(`${asset}/${name}.glb`)}
 
-const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),at:new THREE.Vector3(),offset:new THREE.Vector3(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.08,0,.03))};
-export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying'|'cheer'|'sip';
+const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),at:new THREE.Vector3(),offset:new THREE.Vector3(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.08,0,.03)),read:new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.05,0,0))};
+export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying'|'cheer'|'sip'|'reading'|'leanback';
 export type Place={x:number;z:number;facing:number;pose:Pose};
 export function poseForStatus(status:string):Pose{return ({working:'typing',idle:'break',done:'finished',blocked:'stuck',waiting:'waiting'} as Record<string,Pose>)[status]||'still'}
-const seatedPoses=new Set<Pose>(['typing','break','finished','stuck','waiting','still']);
+const seatedPoses=new Set<Pose>(['typing','break','finished','stuck','waiting','still','reading','leanback']);
 
 type Rest={local:THREE.Quaternion;parent:THREE.Quaternion;parentInv:THREE.Quaternion;dir:THREE.Vector3|null;parentName:string|null};
 type RigInfo={rest:Map<string,Rest>;order:string[];hipY:number;shin:number;ankle:number};
@@ -95,6 +95,17 @@ function poseTarget(info:RigInfo,pose:Pose|'walk',time:number,seed:number,stride
    if(pose==='carrying'){aim('upperarm_r',-.2,-1,.06);aim('lowerarm_r',-.12,-1,.16);aim('hand_r',-.1,-1,.12,-1.4)}
    else{aim('upperarm_r',-.14,-1,.02);aim('lowerarm_r',-.06,-1,.1);aim('hand_r',-.05,-1,.05)}
    both((s,x)=>{aim(`thigh_${x}`,.06*s,-1,0);aim(`calf_${x}`,.03*s,-1,-.02);aim(`foot_${x}`,.04*s,-.3,1)});
+   break}
+  case 'reading':{
+   // Reading files: a stack of papers held up in both hands, eyes down on it, an occasional page turn.
+   const turn=Math.max(0,Math.sin(t*.9))**8*.25;
+   rot('spine_01',.08+breathe);rot('spine_02',.1);rot('neck_01',.25);rot('head',.22,Math.sin(t*.4)*.08);
+   both((s,x)=>{aim(`upperarm_${x}`,.2*s,-.75,.62);aim(`lowerarm_${x}`,-.35*s,.45,1,-.9*s);aim(`hand_${x}`,-.4*s,.55,1-(s>0?turn:0),-.9*s)});
+   break}
+  case 'leanback':{
+   // Waiting on tests or a build: leaning back, hands laced behind the head.
+   rot('spine_01',-.22+breathe);rot('spine_02',-.2);rot('spine_03',-.1);rot('neck_01',-.08);rot('head',-.1,Math.sin(t*.3)*.15);
+   both((s,x)=>{aim(`upperarm_${x}`,.75*s,.6,-.1);aim(`lowerarm_${x}`,-.7*s,.45,-.55);aim(`hand_${x}`,-.6*s,.1,-.8)});
    break}
   case 'cheer':{
    // A short celebration when a turn finishes: both arms up with a little bounce.
@@ -216,10 +227,14 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
   for(const [name,value] of target.q){const now=s.current.get(name);if(now)now.slerp(value,blend);else s.current.set(name,value.clone())}
   s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
   applyPose(bones,info,s.current);
-  phone.visible=!walking&&place.pose==='break';cup.visible=place.pose==='sip';if(cup.visible&&cup.parent){cup.parent.getWorldQuaternion(folderAim.hand);cup.quaternion.copy(folderAim.hand.invert())}folder.visible=walking?place.pose==='carrying':place.pose==='carrying';
+  phone.visible=!walking&&place.pose==='break';cup.visible=place.pose==='sip';if(cup.visible&&cup.parent){cup.parent.getWorldQuaternion(folderAim.hand);cup.quaternion.copy(folderAim.hand.invert())}folder.visible=place.pose==='carrying'||(!walking&&place.pose==='reading');
   // The hand bone holds the folder edge-on (it read as a stick). Turn its face toward whoever the person faces, tilted back like a held file.
   // Carried like a real file: hanging beside the thigh, pinched at its top edge between thumb and fingers, face out.
-  if(folder.visible&&group.current&&folder.parent){
+  if(folder.visible&&group.current&&folder.parent&&place.pose==='reading'&&!walking){
+   const hand=folder.parent;group.current.getWorldQuaternion(folderAim.body);hand.getWorldQuaternion(folderAim.hand);
+   folderAim.at.set(0,1.02+s.lift,.36);group.current.localToWorld(folderAim.at);hand.worldToLocal(folderAim.at);folder.position.copy(folderAim.at);
+   folder.quaternion.copy(folderAim.hand.invert()).multiply(folderAim.body).multiply(folderAim.read);
+  }else if(folder.visible&&group.current&&folder.parent){
    const hand=folder.parent;group.current.getWorldQuaternion(folderAim.body);hand.getWorldQuaternion(folderAim.hand);hand.getWorldPosition(folderAim.at);
    const side=Math.sign(group.current.worldToLocal(folderAim.at.clone()).x)||-1;
    folderAim.offset.set(side*.01,-.19,.085).applyQuaternion(folderAim.body);

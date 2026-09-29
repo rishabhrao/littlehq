@@ -427,6 +427,7 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
   <Block position={[-4.45,1.72,9]} size={[2.1,3.44,.16]} material={wall}/><Block position={[4.45,1.72,9]} size={[2.1,3.44,.16]} material={wall}/>
   <Block position={[0,.52,9]} size={[6.8,1.04,.17]} material={wall}/><Block position={[0,3.31,9]} size={[6.8,.33,.17]} material={wall}/>
   <Glass position={[0,2.0925,9]} size={[6.8,2.105,.04]}/>
+  <Suspense fallback={null}><ViewPlane name={views[props.appearance.view]||views.city} arc={2} position={[0,1.9,15]} rotation={Math.PI} width={16} intensity={1.2}/></Suspense>
   {[-1.13,1.13].map(x=><Block key={x} position={[x,2.0925,8.96]} size={[.07,2.105,.1]} color="#303c3e" metalness={.72}/>)}
   {[-3.36,3.36].map(x=><Block key={x} position={[x,2.0925,8.95]} size={[.09,2.2,.14]} color="#303c3e" metalness={.72}/>)}
   <Block position={[0,3.14,8.95]} size={[6.82,.07,.14]} color="#303c3e" metalness={.72}/>
@@ -663,7 +664,9 @@ function routeThrough(layout:OfficeLayout){
 }
 // Progressive detail above each seated worker: a name/state tag from across the room, and up close the task
 // title plus the last thing the agent said (read-only pane gist), so a glance rarely needs the real terminal.
-function PersonCard({world,pane,seat,stale}:{world:string;pane:Pane;seat:{x:number;z:number};stale:boolean}){
+const toolWords:Record<string,string>={reading:'📄 reading files',editing:'✏️ editing code',testing:'🧪 running tests or a build',web:'🌐 searching the web',shell:'⌨️ running commands'};
+const compact=(value:number)=>value>=1e6?`${(value/1e6).toFixed(1)}M`:value>=1e3?`${Math.round(value/1e3)}k`:String(value);
+function PersonCard({world,pane,seat,stale,tokens,tool}:{world:string;pane:Pane;seat:{x:number;z:number};stale:boolean;tokens?:{input:number;cached:number;output:number;turns:number};tool?:string}){
  const {camera}=useThree();const [range,setRange]=useState<'hidden'|'tag'|'card'>('hidden');const current=useRef(range);
  const [gist,setGist]=useState<{message:string;activity:string|null}|null>(null);
  useFrame(()=>{const distance=Math.hypot(camera.position.x-seat.x,camera.position.z-seat.z);const next=distance<5.2?'card':distance<14?'tag':'hidden';if(next!==current.current){current.current=next;setRange(next)}});
@@ -680,7 +683,8 @@ function PersonCard({world,pane,seat,stale}:{world:string;pane:Pane;seat:{x:numb
   <Text position={[-.78,.17,0]} anchorX="left" fontSize={.075} color={tone}>{`${name} · ${state}`}</Text>
   {task&&<Text position={[-.78,.06,0]} anchorX="left" fontSize={.058} maxWidth={1.56} color="#e9dfc6">{task}</Text>}
   <Text position={[-.78,-.03,0]} anchorX="left" anchorY="top" fontSize={.052} maxWidth={1.56} lineHeight={1.3} color="#cfd9d3">{said}</Text>
-  {gist?.activity&&<Text position={[-.78,-.45,0]} anchorX="left" fontSize={.048} color="#9fc4b0">{gist.activity}</Text>}
+  <Text position={[-.78,-.45,0]} anchorX="left" fontSize={.046} color="#9fc4b0">{[pane.agent_status==='working'&&tool&&toolWords[tool],gist?.activity].filter(Boolean).join(' · ').slice(0,60)}</Text>
+  {tokens&&<Text position={[.78,-.45,0]} anchorX="right" fontSize={.042} color="#8aa39a">{`${compact(tokens.output)} out · ${compact(tokens.input+tokens.cached)} in`}</Text>}
  </group>;
 }
 // The department's own output pinned to its wall: newest reports and finished turns first, answered ones marked.
@@ -713,6 +717,54 @@ function RoomDecor({room,decor}:{room:RoomLayout;decor:string[]}){
   {item==='whiteboard'&&<group><Block position={[0,1.35,0]} size={[1.3,.85,.04]} color="#f4f4f0" roughness={.2}/><Block position={[-.5,.5,0]} size={[.04,1,.04]} color="#8a9090" metalness={.6}/><Block position={[.5,.5,0]} size={[.04,1,.04]} color="#8a9090" metalness={.6}/>{[0,1,2].map(row=><Block key={row} position={[-.2+row*.1,1.5-row*.18,.025]} size={[.6-row*.15,.03,.005]} color={['#3b6fb0','#b03b3b','#3b8a55'][row]}/>)}</group>}
  </group>})}</group>;
 }
+// A short burst of paper confetti when work lands.
+function Confetti({at}:{at:[number,number,number]}){
+ const mesh=useRef<THREE.InstancedMesh>(null);const count=90;
+ const pieces=useMemo(()=>Array.from({length:count},()=>({v:new THREE.Vector3((Math.random()-.5)*2.4,Math.random()*2+1,(Math.random()-.5)*2.4),r:new THREE.Euler(Math.random()*6,Math.random()*6,Math.random()*6),s:Math.random()*8+4})),[]);
+ const colors=useMemo(()=>{const palette=['#e8c547','#e86a5c','#5cb3e8','#7fd18b','#c58be8','#f4efe4'];const array=new Float32Array(count*3);const c=new THREE.Color();for(let i=0;i<count;i++){c.set(palette[i%palette.length]);c.toArray(array,i*3)}return array},[]);
+ const start=useRef(performance.now());const dummy=useMemo(()=>new THREE.Object3D(),[]);
+ useFrame(()=>{if(!mesh.current)return;const t=(performance.now()-start.current)/1000;
+  pieces.forEach((piece,i)=>{dummy.position.set(at[0]+piece.v.x*t,at[1]+piece.v.y*t-4.9*t*t*.35,at[2]+piece.v.z*t);dummy.rotation.set(piece.r.x+t*piece.s,piece.r.y+t*piece.s*.7,piece.r.z);dummy.scale.setScalar(Math.max(0,1-t/3));dummy.updateMatrix();mesh.current!.setMatrixAt(i,dummy.matrix)});
+  mesh.current.instanceMatrix.needsUpdate=true});
+ return <instancedMesh ref={mesh} args={[undefined,undefined,count]} frustumCulled={false}><planeGeometry args={[.05,.03]}><instancedBufferAttribute attach="attributes-color" args={[colors,3]}/></planeGeometry><meshBasicMaterial vertexColors side={THREE.DoubleSide}/></instancedMesh>;
+}
+// The brass gong by the CEO door: E bangs it; it also rings by itself when a card is accepted as done.
+function Gong({onRing}:{onRing:()=>void}){
+ const disc=useRef<THREE.Mesh>(null);const swing=useRef(0);
+ useFrame((_,delta)=>{swing.current=Math.max(0,swing.current-delta*.6);if(disc.current)disc.current.rotation.x=Math.PI/2+Math.sin(performance.now()/90)*.08*swing.current});
+ const ring=()=>{swing.current=1;onRing()};
+ return <group position={[-2.55,0,.75]} rotation={[0,.35,0]} userData={{action:'gong'}} onClick={event=>{event.stopPropagation();ring()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+  {[-.42,.42].map(x=><Block key={x} position={[x,.8,0]} size={[.06,1.6,.06]} color="#3a2a1e"/>)}<Block position={[0,1.6,0]} size={[.95,.07,.08]} color="#3a2a1e"/>
+  <mesh ref={disc} position={[0,1.05,0]} rotation={[Math.PI/2,0,0]} castShadow userData={{action:'gong'}}><cylinderGeometry args={[.34,.34,.025,40]}/><meshStandardMaterial color="#c9a04a" metalness={.9} roughness={.28}/></mesh>
+  <mesh position={[0,1.05,.02]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.11,.11,.03,30]}/><meshStandardMaterial color="#a67f34" metalness={.9} roughness={.35}/></mesh>
+  <Text position={[0,.2,.05]} fontSize={.05} letterSpacing={.12} color="#d9c08a">SHIP GONG</Text>
+ </group>;
+}
+// A small spinning globe beside a worker who is searching the web.
+function Globe({at}:{at:[number,number,number]}){
+ const globe=useRef<THREE.Mesh>(null);useFrame((_,delta)=>{if(globe.current)globe.current.rotation.y+=delta*1.6});
+ return <group position={at}><mesh position={[0,.02,0]}><cylinderGeometry args={[.05,.06,.03,16]}/><meshStandardMaterial color="#2a2d2c" metalness={.6}/></mesh><mesh ref={globe} position={[0,.14,0]}><sphereGeometry args={[.1,24,16]}/><meshStandardMaterial color="#3f7cb8" roughness={.45} emissive="#12314d" emissiveIntensity={.4} wireframe={false}/></mesh><mesh position={[0,.14,0]}><sphereGeometry args={[.102,12,8]}/><meshBasicMaterial color="#8fd0a8" wireframe transparent opacity={.5}/></mesh></group>;
+}
+// Screen-edge pins toward people who need the owner but are out of view.
+export type Pin={id:string;x:number;y:number;angle:number;off:boolean;tone:'need'|'done';label:string};
+function PinTracker({people,onPins}:{people:{pane:Pane;place:Place;visit?:{item:Attention}}[];onPins:(pins:Pin[])=>void}){
+ const {camera,size}=useThree();const last=useRef(0);const v=useMemo(()=>new THREE.Vector3(),[]);
+ useFrame(({clock})=>{if(clock.elapsedTime-last.current<.3)return;last.current=clock.elapsedTime;
+  const pins:Pin[]=[];
+  for(const {pane,place,visit} of people){
+   const need=visit&&visit.item.state==='pending'?(['decision','blocked'].includes(visit.item.kind)?'need':'done'):pane.agent_status==='blocked'?'need':null;if(!need)continue;
+   v.set(place.x,1.6,place.z).project(camera);const behind=v.z>1;let x=v.x,y=v.y;if(behind){x=-x;y=-y}
+   const off=behind||Math.abs(x)>.95||Math.abs(y)>.9;
+   // Off-screen (or behind): slide the pin along its direction until it touches the screen edge.
+   if(off){if(Math.hypot(x,y)<.05)y=-1;const scale=Math.max(Math.abs(x)/.92,Math.abs(y)/.72);x/=scale;y/=scale}
+   pins.push({id:pane.terminal_id,x:(x+1)/2*size.width,y:(1-y)/2*size.height,angle:Math.atan2(-y,x),off,tone:need as 'need'|'done',label:pane.name||pane.agent||'agent'});
+  }
+  // Merge pins that would overlap into one ("aria +2"), keeping the most urgent tone.
+  const merged:Pin[]=[];
+  for(const pin of pins){const near=pin.off&&merged.find(other=>other.off&&Math.hypot(other.x-pin.x,other.y-pin.y)<90);if(near){const extra=Number(near.label.match(/\+(\d+)$/)?.[1]||0)+1;near.label=`${near.label.replace(/ \+\d+$/,'')} +${extra}`;if(pin.tone==='need')near.tone='need'}else merged.push({...pin})}
+  onPins(merged)});
+ return null;
+}
 function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
  return <group>
   <mesh position={[0,0,-.01]}><planeGeometry args={[1.25,.34]}/><meshBasicMaterial color={parked?'#2c3d42':'#3a2a1e'} transparent opacity={.86}/></mesh>
@@ -720,7 +772,7 @@ function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
   <Text position={[0,-.06,0]} fontSize={.056} maxWidth={1.15} color="#f1ece2">{item.title.slice(0,44)}</Text>
  </group>;
 }
-function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,follow,sound,looks,typingLock,perf,onPerf,onNear,onLock,onRoom,onDesk}:{props:OfficeProps;assistantTerminal:string|null;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;typingLock:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
+function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,follow,sound,looks,typingLock,perf,onPerf,onNear,onLock,onRoom,onDesk,onPins,gongRef}:{onPins:(pins:Pin[])=>void;gongRef:{current:(()=>void)|null};props:OfficeProps;assistantTerminal:string|null;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;typingLock:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
  const mood=moods[props.appearance.palette]||moods.sage;const lush=props.appearance.greenery==='lush';
  const floor=useSurface('wood_floor',[3.2,2.4],.38,'#ffffff');const wall=useSurface('plastered_wall_02',[2,1],.84,mood.wall);const wood=useSurface('walnut_veneer',[2.1,2.1],.4,'#ffffff');
  const {rooms,hallEnd,hallWalls}=layout;
@@ -735,7 +787,26 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
  useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),5000);return()=>clearInterval(timer)},[]);
  // Remember who was working so a finished turn triggers a short cheer.
  const cheers=useRef(new Map<string,number>());const lastStatus=useRef(new Map<string,string>());
- useEffect(()=>{for(const pane of props.snapshot.panes){const before=lastStatus.current.get(pane.terminal_id);if(before==='working'&&pane.agent_status==='done'){cheers.current.set(pane.terminal_id,Date.now()+6000);setClock(Date.now())}lastStatus.current.set(pane.terminal_id,pane.agent_status)}},[props.snapshot.panes]);
+ const [bursts,setBursts]=useState<{id:number;x:number;y:number;z:number}[]>([]);
+ const burst=useCallback((x:number,y:number,z:number)=>{const id=Math.random();setBursts(list=>[...list.slice(-6),{id,x,y,z}]);window.setTimeout(()=>setBursts(list=>list.filter(item=>item.id!==id)),3200)},[]);
+ useEffect(()=>{for(const pane of props.snapshot.panes){const before=lastStatus.current.get(pane.terminal_id);if(before==='working'&&pane.agent_status==='done'){cheers.current.set(pane.terminal_id,Date.now()+6000);setClock(Date.now());const room=rooms.find(item=>item.deskPanes.includes(pane));if(room){const seat=seatFor(room,room.deskPanes.indexOf(pane));burst(seat.x,2.1,seat.z);sound?.cheer()}}lastStatus.current.set(pane.terminal_id,pane.agent_status)}},[props.snapshot.panes]);
+ // What each working agent is doing, from its pane's newest tool line, so the office can act it out.
+ const [tools,setTools]=useState<Record<string,string>>({});
+ useEffect(()=>{if(props.stale||!props.previewActive)return;let live=true;
+  const load=()=>{const working=props.snapshot.panes.filter(pane=>pane.agent&&pane.agent_status==='working').slice(0,8);
+   Promise.all(working.map(pane=>api<{tool:string|null}>(`/worlds/${props.world.id}/panes/${encodeURIComponent(pane.pane_id)}/gist`).then(value=>[pane.terminal_id,value.tool||''] as const).catch(()=>[pane.terminal_id,''] as const))).then(entries=>{if(live)setTools(Object.fromEntries(entries))})};
+  load();const timer=setInterval(load,7000);return()=>{live=false;clearInterval(timer)}},[props.snapshot.panes,props.stale,props.previewActive,props.world.id]);
+ // Token use per Claude worker, shown on its card.
+ const [tokens,setTokens]=useState<Record<string,{input:number;cached:number;output:number;turns:number}>>({});
+ useEffect(()=>{if(props.stale||props.snapshot.demo)return;let live=true;const load=()=>api<Record<string,{input:number;cached:number;output:number;turns:number}>>(`/worlds/${props.world.id}/tokens`).then(value=>{if(live)setTokens(value)}).catch(()=>{});load();const timer=setInterval(load,60000);return()=>{live=false;clearInterval(timer)}},[props.world.id,props.stale,props.snapshot.demo]);
+ // A soft ding when someone new arrives at the door.
+ const seenDoor=useRef<Set<string>|null>(null);
+ useEffect(()=>{const ids=new Set(props.attention.filter(item=>item.state==='pending').map(item=>item.id));if(seenDoor.current&&[...ids].some(id=>!seenDoor.current!.has(id)))sound?.ding();seenDoor.current=ids},[props.attention,sound]);
+ // The gong: rung by hand, or by itself when a card is accepted as completed. Confetti everywhere, free workers cheer.
+ const ringGong=useCallback(()=>{sound?.gong();burst(-2.5,2.6,.9);burst(0,2.8,4.5);const until=Date.now()+5000;for(const pane of props.snapshot.panes)if(pane.agent&&['idle','done'].includes(pane.agent_status))cheers.current.set(pane.terminal_id,until);for(const room of rooms)burst(room.centerX,2.8,room.centerZ);setClock(Date.now())},[sound,burst,props.snapshot.panes,rooms]);
+ useEffect(()=>{gongRef.current=ringGong;return()=>{gongRef.current=null}},[ringGong,gongRef]);
+ const completed=useRef<number|null>(null);
+ useEffect(()=>{const count=props.boardTasks.filter(task=>task.state==='completed').length;if(completed.current!==null&&count>completed.current)ringGong();completed.current=count},[props.boardTasks,ringGong]);
  const people=useMemo(()=>{
   const away=new Map<string,{place:Place;item:Attention;parked:boolean;labelled:boolean;labelY:number}>();
   pending.forEach((visit,index)=>{const slot=doorSlot(index);away.set(visit.pane.terminal_id,{place:{...slot,pose:'carrying'},item:visit.item,parked:false,labelled:index<2,labelY:2.02})});
@@ -747,7 +818,8 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   return rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({room,pane,index}))).filter(({pane})=>pane.agent).map(({room,pane,index})=>{
    const visit=away.get(pane.terminal_id);const seat=seatFor(room,index);
    if(visit)return {pane,place:visit.place,visit};
-   const base={...seat,pose:props.stale?'still' as const:poseForStatus(pane.agent_status)};
+   const acted=pane.agent_status==='working'?({reading:'reading',testing:'leanback'} as Record<string,Pose>)[tools[pane.terminal_id]||'']:undefined;
+   const base={...seat,pose:props.stale?'still' as const:acted||poseForStatus(pane.agent_status)};
    if(props.stale||reducedMotion)return {pane,place:base,visit};
    if((cheers.current.get(pane.terminal_id)||0)>clock)return {pane,place:{...seat,pose:'cheer' as const},visit};
    const free=pane.agent_status==='idle'||pane.agent_status==='done';
@@ -755,7 +827,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
    if(free&&cycle<80&&spot<spots.length){const at=spots[spot++];return {pane,place:{x:at.x,z:at.z,facing:at.facing,pose:at.seated?'break' as const:'sip' as const},visit,onBreak:true}}
    return {pane,place:base,visit};
   });
- },[rooms,pending,parked,props.stale,layout,clock,reducedMotion]);
+ },[rooms,pending,parked,props.stale,layout,clock,reducedMotion,tools]);
  return <>
   <color attach="background" args={['#c4c8c4']}/><Environment files={`${asset}/${views[props.appearance.view]||views.city}_2k.hdr`} environmentIntensity={mood.sky+.06} environmentRotation={[0,viewTurn[props.appearance.view]||0,0]}/>
   <Backdrop name={views[props.appearance.view]||views.city} turn={viewTurn[props.appearance.view]||0} intensity={mood.sky*2.2}/>
@@ -771,10 +843,14 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name}/>
   <group position={[3.5,0,hallEnd-.09]} rotation={[0,Math.PI,0]}><ProjectWall z={0} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/></group>
   {rooms.map(room=><Department key={room.workspace.workspace_id} style={props.appearance.rooms?.find(entry=>entry.workspace===room.workspace.workspace_id)} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} history={props.history} onAttention={props.onAttention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onHandWork={props.onHandWork} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
-  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||props.appearance.looks?.find(entry=>entry.terminal===pane.terminal_id)?.person||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
+  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||props.appearance.looks?.find(entry=>entry.terminal===pane.terminal_id)?.person||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale} tokens={tokens[pane.terminal_id]} tool={tools[pane.terminal_id]}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:assistantItem?'carrying':'standing'}} route={route} reducedMotion={reducedMotion} action={assistantItem?`visit:${assistantItem.id}`:'assistant'} onClick={assistantItem?()=>props.onAttention(assistantItem):props.onAssistant} labelY={2.0} label={assistantItem?<VisitLabel item={assistantItem} parked={false}/>:<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
   {sound&&!props.stale&&<SoundListener sound={sound} layout={layout}/>}
+  {bursts.map(item=><Confetti key={item.id} at={[item.x,item.y,item.z]}/>)}
+  <Gong onRing={ringGong}/>
+  {people.filter(({pane,visit})=>!visit&&pane.agent_status==='working'&&tools[pane.terminal_id]==='web').map(({pane,place})=><Globe key={pane.terminal_id} at={[place.x+Math.sin(place.facing)*-.55+Math.cos(place.facing)*.55,.98,place.z+Math.cos(place.facing)*-.55-Math.sin(place.facing)*.55]}/>)}
+  <PinTracker people={people} onPins={onPins}/>
   <WalkRig layout={layout} actions={actions} active={props.previewActive&&!typingLock} focus={focus} reducedMotion={reducedMotion} storageKey={`littlehq.fpv.camera.${props.world.id}`} onNear={onNear} onLock={onLock} onRoom={onRoom}/>
  </>;
 }
@@ -782,7 +858,8 @@ preloadPeople();
 function SoundListener({sound,layout}:{sound:OfficeSound;layout:OfficeLayout}){
  const {camera}=useThree();const last=useRef(0);
  const sources=useMemo(()=>layout.rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({pane,seat:seatFor(room,index)}))).filter(({pane})=>pane.agent_status==='working').map(({seat})=>({x:seat.x,z:seat.z})),[layout]);
- useFrame(({clock})=>{if(clock.elapsedTime-last.current<.25)return;last.current=clock.elapsedTime;sound.update(camera.position.x,camera.position.z,sources)});
+ const was=useRef(new THREE.Vector3());
+ useFrame(({clock})=>{if(clock.elapsedTime-last.current<.25)return;last.current=clock.elapsedTime;const moving=camera.position.distanceTo(was.current)>.12;was.current.copy(camera.position);sound.update(camera.position.x,camera.position.z,sources,moving)});
  return null;
 }
 function PerfProbe({onSample}:{onSample:(sample:string)=>void}){
@@ -795,6 +872,12 @@ function Loading(){const {active,progress}=useProgress();return active?<div clas
 export function FirstPersonOffice(props:OfficeProps){
  const [near,setNear]=useState<Action|null>(null);const [locked,setLocked]=useState(false);const [lookFallback,setLookFallback]=useState(false);const [room,setRoom]=useState<string|null>(null);
  const canvas=useRef<HTMLDivElement>(null);const focus=useRef<Focus|null>(null);
+ const gongRef=useRef<(()=>void)|null>(null);
+ const [pins,setPins]=useState<Pin[]>([]);const setPinsThrottled=useCallback((next:Pin[])=>setPins(current=>JSON.stringify(current)===JSON.stringify(next)?current:next),[]);
+ // Plan limits of the Claude account the workers run on (5-hour and weekly), read without starting a conversation.
+ const [limits,setLimits]=useState<{available:boolean;windows:{label:string;pct:number;resets_at?:string}[]}|null>(null);
+ useEffect(()=>{if(props.snapshot.demo)return;let live=true;const load=()=>api<{available:boolean;windows:{label:string;pct:number;resets_at?:string}[]}>('/usage/limits').then(value=>{if(live)setLimits(value)}).catch(()=>{});load();const timer=setInterval(load,120000);return()=>{live=false;clearInterval(timer)}},[props.snapshot.demo]);
+
  const [tour,setTour]=useState<{index:number;caption:string}|null>(null);
  const [follow,setFollow]=useState(false);
  const [typing,setTyping]=useState(false);
@@ -834,6 +917,14 @@ export function FirstPersonOffice(props:OfficeProps){
  const officeSnapshot=useMemo(()=>{if(!assistantTerminal)return props.snapshot;const panes=props.snapshot.panes.filter(pane=>pane.terminal_id!==assistantTerminal);const emptied=new Set(props.snapshot.panes.filter(pane=>pane.terminal_id===assistantTerminal).map(pane=>pane.workspace_id).filter(id=>!panes.some(pane=>pane.workspace_id===id)));return {...props.snapshot,panes,workspaces:props.snapshot.workspaces.filter(space=>!emptied.has(space.workspace_id))}},[props.snapshot,assistantTerminal]);
  const officeProps=useMemo(()=>({...props,snapshot:officeSnapshot}),[props,officeSnapshot]);
  const layout=useMemo(()=>layoutOffice(props.world,officeSnapshot,props.appearance),[props.world,officeSnapshot,props.appearance]);
+ // N: glide to whoever has waited longest at the door (then the next), or a blocked worker at their desk.
+ const nextIndex=useRef(0);
+ const goNext=useCallback(()=>{
+  const visits=attentionVisits(props.attention,props.snapshot.panes).pending.map((visit,index)=>({created:visit.item.created,slot:doorSlot(index)})).sort((a,b)=>a.created-b.created);
+  if(visits.length){const pick=visits[nextIndex.current++%visits.length];focus.current={position:new THREE.Vector3(pick.slot.x*.3,1.68,Math.min(.9,pick.slot.z+1.6)),target:new THREE.Vector3(pick.slot.x,1.5,pick.slot.z),then:()=>{},stay:true};return}
+  for(const target of layout.rooms){const index=target.deskPanes.findIndex(pane=>pane.agent_status==='blocked');if(index>=0){const seat=seatFor(target,index);focus.current={position:new THREE.Vector3(seat.x-target.side*1.2,1.68,seat.z+.4),target:new THREE.Vector3(seat.x,1.3,seat.z),then:()=>{},stay:true};return}}
+ },[props.attention,props.snapshot.panes,layout]);
+ useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.key.toLowerCase()==='n'&&!event.metaKey&&!event.ctrlKey&&props.previewActive&&!(event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement)){event.preventDefault();goNext()}};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[goNext,props.previewActive]);
  const live=useMemo(()=>livePreviewSet(layout,room,props.previewActive&&visible&&!props.stale),[layout,room,props.previewActive,visible]);
 const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.Camera}).__lhqCamera;return camera?Math.hypot(camera.position.x+5.37,camera.position.z-3.95):99};
  const onDesk=useCallback((target:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>{
@@ -843,6 +934,7 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
  const actions=useMemo(()=>{
   const map=new Map<string,Action>();const add=(id:string,label:string,run:()=>void)=>map.set(id,{id,label,run});
   add('dashboard','View CEO dashboard',props.onDashboard);
+  add('gong','Bang the ship gong',()=>gongRef.current?.());
   add('chrome','Use Chrome here · click to click · Y to type',()=>{if(Math.abs(focusDistance())>1.8){focus.current={position:new THREE.Vector3(-3.72,1.68,3.95),target:new THREE.Vector3(-5.37,1.68,3.95),then:()=>{},stay:true}}else chromeInput({kind:'click',u:reticleUv.x,v:reticleUv.y})});add('desk','View CEO operations screen',props.onDashboard);add('board','Open Markdown task board',props.onBoard);
   add('assistant',props.assistantConnected?'Talk to assistant':'Set up your assistant',props.onAssistant);
   add('archive','Take the lift to the archive floor',props.onArchive);
@@ -882,8 +974,9 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
  const requestLook=()=>{if(tauri()){setNativeLook(true).then(ok=>{if(ok)setLocked(true);else setLookFallback(true)});return}const element=canvas.current?.querySelector('canvas');if(!element?.requestPointerLock){setLookFallback(true);return}try{Promise.resolve(element.requestPointerLock()).catch(()=>setLookFallback(true))}catch{setLookFallback(true)}};
  const mood=moods[props.appearance.palette]||moods.sage;
  const pending=props.attention.filter(item=>item.state==='pending').length;
+ const waitingNeed=props.attention.filter(item=>item.state==='pending'&&['decision','blocked'].includes(item.kind)).length;const waitingDone=pending-waitingNeed;
  return <div className="fpv-scene" ref={canvas}>
-  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.NeutralToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={officeProps} assistantTerminal={assistantTerminal} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} typingLock={typing} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk}/></Canvas>
+  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.NeutralToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={officeProps} assistantTerminal={assistantTerminal} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} typingLock={typing} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk} onPins={setPinsThrottled} gongRef={gongRef}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
   {typing&&<div className="fpv-stale" role="status" style={{background:'#1f2f2ae6',borderColor:'#8fd0a888'}}>Typing into the mirrored Chrome window · Esc to stop</div>}
@@ -894,6 +987,6 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
   <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions">{props.assistantConnected&&props.onAskFaster&&<button onClick={props.onAskFaster} title="Ask your assistant how the team could finish sooner">Ask: how to go faster</button>}{props.assistantConnected&&<button onClick={()=>setFollow(value=>!value)}>{follow?'Assistant: wait here':'Assistant: follow me'}</button>}<button onClick={()=>setTour(current=>current?null:{index:0,caption:''})}>{tour?'Stop tour':'Tour'} <kbd>T</kbd></button><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
   <div className="fpv-reticle" aria-hidden="true">+</div>
   {near&&<button className="fpv-interact" onClick={near.run}><kbd>E</kbd> {near.label}</button>}
-  <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{plural(layout.rooms.length,'department')} · {plural(officeSnapshot.panes.length,'desk')} · {pending} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><button onClick={toggleSound}>{soundOn?'Sound on':'Sound off'} · M</button><span>Esc release mouse</span></div></div>
+  {props.previewActive&&<div className="fpv-pins" aria-hidden>{pins.filter(pin=>pin.off).map(pin=><span key={pin.id} className={'fpv-pin '+pin.tone} style={{left:pin.x,top:pin.y}}><i style={{transform:`rotate(${-pin.angle}rad)`}}>➤</i>{pin.label}</span>)}</div>}<div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{plural(layout.rooms.length,'department')} · {plural(officeSnapshot.panes.length,'desk')}</span>{pending>0&&<button className="fpv-waiting" onClick={goNext} title="Go to the one who waited longest (N)">{waitingNeed>0&&<b className="need">🙋 {waitingNeed} waiting</b>}{waitingDone>0&&<b className="done">✅ {waitingDone} done</b>}<kbd>N</kbd></button>}{limits?.available&&<span className="fpv-limits" title="Claude plan use, read from Claude Code without starting a conversation">{limits.windows.map(window=><i key={window.label} className={window.pct>=80?'hot':window.pct>=50?'warm':''}>{window.label} {Math.round(window.pct)}%<em style={{width:`${Math.min(100,window.pct)}%`}}/></i>)}</span>}</div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><button onClick={toggleSound}>{soundOn?'Sound on':'Sound off'} · M</button><span>Esc release mouse</span></div></div>
  </div>;
 }

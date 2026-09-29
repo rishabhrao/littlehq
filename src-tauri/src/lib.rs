@@ -144,6 +144,7 @@ fn start_office(app:&mut tauri::App)->Result<(),Box<dyn std::error::Error>> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(){
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .setup(start_office)
         .run(tauri::generate_context!())
         .expect("Little HQ desktop could not start");

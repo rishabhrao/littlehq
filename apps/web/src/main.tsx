@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from 'react';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Archive,Bell,Bot,BriefcaseBusiness,Check,ChevronRight,ClipboardList,Coffee,DoorClosed,DoorOpen,Layers3,LayoutDashboard,Mic2,Moon,Palette,Plus,RefreshCw,Search,Settings2,UserRoundPlus,X} from 'lucide-react';
 import {api,connectToken,token,World,Pane,Snapshot,Attention,AppearanceStyle,ActiveAppearance} from './api';
@@ -64,7 +64,24 @@ function App(){
  const [quickPane,setQuickPane]=useState<Pane|null>(null);
  const [quickRoom,setQuickRoom]=useState<string|null>(null);
  const [handWork,setHandWork]=useState<string|null>(null);
- const [detailGist,setDetailGist]=useState('');const [handText,setHandText]=useState('');const [handPane,setHandPane]=useState('');const [handBusy,setHandBusy]=useState(false);
+ const [detailGist,setDetailGist]=useState('');
+ // Outside the app: a macOS notification when someone new needs you, the waiting count on the Dock icon and in the
+ // window title. Clicking the notification brings the app forward; the item it named opens right away.
+ const noticed=useRef<Set<string>|null>(null);const lastNotice=useRef<{item:Attention;at:number}|null>(null);
+ useEffect(()=>{
+  const pending=attention.filter(item=>item.state==='pending');
+  const internals=(window as unknown as {__TAURI_INTERNALS__?:{invoke:(cmd:string,args?:unknown)=>Promise<unknown>}}).__TAURI_INTERNALS__;
+  document.title=pending.length?`(${pending.length}) Little HQ`:'Little HQ';
+  internals?.invoke('plugin:window|set_badge_count',{label:'main',value:pending.length||null}).catch(()=>{});
+  const fresh=noticed.current?pending.filter(item=>!noticed.current!.has(item.id)):[];
+  noticed.current=new Set(pending.map(item=>item.id));
+  if(!fresh.length||(document.hasFocus()&&!document.hidden)||world?.dnd)return;
+  const item=fresh[fresh.length-1];lastNotice.current={item,at:Date.now()};
+  const body=item.summary?item.summary.slice(0,140):attentionLabel(item.kind);
+  if(internals){internals.invoke('plugin:notification|is_permission_granted').then(granted=>granted?true:internals.invoke('plugin:notification|request_permission').then(state=>state==='granted')).then(ok=>{if(ok)internals.invoke('plugin:notification|notify',{options:{title:item.title,body}})}).catch(()=>{})}
+  else if('Notification' in window){const show=()=>new Notification(item.title,{body});if(Notification.permission==='granted')show();else if(Notification.permission!=='denied')Notification.requestPermission().then(state=>{if(state==='granted')show()})}
+ },[attention]);// eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{const focus=()=>{const notice=lastNotice.current;if(notice&&Date.now()-notice.at<60000){lastNotice.current=null;setAttentionDetail(notice.item)}};window.addEventListener('focus',focus);return()=>window.removeEventListener('focus',focus)},[]);const [handText,setHandText]=useState('');const [handPane,setHandPane]=useState('');const [handBusy,setHandBusy]=useState(false);
  const [editingRoom,setEditingRoom]=useState<string|null>(null);
  const [roomGoal,setRoomGoal]=useState('');
  const [editingLead,setEditingLead]=useState<string|null>(null);
