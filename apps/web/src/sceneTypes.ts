@@ -38,4 +38,5 @@ export type OfficeProps={
  onAskFaster?:()=>void;
  assistantBinding?:{session:string;pane:string;terminal:string}|null;
  onTeamUpdate?:(workspace:string,pane:Pane)=>void;
+ onHandWork?:(workspace:string)=>void;
 };

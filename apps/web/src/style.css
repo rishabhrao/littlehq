@@ -108,3 +108,6 @@
 .chrome-tv{border:1px solid #d6ddd8;border-radius:8px;padding:12px 14px;margin:10px 0;background:#f7f9f7}.chrome-tv-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.chrome-tv-state{font:800 10px Manrope;letter-spacing:.12em;color:#6b7a74}.chrome-tv-state.live{color:#b23a2a}.chrome-tv p{font-size:12px;color:#44524d;margin:4px 0 8px}.chrome-tv-windows{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}.chrome-tv-windows li{display:flex;gap:8px;align-items:center}.chrome-tv-windows small{color:#6b7a74;font-size:11px}.chrome-tv-error{color:#a2512e!important}
 
 .reception-item p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+.modal-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.modal-actions button{width:auto;margin:0}.modal .muted{color:#7a8a80;font-size:12px}
+.modal label textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #d6e2d6;border-radius:8px;padding:10px;font:inherit;font-size:13px;resize:vertical;background:#fff}
