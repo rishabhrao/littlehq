@@ -6,7 +6,7 @@ import {Terminal as XTerm} from '@xterm/xterm';
 import {decodeFrame,terminalSocket,token,type AppearanceStyle,type Attention,type Pane} from './api';
 import type {OfficeProps} from './sceneTypes';
 import {INNER_X,OUTER_X,attentionVisits,deskPoint,deskAngle,deskZ,doorSlot,entranceSlot,layoutOffice,livePreviewSet,seatFor,walkable,zoneAt,type OfficeLayout,type RoomLayout} from './officeLayout';
-import {PEOPLE,Person,personModel,poseForStatus,preloadPeople,type Place} from './people';
+import {PEOPLE,Person,assignLooks,poseForStatus,preloadPeople,type Place} from './people';
 import {OfficeSound} from './officeSound';
 
 const asset='/assets/fpv';
@@ -583,11 +583,12 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
  const assistantItem=assistantTerminal?props.attention.find(item=>item.state==='pending'&&item.terminal===assistantTerminal)||null:null;
  const companion=useCompanion(follow,layout);
  const fixtures=useMemo(()=>{const list=[[-2.7,3.35,3.2],[2.7,3.35,3.2],[-2.7,3.35,7.1],[2.7,3.35,7.1]].map(([x,y,z])=>new THREE.Vector3(x,y,z));for(let z=-2;z>hallEnd;z-=4)list.push(new THREE.Vector3(0,3.36,z));for(const room of rooms)room.deskPanes.forEach((_,index)=>list.push(new THREE.Vector3(...deskPoint(room,index,0,3.37,.3))));for(const room of rooms)if(!room.deskPanes.length)list.push(new THREE.Vector3(room.centerX,3.37,room.centerZ));return list},[rooms,hallEnd]);
+ const autoLooks=useMemo(()=>assignLooks(props.snapshot.panes.map(pane=>pane.terminal_id)),[props.snapshot.panes]);
  const people=useMemo(()=>{
-  const away=new Map<string,{place:Place;item:Attention;parked:boolean;labelY:number}>();
-  pending.forEach((visit,index)=>{const slot=doorSlot(index);away.set(visit.pane.terminal_id,{place:{...slot,pose:'carrying'},item:visit.item,parked:false,labelY:2.02+(Math.floor(index/2)%2)*.3})});
+  const away=new Map<string,{place:Place;item:Attention;parked:boolean;labelled:boolean;labelY:number}>();
+  pending.forEach((visit,index)=>{const slot=doorSlot(index);away.set(visit.pane.terminal_id,{place:{...slot,pose:'carrying'},item:visit.item,parked:false,labelled:index<2,labelY:2.02})});
   const perRoom=new Map<string,number>();
-  for(const visit of parked){const room=rooms.find(item=>item.workspace.workspace_id===visit.pane.workspace_id);if(!room)continue;const count=perRoom.get(room.workspace.workspace_id)||0;perRoom.set(room.workspace.workspace_id,count+1);away.set(visit.pane.terminal_id,{place:{...entranceSlot(room,count),pose:'carrying'},item:visit.item,parked:true,labelY:2.02})}
+  for(const visit of parked){const room=rooms.find(item=>item.workspace.workspace_id===visit.pane.workspace_id);if(!room)continue;const count=perRoom.get(room.workspace.workspace_id)||0;perRoom.set(room.workspace.workspace_id,count+1);away.set(visit.pane.terminal_id,{place:{...entranceSlot(room,count),pose:'carrying'},item:visit.item,parked:true,labelled:count===0,labelY:2.02})}
   return rooms.flatMap(room=>room.deskPanes.map((pane,index)=>({room,pane,index}))).filter(({pane})=>pane.agent).map(({room,pane,index})=>{const visit=away.get(pane.terminal_id);const seat=seatFor(room,index);return {pane,place:visit?.place||{...seat,pose:props.stale?'still' as const:poseForStatus(pane.agent_status)},visit}});
  },[rooms,pending,parked,props.stale]);
  return <>
@@ -604,7 +605,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
   <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
   {rooms.map(room=><Department key={room.workspace.workspace_id} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
-  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||personModel(pane.terminal_id)} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
+  <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:assistantItem?'carrying':'standing'}} route={route} reducedMotion={reducedMotion} action={assistantItem?`visit:${assistantItem.id}`:'assistant'} onClick={assistantItem?()=>props.onAttention(assistantItem):props.onAssistant} labelY={2.0} label={assistantItem?<VisitLabel item={assistantItem} parked={false}/>:<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
   {sound&&!props.stale&&<SoundListener sound={sound} layout={layout}/>}
@@ -651,7 +652,7 @@ export function FirstPersonOffice(props:OfficeProps){
   if(event.key.toLowerCase()!=='c'||event.metaKey||event.ctrlKey||!props.previewActive||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement)return;
   const id=nearRef.current?.id;if(!id?.startsWith('person:'))return;
   const pane=props.snapshot.panes.find(item=>`person:${item.pane_id}`===id);if(!pane)return;
-  setLooks(current=>{const now=current[pane.terminal_id]||personModel(pane.terminal_id);const next={...current,[pane.terminal_id]:PEOPLE[(PEOPLE.indexOf(now)+1)%PEOPLE.length]};localStorage.setItem(looksKey,JSON.stringify(next));return next});
+  setLooks(current=>{const now=current[pane.terminal_id]||assignLooks(props.snapshot.panes.map(item=>item.terminal_id))[pane.terminal_id];const next={...current,[pane.terminal_id]:PEOPLE[(PEOPLE.indexOf(now)+1)%PEOPLE.length]};localStorage.setItem(looksKey,JSON.stringify(next));return next});
  };document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[props.previewActive,props.snapshot.panes,looksKey]);
  const [soundOn,setSoundOn]=useState(()=>localStorage.getItem('littlehq.fpv.sound')==='on');const soundRef=useRef(new OfficeSound());
  const [welcome,setWelcome]=useState(()=>localStorage.getItem('littlehq.fpv.welcomed')!=='1');

@@ -572,7 +572,7 @@ async fn observe_worlds(app:App){
                     let _=app.store.save_observation(&world.id,&snapshot);
                     if let Some(agents)=snapshot["agents"].as_array(){let _=app.store.observe(&world.id,agents);}
                     let live:Vec<(String,String)>=snapshot["panes"].as_array().into_iter().flatten().filter_map(|pane|Some((pane["terminal_id"].as_str()?.to_owned(),pane["agent_status"].as_str().unwrap_or("unknown").to_owned()))).collect();
-                    if let Ok(count@1..)=app.store.retire_stale_attention(&world.id,&live){let _=activity::record(&app.store,&world.id,"attention",&format!("{count} outdated alerts closed automatically"));}
+                    if let Ok(count@1..)=app.store.retire_stale_attention(&world.id,&live,app.assistant.config().ok().flatten().filter(|config|config.session==world.session).map(|config|config.terminal).as_deref()){let _=activity::record(&app.store,&world.id,"attention",&format!("{count} outdated alerts closed automatically"));}
                     snapshots.push((world.id,snapshot));
                 }
             }

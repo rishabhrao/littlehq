@@ -8,8 +8,15 @@ import {clone as cloneRig} from 'three/examples/jsm/utils/SkeletonUtils.js';
 export const PEOPLE=['exec_m1','exec_f1','eng_m2','eng_f2','exec_m3','eng_f3','eng_m4','exec_f4'];
 const asset='/assets/fpv/people';
 export function personModel(key:string){let hash=2166136261;for(const char of key){hash^=char.charCodeAt(0);hash=Math.imul(hash,16777619)}return PEOPLE[(hash>>>0)%PEOPLE.length]}
+// Stable per-terminal looks that avoid repeats until all bundled people are in use.
+export function assignLooks(ids:string[]):Record<string,string>{
+ const looks:Record<string,string>={};const used=new Set<string>();
+ for(const id of [...ids].sort()){let model=personModel(id);if(used.size<PEOPLE.length)for(let step=0;used.has(model)&&step<PEOPLE.length;step++)model=PEOPLE[(PEOPLE.indexOf(model)+1)%PEOPLE.length];used.add(model);looks[id]=model}
+ return looks;
+}
 export function preloadPeople(){for(const name of PEOPLE)useGLTF.preload(`${asset}/${name}.glb`)}
 
+const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.35,.25,0))};
 export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying';
 export type Place={x:number;z:number;facing:number;pose:Pose};
 export function poseForStatus(status:string):Pose{return ({working:'typing',idle:'break',done:'finished',blocked:'stuck',waiting:'waiting'} as Record<string,Pose>)[status]||'still'}
@@ -179,6 +186,8 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
   s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
   applyPose(bones,info,s.current);
   phone.visible=!walking&&place.pose==='break';folder.visible=walking?place.pose==='carrying':place.pose==='carrying';
+  // The hand bone holds the folder edge-on (it read as a stick). Turn its face toward whoever the person faces, tilted back like a held file.
+  if(folder.visible&&group.current&&folder.parent){group.current.getWorldQuaternion(folderAim.body);folder.parent.getWorldQuaternion(folderAim.hand);folder.quaternion.copy(folderAim.hand.invert()).multiply(folderAim.body).multiply(folderAim.tilt)}
   if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing;group.current.visible=camera.position.distanceTo(s.position)<24}
   if(lift.current)lift.current.position.y=s.lift;
  });

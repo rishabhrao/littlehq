@@ -313,7 +313,7 @@ impl Store {
     // Automatic alerts (no structured report) describe a moment, not a request. Keep only the newest per desk,
     // drop "needs attention" once the agent moves on, and drop alerts for panes Herdr no longer has.
     // Each retirement is a normal resolution with a note, so history still shows it.
-    pub fn retire_stale_attention(&self,world:&str,live:&[(String,String)])->Result<usize>{
+    pub fn retire_stale_attention(&self,world:&str,live:&[(String,String)],assistant:Option<&str>)->Result<usize>{
         let mut db=self.db.lock().unwrap();let tx=db.transaction()?;
         let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
         let status:std::collections::HashMap<&str,&str>=live.iter().map(|(t,s)|(t.as_str(),s.as_str())).collect();
@@ -325,6 +325,7 @@ impl Store {
         for (id,terminal,kind,_) in rows{
             let note=match status.get(terminal.as_str()){
                 None=>Some("Pane closed in Herdr"),
+                Some(_) if kind=="done"&&assistant==Some(terminal.as_str())=>Some("Assistant replies stay in its own pane"),
                 Some(_) if reported.contains(&terminal)=>Some("Covered by this desk's own report"),
                 Some(_) if !newest.insert(terminal.clone())=>Some("Replaced by a newer update from this desk"),
                 Some(current) if kind=="blocked"&&*current!="blocked"=>Some("The agent is no longer blocked"),
@@ -512,15 +513,15 @@ mod tests {
         let agent=|status:&str|json!({"terminal_id":"t1","pane_id":"w1:p1","agent_status":status,"agent":"codex"});
         for status in ["done","working","done","blocked"]{store.observe(&world.id,&[agent(status)]).unwrap();std::thread::sleep(std::time::Duration::from_millis(2));}
         store.report_attention(&world.id,"t2","w2:p1","decision","Pick","Pick one",&[],&Uuid::new_v4().to_string(),None).unwrap();
-        store.retire_stale_attention(&world.id,&[("t1".into(),"blocked".into()),("t2".into(),"idle".into())]).unwrap();
+        store.retire_stale_attention(&world.id,&[("t1".into(),"blocked".into()),("t2".into(),"idle".into())],None).unwrap();
         let open=store.attention(&world.id).unwrap();
         assert_eq!(open.len(),2);assert!(open.iter().any(|item|item["kind"]=="blocked"));
-        store.retire_stale_attention(&world.id,&[("t1".into(),"working".into()),("t2".into(),"idle".into())]).unwrap();
+        store.retire_stale_attention(&world.id,&[("t1".into(),"working".into()),("t2".into(),"idle".into())],None).unwrap();
         assert_eq!(store.attention(&world.id).unwrap().len(),1);
-        store.retire_stale_attention(&world.id,&[]).unwrap();
+        store.retire_stale_attention(&world.id,&[],None).unwrap();
         assert_eq!(store.attention(&world.id).unwrap()[0]["kind"],"decision");
         store.observe(&world.id,&[json!({"terminal_id":"t2","pane_id":"w2:p1","agent_status":"done","agent":"codex"})]).unwrap();
-        store.retire_stale_attention(&world.id,&[("t2".into(),"done".into())]).unwrap();
+        store.retire_stale_attention(&world.id,&[("t2".into(),"done".into())],None).unwrap();
         assert_eq!(store.attention(&world.id).unwrap().len(),1);
     }
     #[test] fn accepting_a_card_resolves_its_reports(){
