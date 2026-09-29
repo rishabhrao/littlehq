@@ -449,6 +449,8 @@ async fn link_intake_draft(State(app):State<App>,Path((world,intake,draft)):Path
 #[derive(Deserialize)]struct MoveTask{state:String,expected_state:Option<String>}
 async fn move_task(State(app):State<App>,Path((id,task)):Path<(String,String)>,Json(input):Json<MoveTask>)->ApiResult<board::Task>{
     let changed=if let Some(expected)=input.expected_state.as_deref(){app.boards.move_task_if_state(&app.store,&id,&task,expected,&input.state)?}else{app.boards.move_task(&app.store,&id,&task,&input.state)?};
+    let note=match input.state.as_str(){"completed"=>Some("Owner accepted the card as completed"),"cancelled"=>Some("Owner cancelled the card"),_=>None};
+    if let Some(note)=note{let _=app.store.resolve_task_reports(&id,&task,note);}
     Ok(Json(changed))
 }
 #[derive(Deserialize)]struct AssignTask{pane:String}

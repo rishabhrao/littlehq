@@ -38,10 +38,12 @@ impl Herdr {
 
 fn with_pane_display_fields(mut snapshot:Value)->Value{
     let agents:HashMap<String,String>=snapshot["agents"].as_array().into_iter().flatten().filter_map(|agent|Some((agent["pane_id"].as_str()?.to_owned(),agent["agent"].as_str()?.to_owned()))).collect();
+    let names:HashMap<String,String>=snapshot["agents"].as_array().into_iter().flatten().filter_map(|agent|Some((agent["pane_id"].as_str()?.to_owned(),agent["name"].as_str()?.to_owned()))).collect();
     let tabs:HashMap<String,String>=snapshot["tabs"].as_array().into_iter().flatten().filter_map(|tab|Some((tab["tab_id"].as_str()?.to_owned(),tab["label"].as_str()?.to_owned()))).collect();
     if let Some(panes)=snapshot["panes"].as_array_mut(){for pane in panes{
         if let Some(object)=pane.as_object_mut(){
             if !object.contains_key("agent"){if let Some(name)=object.get("pane_id").and_then(Value::as_str).and_then(|id|agents.get(id)){object.insert("agent".into(),Value::String(name.clone()));}}
+            if !object.contains_key("name"){if let Some(name)=object.get("pane_id").and_then(Value::as_str).and_then(|id|names.get(id)){object.insert("name".into(),Value::String(name.clone()));}}
             if !object.contains_key("label"){if let Some(label)=object.get("tab_id").and_then(Value::as_str).and_then(|id|tabs.get(id)){object.insert("label".into(),Value::String(label.clone()));}}
             if !object.contains_key("title"){if let Some(title)=object.get("terminal_title_stripped").and_then(Value::as_str){object.insert("title".into(),Value::String(title.to_owned()));}}
         }

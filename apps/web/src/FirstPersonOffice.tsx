@@ -65,6 +65,17 @@ function Backdrop({name,turn,intensity}:{name:string;turn:number;intensity:numbe
  useEffect(()=>{scene.backgroundIntensity=intensity},[scene,intensity]);
  return null;
 }
+// Each panorama has an ugly side (a wall, shutters, a hut). Department windows show a flat crop of a good arc
+// instead of the sky sphere, so every wing looks out on the view. Arcs are fractions of the image width.
+const goodArcs:Record<string,number[]>={canary_wharf:[0,.78],illovo_beach_balcony:[.62,.78],fouriesburg_mountain_lookout_2:[.02,.6]};
+function ViewCard({name,room,intensity}:{name:string;room:RoomLayout;intensity:number}){
+ const base=useTexture(`${asset}/views/${name}.jpg`) as THREE.Texture;
+ const texture=useMemo(()=>{const arcs=goodArcs[name]||[0];const crop=base.clone();crop.colorSpace=THREE.SRGBColorSpace;crop.wrapS=THREE.RepeatWrapping;crop.repeat.set(.2,.36);crop.offset.set(arcs[room.index%arcs.length],.46);crop.needsUpdate=true;return crop},[base,name,room.index]);
+ useEffect(()=>()=>texture.dispose(),[texture]);
+ const tone=Math.min(1,.55+intensity*.25);
+ return <mesh position={[room.side*(OUTER_X+6),1.7,room.centerZ]} rotation={[0,-room.side*Math.PI/2,0]}><planeGeometry args={[room.depth+8,9]}/><meshBasicMaterial map={texture} color={new THREE.Color(tone,tone,tone)} toneMapped={false}/></mesh>;
+}
+const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 function Fixture({position}:{position:[number,number,number]}){
  return <group position={position}>
   <mesh position={[0,-.01,0]}><boxGeometry args={[1.25,.04,.2]}/><meshStandardMaterial color="#2a2d2c" metalness={.6} roughness={.4}/></mesh>
@@ -138,7 +149,7 @@ function WorkDesk({world,room,pane,index,task,lead,stale,previewActive,onEnter,o
  return <group position={[room.centerX,0,deskZ(room,index)]} rotation={[0,deskAngle(room),0]}>
   <RoundedBox args={[2.15,.095,.86]} radius={.035} smoothness={4} position={[0,.76,0]} castShadow receiveShadow><meshStandardMaterial color="#5e3e2d" roughness={.36}/></RoundedBox>
   {[[-.88,-.28],[.88,-.28],[-.88,.28],[.88,.28]].map(([x,z])=><Block key={`${x}:${z}`} position={[x,.38,z]} size={[.065,.72,.07]} color="#232a2c" metalness={.7}/>)}
-  <DeskMonitor position={[-.56,1.23,-.16]} title={pane.agent?pane.agent.toUpperCase():'SHELL'} tone={tone} action={`status:${pane.pane_id}`} onOpen={onGlance}>
+  <DeskMonitor position={[-.56,1.23,-.16]} title={pane.agent?(pane.name&&pane.name!==pane.agent?`${pane.name.toUpperCase()} · ${pane.agent.toUpperCase()}`:pane.agent.toUpperCase()):'SHELL'} tone={tone} action={`status:${pane.pane_id}`} onOpen={onGlance}>
    {stale&&<Text position={[0,.2,.057]} fontSize={.042} color="#e8a17d">HERDR DISCONNECTED · LAST SEEN</Text>}
    {pane.agent?<><Text position={[0,.1,.057]} fontSize={pane.agent_status.length>7?.085:.11} color={tone}>{statusWords[pane.agent_status]||pane.agent_status.toUpperCase()}</Text>
    <Text position={[0,-.1,.057]} fontSize={.05} maxWidth={.84} textAlign="center" color="#c6d8cf">{task?task.slice(0,60):'No assigned task card'}</Text></>:<><Text position={[0,.1,.057]} fontSize={.1} color="#b7d3c4">TOOL STATION</Text>
@@ -168,7 +179,7 @@ function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
   <Block position={[x-room.side*.08,.92,z]} size={[.2,.05,depth]} color="#cfc8b8" roughness={.4}/>
  </group>;
 }
-function Department({room,world,taskLinks,attention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,onWorklog,wall,floor,ceiling}:{room:RoomLayout;attention:Attention[];onStyle?:()=>void;onWorklog?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
+function Department({view,viewIntensity,room,world,taskLinks,attention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,onWorklog,wall,floor,ceiling}:{view:string;viewIntensity:number;room:RoomLayout;attention:Attention[];onStyle?:()=>void;onWorklog?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
  const {centerX:x,centerZ:z,side,workspace,deskPanes,panes,depth}=room;
  const inner=side*INNER_X;const panel=depth/2-.94;const facing=side===-1?Math.PI/2:-Math.PI/2;
  const linked=(pane:Pane)=>taskLinks.find(task=>task.pane===pane.pane_id)?.title||null;
@@ -181,6 +192,7 @@ function Department({room,world,taskLinks,attention,live,previewActive,stale,lus
  return <group>
   <Block position={[x,-.09,z]} size={[6.2,.18,depth]} material={floor}/><Block position={[x,3.47,z]} size={[6.2,.16,depth]} color={ceiling}/>
   <OuterWall room={room} wall={wall}/>
+  <Suspense fallback={null}><ViewCard name={view} room={room} intensity={viewIntensity}/></Suspense>
   <mesh position={[x+side*.3,.006,z]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[4.4,depth-1.2]}/><meshStandardMaterial color={['#4d5552','#5b5047','#46505a','#55503f'][room.index%4]} roughness={.98}/></mesh>
   <Block position={[x,1.75,z-depth/2+.07]} size={[6.2,3.5,.14]} material={wall}/><Block position={[x,1.75,z+depth/2-.07]} size={[6.2,3.5,.14]} material={wall}/>
   {[-1,1].map(sign=><group key={sign}><Glass position={[inner,1.67,z+sign*(.94+panel/2)]} size={[.045,3.12,panel]} marked/></group>)}
@@ -591,7 +603,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <HallEnd z={hallEnd} wall={wall} name={props.world.name}/>
   <ProjectWall z={hallEnd} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/>
-  {rooms.map(room=><Department key={room.workspace.workspace_id} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
+  {rooms.map(room=><Department key={room.workspace.workspace_id} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||personModel(pane.terminal_id)} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined} labelY={visit?.labelY}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:assistantItem?'carrying':'standing'}} route={route} reducedMotion={reducedMotion} action={assistantItem?`visit:${assistantItem.id}`:'assistant'} onClick={assistantItem?()=>props.onAttention(assistantItem):props.onAssistant} labelY={2.0} label={assistantItem?<VisitLabel item={assistantItem} parked={false}/>:<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
@@ -711,9 +723,9 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
   {tour?.caption&&<div className="fpv-tour" role="status" aria-live="polite"><span>OFFICE TOUR · {tour.index+1}/{stops.length}</span>{tour.caption}<small>Any key stops the tour</small></div>}
   {perf&&<div className="fpv-perf">{perfSample||'Measuring…'} · {live.size} live previews</div>}
   {props.stale&&<div className="fpv-stale" role="status">Herdr disconnected · showing the last observation{props.lastObserved?` from ${new Date(props.lastObserved).toLocaleTimeString()}`:''}. Desks are not live.</div>}
-  <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions">{props.assistantConnected&&props.onAskFaster&&<button onClick={props.onAskFaster}>Go faster?</button>}{props.assistantConnected&&<button onClick={()=>setFollow(value=>!value)}>{follow?'Assistant: wait here':'Assistant: follow me'}</button>}<button onClick={()=>setTour(current=>current?null:{index:0,caption:''})}>{tour?'Stop tour':'Tour'} <kbd>T</kbd></button><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
+  <div className="fpv-top"><div><span className="fpv-kicker">LITTLE HQ / {props.world.session.toUpperCase()}</span><strong>{props.world.name}</strong></div><div className="fpv-top-actions">{props.assistantConnected&&props.onAskFaster&&<button onClick={props.onAskFaster} title="Ask your assistant how the team could finish sooner">Ask: how to go faster</button>}{props.assistantConnected&&<button onClick={()=>setFollow(value=>!value)}>{follow?'Assistant: wait here':'Assistant: follow me'}</button>}<button onClick={()=>setTour(current=>current?null:{index:0,caption:''})}>{tour?'Stop tour':'Tour'} <kbd>T</kbd></button><button onClick={props.onJump}>Jump <kbd>⌘K</kbd></button><button onClick={props.onDashboard}>Dashboard</button><button onClick={props.onBoard}>Tasks</button><button onClick={props.onOverview}>Overview</button></div></div>
   <div className="fpv-reticle" aria-hidden="true">+</div>
   {near&&<button className="fpv-interact" onClick={near.run}><kbd>E</kbd> {near.label}</button>}
-  <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{layout.rooms.length} departments · {officeSnapshot.panes.length} desks · {pending} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><button onClick={toggleSound}>{soundOn?'Sound on':'Sound off'} · M</button><span>Esc release mouse</span></div></div>
+  <div className="fpv-bottom"><div><span className="fpv-live">{props.snapshot.demo?'SYNTHETIC OFFICE':'LIVE HERDR OFFICE'}</span><span>{plural(layout.rooms.length,'department')} · {plural(officeSnapshot.panes.length,'desk')} · {pending} waiting</span></div><div><button onClick={requestLook}>{locked?'Mouse captured':lookFallback?'Drag to look':'Click to look'}</button><span>W A S D · Shift</span><span>1–9 departments · H your desk</span><button onClick={toggleSound}>{soundOn?'Sound on':'Sound off'} · M</button><span>Esc release mouse</span></div></div>
  </div>;
 }

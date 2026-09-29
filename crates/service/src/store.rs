@@ -337,6 +337,13 @@ impl Store {
         }
         tx.commit()?;Ok(retired)
     }
+    // Accepting or cancelling a card answers the worker's reports about it.
+    pub fn resolve_task_reports(&self,world:&str,task:&str,note:&str)->Result<usize>{
+        let ids:Vec<String>={let db=self.db.lock().unwrap();let mut q=db.prepare("SELECT a.id FROM attention a JOIN attention_details d ON d.attention_id=a.id WHERE a.world=? AND d.task_id=? AND a.state!='resolved'")?;
+            let rows=q.query_map(params![world,task],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;rows};
+        for id in &ids{self.attention_state(world,id,"resolved",Some(note))?;}
+        Ok(ids.len())
+    }
     pub fn attention(&self, world: &str) -> Result<Vec<Value>> {
         self.attention_rows(world,false,-1)
     }
@@ -515,6 +522,13 @@ mod tests {
         store.observe(&world.id,&[json!({"terminal_id":"t2","pane_id":"w2:p1","agent_status":"done","agent":"codex"})]).unwrap();
         store.retire_stale_attention(&world.id,&[("t2".into(),"done".into())]).unwrap();
         assert_eq!(store.attention(&world.id).unwrap().len(),1);
+    }
+    #[test] fn accepting_a_card_resolves_its_reports(){
+        let temp=tempfile::tempdir().unwrap();let store=Store::open(temp.path().join("data")).unwrap();let world=store.create_world("A","s").unwrap();
+        store.report_attention(&world.id,"t1","w1:p1","review","Done","Card done",&[],&Uuid::new_v4().to_string(),Some("ab12")).unwrap();
+        store.report_attention(&world.id,"t1","w1:p1","review","Other","Unrelated",&[],&Uuid::new_v4().to_string(),None).unwrap();
+        assert_eq!(store.resolve_task_reports(&world.id,"ab12","Card accepted").unwrap(),1);
+        let open=store.attention(&world.id).unwrap();assert_eq!(open.len(),1);assert_eq!(open[0]["title"],"Other");
     }
     #[test] fn attention_survives_dismissal_and_reopen() {
         let temp = tempfile::tempdir().unwrap();
