@@ -40,7 +40,7 @@ The prepare step builds the web UI and Rust service, then bundles both with the 
 
 A department’s tiled panes are live read-only observations. Choose **Expand pane** to acquire an interactive controller for one terminal; **Back to workspace** releases it and returns to read-only tiles. The 3D live desk monitor stays read-only until entered; the adjacent status monitor opens the agent glance view, where a quick update requires a separate owner click.
 
-On first launch, choose an existing running Herdr session in **New world**. If the list is empty, the dialog distinguishes a Herdr connection error, no running sessions, and sessions already linked to worlds; it offers **Refresh sessions** after Herdr is ready. Creating a world observes that session and does not start or stop its workers.
+On first launch, choose an existing running Herdr session in **Add a world**. If the list is empty, the dialog distinguishes a Herdr connection error, no running sessions, and sessions already linked to worlds; it offers **Refresh sessions** after Herdr is ready. Creating a world observes that session and does not start or stop its workers.
 
 The same bundled service executable supports `report`: `littlehq-service --data-dir ~/littlehq report --world <world-id> --pane <pane-id> --kind review --title 'Ready for review' --summary 'What changed and where to inspect it' --report-id <UUID>`. Repeated `--option` arguments add proposed next steps. This command checks the live Herdr pane and writes to the local attention queue; it does not require the HTTP token. It finds the bundled Herdr executable beside itself when it is outside the Nix shell. Hire and task assignment prompts provide the actual executable path and context to the agent.
 
@@ -48,7 +48,7 @@ For a direct owner request, a configured assistant can use the bundled `hire` co
 
 The assistant can also assign a planned card on direct request with `littlehq-service --data-dir <root> assign --world <world-id> --task <card-id> --pane <pane-id>`. This uses the same receipt as the board UI; inspect a submitted or uncertain result before trying another task. See [ADR 0005](decisions/0005-assistant-assignment.md).
 
-The CEO dashboard's **Open real Chrome** button makes an authenticated, owner-clicked macOS handoff to the existing Google Chrome app. It does not mirror Chrome or read tabs; see [ADR 0007](decisions/0007-chrome-handoff.md). Do not use personal Chrome as an integration-test fixture.
+The CEO dashboard's **Open real Chrome** button makes an authenticated, owner-clicked macOS handoff to the existing Google Chrome app. The button itself does not mirror Chrome or read tabs; see [ADR 0007](decisions/0007-chrome-handoff.md). Mirroring one Chrome window onto the CEO TV is a separate feature; see [ADR 0011](decisions/0011-chrome-tv-mirror.md). Do not use personal Chrome as an integration-test fixture.
 
 ## Repository layout
 

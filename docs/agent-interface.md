@@ -1,6 +1,6 @@
 # Agent interface principles
 
-Status: the local service has an authenticated loopback HTTP/WebSocket API and bundled `report`, `hire`, and `assign` CLI commands; this page remains the contract for its fuller agent-facing interface. There is no general-purpose Little HQ CLI yet.
+Status: the local service has an authenticated loopback HTTP/WebSocket API and bundled `report`, `hire`, `assign`, and `appearance-propose` CLI commands; this page remains the contract for its fuller agent-facing interface. There is no general-purpose Little HQ CLI yet.
 
 Agents should be able to inspect and operate supported product capabilities through a documented machine-readable interface. Human and agent interactions should share the same domain operations and permission rules.
 

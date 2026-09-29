@@ -56,7 +56,7 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 ## Features
 
 - **First-person office**: walk with WASD or glide with **1–9** (departments) and **H** (your desk). Aim at anything and press **E**. **T** gives a tour with a one-line summary per department, optionally read aloud by a voice on your Mac. **⌘K** jumps anywhere without walking, and **Overview** shows a map-like view.
-- **People as presence**: 8 realistic CC0 MakeHuman office workers with per-agent tints and a look you can change (**C**). Seven observed states each have their own pose. Workers walk real routes through doors and halls.
+- **People as presence**: 8 realistic CC0 MakeHuman office workers with per-agent tints and a look you can change (**C**). Six observed states each have their own pose. Workers walk real routes through doors and halls.
 - **Attention at your door**: decisions, blockers, reviews and finished work queue in the hall, sorted and never lost. Choose *Later* and the worker waits by their department. Close your door or take a nap to go do-not-disturb, then get a briefing of what arrived when you return.
 - **CEO room**: a curved ultrawide command screen, an operations TV, a meeting table that lays out the oldest pending decision with its options, a deliverables inbox, a planning-table model of the whole floor (click a room to go there), a Markdown task board and a project wall of topics.
 - **Real terminals**: the live monitor streams the pane read-only. Click it and the camera glides in and opens the real Herdr pane with full control. Close it and you're back where you stood. A department opens as a tiled view of all its panes.
@@ -127,7 +127,7 @@ Details: [architecture](docs/architecture.md) · [identities, lifecycles and rec
 
 ## Verification
 
-- 71 Rust tests.
+- 80 Rust tests.
 - `scripts/real-herdr-check.sh` types into a real (throwaway) Herdr pane through Little HQ and reads the result back. It also proves the interrupt.
 - The synthetic demo exercises every state, outage (`herdr-offline`), triage and recovery.
 - Measured 60 fps with a worst frame of 18 ms at 1400×860 in Chrome on Apple Silicon.
