@@ -228,7 +228,7 @@ function OuterWall({room,wall}:{room:RoomLayout;wall:THREE.Material}){
   <Block position={[x-room.side*.08,.92,z]} size={[.2,.05,depth]} color="#cfc8b8" roughness={.4}/>
  </group>;
 }
-function Department({view,viewIntensity,room,world,taskLinks,attention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,onWorklog,wall,floor,ceiling}:{view:string;viewIntensity:number;room:RoomLayout;attention:Attention[];onStyle?:()=>void;onWorklog?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
+function Department({view,viewIntensity,room,world,taskLinks,attention,history,onAttention,live,previewActive,stale,lush,onDesk,onWorkspace,onTeamUpdate,onStyle,onWorklog,wall,floor,ceiling}:{view:string;viewIntensity:number;room:RoomLayout;attention:Attention[];history:Attention[];onAttention:(item:Attention)=>void;onStyle?:()=>void;onWorklog?:()=>void;onTeamUpdate?:OfficeProps['onTeamUpdate'];world:string;taskLinks:OfficeProps['taskLinks'];live:Set<string>;previewActive:boolean;stale:boolean;lush:boolean;onDesk:(pane:Pane,index:number,kind:'status'|'terminal')=>void;onWorkspace:(id:string)=>void;wall:THREE.Material;floor:THREE.Material;ceiling:string}){
  const {centerX:x,centerZ:z,side,workspace,deskPanes,panes,depth}=room;
  const inner=side*INNER_X;const panel=depth/2-.94;const facing=side===-1?Math.PI/2:-Math.PI/2;
  const linked=(pane:Pane)=>taskLinks.find(task=>task.pane===pane.pane_id)?.title||null;
@@ -236,6 +236,7 @@ function Department({view,viewIntensity,room,world,taskLinks,attention,live,prev
  const leadPane=panes.find(pane=>pane.pane_id===room.lead&&pane.agent);
  const terminals=new Set(panes.map(pane=>pane.terminal_id));
  const reviews=attention.filter(item=>item.state!=='resolved'&&terminals.has(item.terminal)&&(item.kind==='review'||item.kind==='done'));
+ const recent=[...attention,...history].filter(item=>terminals.has(item.terminal)&&(item.summary||item.kind!=='done')).sort((a,b)=>b.created-a.created).filter((item,index,list)=>list.findIndex(other=>other.id===item.id)===index);
  const building=taskLinks.some(task=>panes.some(pane=>pane.pane_id===task.pane));
  const phase=reviews.length?{label:`IN REVIEW · ${reviews.length} to check`,tone:'#d9b36a'}:building?{label:'BUILDING · board cards in progress',tone:'#8bd5a8'}:panes.some(pane=>pane.agent_status==='working')?{label:'WORKING',tone:'#a8c6d1'}:{label:'QUIET',tone:'#9aa6a2'};
  return <group>
@@ -254,11 +255,13 @@ function Department({view,viewIntensity,room,world,taskLinks,attention,live,prev
    <Block position={[0,-.33,-.02]} size={[1.75,.14,.03]} color="#1a1f1f"/><Text position={[0,-.33,.005]} fontSize={.055} color={phase.tone}>{phase.label}</Text>
   </group>
   <group position={[x,1.85,z-depth/2+.16]}>
-   <Block position={[0,0,0]} size={[2.6,1.3,.04]} color="#f1efe8" roughness={.3}/>
-   <Block position={[0,-.68,.05]} size={[2.6,.04,.1]} color="#9aa1a1" metalness={.5}/>
-   <Text position={[-1.18,.47,.03]} anchorX="left" fontSize={.085} color="#8a6a3c">{room.role==='architect'?'OFFICE ARCHITECT · GOAL':room.role==='worklog'?'WORKLOG SPECIALIST · GOAL':'GOAL'}</Text>
-   <Text position={[-1.18,.3,.03]} anchorX="left" anchorY="top" fontSize={.12} maxWidth={2.35} lineHeight={1.25} color="#2b3534">{room.goal||'No goal written yet. Open the department to set one.'}</Text>
-   <Text position={[-1.18,-.5,.03]} anchorX="left" fontSize={.065} maxWidth={2.35} color="#5d6b66">{team(room)}</Text>
+   <Block position={[0,0,0]} size={[3.4,1.3,.04]} color="#f1efe8" roughness={.3}/>
+   <Block position={[0,-.68,.05]} size={[3.4,.04,.1]} color="#9aa1a1" metalness={.5}/>
+   <Text position={[-1.58,.47,.03]} anchorX="left" fontSize={.085} color="#8a6a3c">{room.role==='architect'?'OFFICE ARCHITECT · GOAL':room.role==='worklog'?'WORKLOG SPECIALIST · GOAL':'GOAL'}</Text>
+   <Text position={[-1.58,.3,.03]} anchorX="left" anchorY="top" fontSize={.105} maxWidth={1.55} lineHeight={1.25} color="#2b3534">{(room.goal||'No goal written yet. Open the department to set one.').slice(0,120)}</Text>
+   <Text position={[-1.58,-.5,.03]} anchorX="left" fontSize={.06} maxWidth={1.55} color="#5d6b66">{team(room)}</Text>
+   <Block position={[.08,-.02,.025]} size={[.012,1.12,.01]} color="#c9c4b6"/>
+   <WorkNotes items={recent} onOpen={onAttention}/>
    {leadPane&&onTeamUpdate&&<group position={[1.05,-.42,.08]} userData={{action:`bell:${workspace.workspace_id}`}} onClick={event=>{event.stopPropagation();onTeamUpdate(workspace.workspace_id,leadPane)}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
     <mesh position={[0,.06,0]} castShadow userData={{action:`bell:${workspace.workspace_id}`}}><sphereGeometry args={[.07,20,12,0,Math.PI*2,0,Math.PI/2]}/><meshStandardMaterial color="#c8a15a" metalness={.85} roughness={.25} side={THREE.DoubleSide}/></mesh>
     <mesh position={[0,.14,0]}><sphereGeometry args={[.015,10,8]}/><meshStandardMaterial color="#c8a15a" metalness={.85} roughness={.25}/></mesh>
@@ -377,6 +380,23 @@ function usePresentationTexture(url:string|null|undefined){
  useEffect(()=>{let disposed=false;let loaded:THREE.Texture|null=null;setTexture(null);if(url)loaded=new THREE.TextureLoader().load(url,next=>{if(disposed){next.dispose();return}next.colorSpace=THREE.SRGBColorSpace;setTexture(next)});return()=>{disposed=true;loaded?.dispose()}},[url]);
  return texture;
 }
+// A scoreboard over the CEO door: what the team finished today, what the owner answered, and today's most productive desk.
+function TodayBoard({attention,history,panes}:{attention:Attention[];history:Attention[];panes:Pane[]}){
+ const start=new Date();start.setHours(0,0,0,0);const since=start.getTime();
+ const all=[...attention,...history].filter((item,index,list)=>list.findIndex(other=>other.id===item.id)===index);
+ const finished=all.filter(item=>item.created>=since&&(item.kind==='done'||item.kind==='review'));
+ const answered=all.filter(item=>(item.resolved_at||0)>=since&&(item.resolution||'').trim());
+ const waiting=attention.filter(item=>item.state==='pending').length;
+ const tally=new Map<string,number>();for(const item of finished)tally.set(item.terminal,(tally.get(item.terminal)||0)+1);
+ const best=[...tally.entries()].sort((a,b)=>b[1]-a[1])[0];const bestPane=best?panes.find(pane=>pane.terminal_id===best[0]):null;
+ const stat=(x:number,value:number,label:string,color:string)=><group position={[x,0,0]}><Text position={[0,.06,0]} fontSize={.26} color={color}>{String(value)}</Text><Text position={[0,-.17,0]} fontSize={.055} letterSpacing={.12} color="#a9b8b0">{label}</Text></group>;
+ return <group position={[0,2.78,.13]}>
+  <Block position={[0,0,-.03]} size={[3.3,.84,.05]} color="#172023" metalness={.3} roughness={.5}/>
+  <Text position={[-1.52,.3,0]} anchorX="left" fontSize={.06} letterSpacing={.16} color="#d1b98e">{`TODAY · ${start.toLocaleDateString(undefined,{weekday:'long'}).toUpperCase()}`}</Text>
+  {stat(-.95,finished.length,'FINISHED','#8bd5a8')}{stat(-.15,answered.length,'ANSWERED','#e8c893')}{stat(.65,waiting,'WAITING','#f0a58a')}
+  <Text position={[1.52,.3,0]} anchorX="right" fontSize={.05} color="#a9c8b5">{bestPane?`★ ${(bestPane.name||bestPane.agent||'agent')} · ${best![1]} done`:'★ first finish wins'}</Text>
+ </group>;
+}
 function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeProps;pending:number;working:number;wall:THREE.Material;wood:THREE.Material;floor:THREE.Material;ceiling:string;lush:boolean}){
  const {world,boardCounts,assistantConnected,presentation,onDashboard,onBoard,onAssistant}=props;
  const art=useWallArt(world.id,props.appearance.wall_art);const shown=usePresentationTexture(presentation?.imageUrl);const chrome=useChromeFrame(props.previewActive&&!props.stale);
@@ -387,6 +407,7 @@ function CEO({props,pending,working,wall,wood,floor,ceiling,lush}:{props:OfficeP
  const statusCounts=props.snapshot.panes.filter(pane=>pane.agent).reduce<Record<string,number>>((counts,pane)=>{counts[pane.agent_status]=(counts[pane.agent_status]||0)+1;return counts},{});
  return <group>
   <Block position={[0,-.09,4.5]} size={[11,.18,9]} material={floor}/><Block position={[0,3.47,4.5]} size={[11,.16,9]} color={ceiling}/>
+  <TodayBoard attention={props.attention} history={props.history} panes={props.snapshot.panes}/>
   <Block position={[-5.5,1.74,4.5]} size={[.18,3.48,9]} material={wall}/><Block position={[5.5,1.74,4.5]} size={[.18,3.48,9]} material={wall}/>
   {[-1,1].map(side=><group key={side}>
    <Block position={[side*5.38,.13,4.5]} size={[.08,.25,8.8]} color="#70583e" roughness={.45}/>
@@ -639,6 +660,20 @@ function PersonCard({world,pane,seat,stale}:{world:string;pane:Pane;seat:{x:numb
   {gist?.activity&&<Text position={[-.78,-.45,0]} anchorX="left" fontSize={.048} color="#9fc4b0">{gist.activity}</Text>}
  </group>;
 }
+// The department's own output pinned to its wall: newest reports and finished turns first, answered ones marked.
+const noteColors:Record<string,string>={decision:'#f4d9c6',blocked:'#f2cdc4',review:'#dbe9f1',fyi:'#e5e8f2',done:'#e0efd9'};
+function WorkNotes({items,onOpen}:{items:Attention[];onOpen:(item:Attention)=>void}){
+ return <group position={[.2,0,.03]}>
+  <Text position={[0,.47,0]} anchorX="left" fontSize={.085} color="#8a6a3c">{items.length?'LATELY IN THIS ROOM':'LATELY'}</Text>
+  {!items.length&&<Text position={[0,.28,0]} anchorX="left" anchorY="top" fontSize={.06} maxWidth={1.35} color="#7a857f">Reports and finished work from this team get pinned here.</Text>}
+  {items.slice(0,3).map((item,row)=>{const action=`visit:${item.id}`;return <group key={item.id} position={[.7,.22-row*.31,.004]} rotation={[0,0,(row%2?.018:-.014)]} userData={{action}} onClick={event=>{event.stopPropagation();onOpen(item)}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+   <Block position={[0,0,0]} size={[1.42,.27,.006]} color={noteColors[item.kind]||'#f5ecc1'} action={action}/>
+   <Text position={[-.66,.06,.006]} anchorX="left" fontSize={.042} color="#6b5a45">{`${(kindWords[item.kind]||'UPDATE')}${item.state==='resolved'?' · DONE':''} · ${ago(item.created)}`}</Text>
+   <Text position={[-.66,-.04,.006]} anchorX="left" fontSize={.05} maxWidth={1.3} color="#2b2b2b">{item.title.slice(0,48)}</Text>
+  </group>})}
+ </group>;
+}
+const ago=(time:number)=>{const minutes=Math.max(0,Math.round((Date.now()-time)/60000));return minutes<1?'just now':minutes<60?`${minutes}m ago`:minutes<1440?`${Math.round(minutes/60)}h ago`:`${Math.round(minutes/1440)}d ago`};
 function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
  return <group>
   <mesh position={[0,0,-.01]}><planeGeometry args={[1.25,.34]}/><meshBasicMaterial color={parked?'#2c3d42':'#3a2a1e'} transparent opacity={.86}/></mesh>
@@ -695,7 +730,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
   <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name}/>
   <group position={[3.5,0,hallEnd-.09]} rotation={[0,Math.PI,0]}><ProjectWall z={0} groups={props.boardGroups} tasks={props.boardTasks} archived={props.archivedCount||0} onTopic={props.onTopic} onBoard={props.onBoard} onArchive={props.onArchive}/></group>
-  {rooms.map(room=><Department key={room.workspace.workspace_id} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
+  {rooms.map(room=><Department key={room.workspace.workspace_id} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} room={room} world={props.world.id} taskLinks={props.taskLinks} attention={props.attention} history={props.history} onAttention={props.onAttention} live={live} previewActive={props.previewActive} stale={!!props.stale} lush={lush} onDesk={(pane,index,kind)=>onDesk(room,pane,index,kind)} onWorkspace={props.onWorkspace} onTeamUpdate={props.onTeamUpdate} onStyle={props.onStyle} onWorklog={props.onWorklog} wall={wall} floor={floor} ceiling={mood.ceiling}/>)}
   <Suspense fallback={null}>{people.map(({pane,place,visit})=><Person key={pane.terminal_id} id={pane.terminal_id} model={looks[pane.terminal_id]||autoLooks[pane.terminal_id]} place={place} route={route} reducedMotion={reducedMotion} action={visit?`visit:${visit.item.id}`:`person:${pane.pane_id}`} onClick={visit?()=>props.onAttention(visit.item):()=>props.onGlance(pane)} label={visit?(visit.labelled?<VisitLabel item={visit.item} parked={visit.parked}/>:undefined):<PersonCard world={props.world.id} pane={pane} seat={place} stale={!!props.stale}/>} labelY={visit?visit.labelY:1.98}/>)}</Suspense>
   {props.assistantConnected&&<Suspense fallback={null}><Person id="assistant" model="exec_f1" place={follow&&companion?companion:{x:4.3,z:5.0,facing:-2.55,pose:assistantItem?'carrying':'standing'}} route={route} reducedMotion={reducedMotion} action={assistantItem?`visit:${assistantItem.id}`:'assistant'} onClick={assistantItem?()=>props.onAttention(assistantItem):props.onAssistant} labelY={2.0} label={assistantItem?<VisitLabel item={assistantItem} parked={false}/>:<group><mesh position={[0,0,-.01]}><planeGeometry args={[.75,.2]}/><meshBasicMaterial color="#1f2a28" transparent opacity={.85}/></mesh><Text fontSize={.075} color="#e4d3ae">ASSISTANT</Text></group>}/></Suspense>}
   {perf&&<PerfProbe onSample={onPerf}/>}
