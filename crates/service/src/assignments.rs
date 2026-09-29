@@ -70,7 +70,7 @@ pub async fn assign(store:&Store,boards:&Boards,herdr:&Herdr,world_id:&str,task_
     let pane=snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|pane|pane["pane_id"]==pane_id&&pane["agent"].as_str().is_some())).context("Choose a live agent pane in this world")?;
     anyhow::ensure!(!world.rooms.iter().any(|room|room.workspace_id==pane["workspace_id"].as_str().unwrap_or("")&&room.archived_at.is_some()),"Restore this department to the office before assigning new work");
     anyhow::ensure!(["idle","done"].contains(&pane["agent_status"].as_str().unwrap_or("unknown")),"Choose an idle or finished agent so existing work is not interrupted");
-    let agent=pane["agent"].as_str().unwrap().to_owned();
+    let agent=pane["name"].as_str().or(pane["agent"].as_str()).unwrap().to_owned();
     let mut assignment=Assignment{task_id:task_id.into(),pane_id:pane_id.into(),agent,state:"preparing".into(),created_at:SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis()};
     fs::create_dir_all(path.parent().unwrap())?;
     save(&path,&assignment)?;
