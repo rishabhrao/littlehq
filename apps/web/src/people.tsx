@@ -160,7 +160,8 @@ const hairTints=['#ffffff','#6b4a35','#3a2a20','#c9a77a','#9a9a9a','#8a5a3a'];
 function tuneMaterials(root:THREE.Object3D,seed=0){
  root.traverse(object=>{
   const mesh=object as THREE.Mesh;if(!mesh.isMesh)return;
-  mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.raycast=()=>{};
+  // People are grounded by their contact shadow; drawing every skinned mesh again into the shadow map cost ~40% of the frame.
+  mesh.castShadow=false;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.raycast=()=>{};
   const name=(mesh.name+' '+(Array.isArray(mesh.material)?'':mesh.material.name)).toLowerCase();
   const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
   mesh.material=materials.map(source=>{const base=source as THREE.MeshStandardMaterial;const material=new THREE.MeshPhysicalMaterial();THREE.MeshStandardMaterial.prototype.copy.call(material,base);
@@ -247,7 +248,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
    folderAim.offset.set(side*.01,-.19,.085).applyQuaternion(folderAim.body);
    hand.worldToLocal(folderAim.at.add(folderAim.offset));folder.position.copy(folderAim.at);
    folder.quaternion.copy(folderAim.hand.invert()).multiply(folderAim.body).multiply(folderAim.tilt)}
-  if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing;group.current.visible=camera.position.distanceTo(s.position)<24}
+  if(group.current){group.current.position.copy(s.position);group.current.rotation.y=s.facing;group.current.visible=camera.position.distanceTo(s.position)<18}
   if(lift.current)lift.current.position.y=s.lift;
  });
  return <group ref={group} userData={action?{action}:undefined} onClick={onClick?event=>{event.stopPropagation();onClick()}:undefined} onPointerOver={onClick?()=>{document.body.style.cursor='pointer'}:undefined} onPointerOut={onClick?()=>{document.body.style.cursor='auto'}:undefined}>

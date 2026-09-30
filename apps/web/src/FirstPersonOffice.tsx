@@ -907,6 +907,11 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
  useEffect(()=>{gongRef.current=ringGong;return()=>{gongRef.current=null}},[ringGong,gongRef]);
  const completed=useRef<number|null>(null);
  useEffect(()=>{const count=props.boardTasks.filter(task=>task.state==='completed').length;if(completed.current!==null&&count>completed.current)ringGong();completed.current=count},[props.boardTasks,ringGong]);
+ // Only furniture and walls cast shadows (people use contact shadows), so the shadow map is refreshed every few
+ // seconds instead of every frame; this was the largest single cost per frame.
+ const {gl:renderer}=useThree();
+ useEffect(()=>{renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;const timer=setInterval(()=>{renderer.shadowMap.needsUpdate=true},4000);return()=>{clearInterval(timer);renderer.shadowMap.autoUpdate=true}},[renderer]);
+ useEffect(()=>{renderer.shadowMap.needsUpdate=true},[renderer,layout,props.appearance]);
  const [services,setServices]=useState<Service[]>([]);
  useEffect(()=>{if(props.stale||props.snapshot.demo||!props.previewActive)return;let live=true;const load=()=>api<Service[]>(`/worlds/${props.world.id}/services`).then(value=>{if(live)setServices(value)}).catch(()=>{});load();const timer=setInterval(load,15000);return()=>{live=false;clearInterval(timer)}},[props.world.id,props.stale,props.snapshot.demo,props.previewActive]);
  const openService=useCallback((url:string)=>{api('/open-local','POST',{url}).catch(()=>{})},[]);
