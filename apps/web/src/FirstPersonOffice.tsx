@@ -1085,17 +1085,18 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
   }
   return map;
  },[layout,props.attention,props.assistantConnected,props.boardGroups,props.onArchive,props.onTopic,props.onDashboard,props.onBoard,props.onAssistant,props.onAttention,props.onWorkspace,props.onGlance,onDesk]);
- const stops=useMemo(()=>[{caption:'',at:null as RoomLayout|null},...layout.rooms.map(room=>({caption:'',at:room}))],[layout]);
- const describe=useCallback((room:RoomLayout|null)=>{
+ const stops=useMemo(()=>[{caption:'',at:null as RoomLayout|'lounge'|null},...layout.rooms.map(room=>({caption:'',at:room as RoomLayout|'lounge'|null})),{caption:'',at:'lounge' as const}],[layout]);
+ const describe=useCallback((room:RoomLayout|'lounge'|null)=>{
+  if(room==='lounge'){const free=props.snapshot.panes.filter(pane=>pane.agent&&['idle','done'].includes(pane.agent_status)).length;return free?`The lounge. ${free} ${free===1?'worker is':'workers are'} free for new work; hand them something through a department inbox.`:'The lounge. Everyone is busy right now.'}
   if(!room){const waiting=props.attention.filter(item=>item.state==='pending');return waiting.length?`${waiting.length} waiting at your door. First: ${waiting[0].title}.`:'Nobody is waiting at your door.'}
   const agents=room.panes.filter(pane=>pane.agent);const counts=agents.reduce<Record<string,number>>((all,pane)=>{all[pane.agent_status]=(all[pane.agent_status]||0)+1;return all},{});
   const parts=Object.entries(counts).map(([status,count])=>`${count} ${(statusWords[status]||status).toLowerCase()}`);
   return `${room.workspace.label||'Department'}${room.goal?` · ${room.goal}`:''}. ${agents.length?parts.join(', '):'No agents observed'}${props.stale?' (last observation)':''}.`;
- },[props.attention,props.stale]);
+ },[props.attention,props.stale,props.snapshot.panes]);
  useEffect(()=>{
   if(!tour)return;const stop=stops[tour.index];if(!stop){setTour(null);return}
   const room=stop.at;
-  focus.current=room?{position:new THREE.Vector3(room.side*.55,1.68,room.centerZ),target:new THREE.Vector3(room.centerX,1.3,room.centerZ),then:()=>{},stay:true}:{position:new THREE.Vector3(0,1.66,1.4),target:new THREE.Vector3(0,1.4,-2),then:()=>{},stay:true};
+  focus.current=room==='lounge'?{position:new THREE.Vector3(0,1.68,layout.hallEnd-.8),target:new THREE.Vector3(1.5,1.3,layout.loungeEnd+1),then:()=>{},stay:true}:room?{position:new THREE.Vector3(room.side*.55,1.68,room.centerZ),target:new THREE.Vector3(room.centerX,1.3,room.centerZ),then:()=>{},stay:true}:{position:new THREE.Vector3(0,1.66,1.4),target:new THREE.Vector3(0,1.4,-2),then:()=>{},stay:true};
   const caption=describe(room);setTour(current=>current&&{...current,caption});
   if(soundOn&&'speechSynthesis' in window){const local=speechSynthesis.getVoices().find(voice=>voice.localService&&voice.lang.startsWith('en'));if(local){speechSynthesis.cancel();const line=new SpeechSynthesisUtterance(caption);line.voice=local;line.rate=1.05;speechSynthesis.speak(line)}}
   const timer=setTimeout(()=>setTour(current=>current&&{index:current.index+1,caption:''}),reducedMotion?6000:4500);
