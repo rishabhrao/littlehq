@@ -156,6 +156,10 @@ async fn main()->anyhow::Result<()> {
         .route("/worlds/{id}/attention/{item}/reply",axum::routing::post(reply_attention))
         .route("/worlds/{id}/panes/{pane}/gist",get(pane_gist))
         .route("/usage/limits",get(plan_limits))
+        .route("/machine",get(machine_status))
+        .route("/resources",get(shared_resources))
+        .route("/shipped",get(shipped_today))
+        .route("/notes",get(list_notes).post(add_note))
         .route("/worlds/{id}/tokens",get(world_tokens))
         .route("/worlds/{id}/services",get(world_services))
         .route("/search",get(search_terminals))
@@ -385,7 +389,28 @@ async fn verified_report(store:&Store,herdr:&herdr::Herdr,id:&str,input:&Attenti
 async fn update_attention(State(app):State<App>,Path((id,item)):Path<(String,String)>,Json(input):Json<AttentionUpdate>)->ApiResult<Value>{app.store.attention_state(&id,&item,&input.state,input.note.as_deref())?;Ok(Json(json!({"ok":true})))}
 async fn plan_limits()->ApiResult<Value>{Ok(Json(insight::plan_limits().await))}
 async fn world_tokens(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(insight::world_tokens(&snapshot)))}
-async fn world_services(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(json!(insight::services(&snapshot,app.port).await?)))}
+async fn world_services(State(app):State<App>,Path(id):Path<String>)->ApiResult<Value>{let world=app.store.world(&id)?;let snapshot=app.herdr.snapshot(&world.session).await?;Ok(Json(json!(insight::services(&snapshot,&world.session,app.port).await?)))}
+async fn all_snapshots(app:&App)->Vec<(String,String,Value)>{let mut out=Vec::new();for world in app.store.worlds().unwrap_or_default(){if let Ok(snapshot)=app.herdr.snapshot(&world.session).await{out.push((world.id,world.session,snapshot))}}out}
+async fn machine_status()->ApiResult<Value>{Ok(Json(insight::machine().await))}
+async fn shared_resources(State(app):State<App>)->ApiResult<Value>{let worlds=all_snapshots(&app).await;Ok(Json(json!(insight::resources(&worlds).await)))}
+async fn shipped_today(State(app):State<App>)->ApiResult<Value>{
+    let worlds=all_snapshots(&app).await;
+    let mut dirs:Vec<String>=worlds.iter().flat_map(|(_,_,snapshot)|snapshot["panes"].as_array().cloned().unwrap_or_default()).filter_map(|pane|pane["foreground_cwd"].as_str().or(pane["cwd"].as_str()).map(str::to_owned)).collect();
+    dirs.sort();dirs.dedup();
+    Ok(Json(insight::shipped(dirs).await))
+}
+// Braindump: a thought typed in the office, kept as a timestamped line the assistant reads with its briefing.
+#[derive(Deserialize)]struct NoteInput{text:String}
+async fn list_notes(State(app):State<App>)->ApiResult<Value>{let path=app.store.root.join("assistant/notes.md");let text=std::fs::read_to_string(&path).unwrap_or_default();Ok(Json(json!({"path":path,"notes":text.lines().rev().take(50).collect::<Vec<_>>()})))}
+async fn add_note(State(app):State<App>,Json(input):Json<NoteInput>)->ApiResult<Value>{
+    use std::io::Write;use std::os::unix::fs::OpenOptionsExt;
+    let text=input.text.trim().replace('\n'," ");
+    if text.is_empty()||text.len()>2000{return Err(anyhow::anyhow!("Write a note of 1–2,000 characters").into())}
+    let dir=app.store.root.join("assistant");std::fs::create_dir_all(&dir).map_err(anyhow::Error::from)?;
+    let line=format!("- {} · {}\n",chrono::Local::now().format("%Y-%m-%d %H:%M"),text);
+    std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join("notes.md")).and_then(|mut file|file.write_all(line.as_bytes())).map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"saved":line.trim()})))
+}
 // Owner-clicked: open a worker's local dev server in the default browser. Only loopback http URLs are allowed.
 #[derive(Deserialize)]struct OpenLocal{url:String}
 async fn open_local(Json(input):Json<OpenLocal>)->ApiResult<Value>{

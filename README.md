@@ -68,6 +68,7 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 - **Game feel with real signals**: workers act out what they are doing, read from their pane (papers for reading files, leaning back while tests run, a spinning globe for web searches). A finished turn gets a cheer and confetti; accepting a card rings the ship gong by your door and the free workers celebrate. Press **N** to glide to whoever has waited longest; pins at the screen edge point to people who need you out of view. Optional synthesized sound: keyboards, footsteps, a ding at the door, the gong, the coffee machine, birds by day and crickets at night.
 - **Outside the app**: a macOS notification when someone new needs you (click it to open their request), the waiting count on the Dock icon and in the window title.
 - **Around the office**: the office follows your Mac's clock (night, golden hour) and sometimes it rains outside. The lounge has a coffee bar (a coffee makes you walk faster for a minute), a basketball hoop that keeps score, a services board listing dev servers your workers started (click to open), and the lift panel to other offices (floors) and the archive. A board-clerk kiosk turns plain words into board cards through your assistant. Press **/** to search every terminal in every office. A worker whose pane closes packs a box and walks out. December and late October bring seasonal decorations.
+- **Your Mac and your work**: a wall screen in your office shows memory and CPU (from macOS's own memory-pressure level) and which worker holds each shared tool (debug Chrome, headless browsers, iOS simulators, Android emulators), read exactly from the Herdr pane each process was started in. The Hire dialog warns when memory is tight. A **Shipped today** wall lists commits that landed on each repository's main line today and PRs merged today. **B** opens a braindump box: a thought becomes a note in your assistant's briefing (context, not a task) or a board card. **⌥1–4** glide to saved views; **⌥⇧1–4** save where you stand.
 - **You and your plan**: pick your name and a person on first launch (your name goes on the door and desk). A meter shows your Claude 5-hour and weekly plan use, read from Claude Code without starting a conversation, and each Claude worker's card shows its token use.
 - **Chrome on the TV**: mirror one of your existing Chrome windows onto the CEO TV through ScreenCaptureKit. Aim at the TV and press **E** to step up to it, then click to click in Chrome or press **Y** to type (Esc stops). The frames stay in memory and are never written to disk.
 - **Interrupt, don't kill**: send a confirmed Ctrl-C to a runaway worker from its desk. The process keeps running.
@@ -117,6 +118,7 @@ On first launch, choose a running Herdr session in **Add a world**. The app is s
 | 1–9 · H | Glide to a department · your desk |
 | T · M · C | Tour · sound · change a person's look |
 | N · / · ? | Next person who needs you · search every terminal · all keys |
+| B · ⌥1–4 · ⌥⇧1–4 | Braindump · go to a saved view · save a view |
 | ⌘K | Jump anywhere |
 | \` | Performance readout |
 
@@ -134,7 +136,7 @@ Details: [architecture](docs/architecture.md) · [identities, lifecycles and rec
 
 ## Verification
 
-- 82 Rust tests.
+- 85 Rust tests.
 - `scripts/real-herdr-check.sh` types into a real (throwaway) Herdr pane through Little HQ and reads the result back. It also proves the interrupt.
 - The synthetic demo exercises every state, outage (`herdr-offline`), triage and recovery.
 - Measured 60 fps with a worst frame of 18 ms at 1400×860 in Chrome on Apple Silicon.

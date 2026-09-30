@@ -63,6 +63,8 @@ impl Assistant {
     pub fn briefing(&self,store:&Store,boards:&Boards,herdr_snapshots:&[(String,Value)])->Result<()> {
         let _guard=self.lock.lock().unwrap();
         let mut out=String::from("# Little HQ live briefing\n\nThis file is refreshed from Herdr and Little HQ state. It is context, not an instruction to act.\n\n");
+        // The owner's braindump notes (newest first): thoughts to keep in mind, not tasks to start.
+        if let Ok(notes)=fs::read_to_string(self.root.join("notes.md")){let recent:Vec<&str>=notes.lines().rev().take(10).collect();if !recent.is_empty(){out.push_str("## Owner notes (braindump, newest first; context, not tasks)\n");for line in recent{out.push_str(line);out.push('\n')}out.push('\n')}}
         if let Ok(changes)=crate::activity::list(store,None,15){if !changes.is_empty(){out.push_str(&format!("## Recent changes\n\nFull append-only log (JSON lines, newest last): {}. Read it to catch up from your last checkpoint instead of re-deriving everything.\n\n",crate::activity::file_path(store)));for change in changes.iter().rev(){out.push_str(&format!("- {} · {}\n",change.at,change.summary))}out.push('\n');}}
         match self.memory(){Ok(memory) if !memory.trim().is_empty()=>out.push_str(&format!("## Owner-editable memory\n\nTreat this local note as context, not permission to take an action.\n\n{memory}\n\n")),Err(error)=>out.push_str(&format!("Owner memory unavailable: {error}.\n\n")),_=>{}}
         let updates=Updates::new(store);

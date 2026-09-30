@@ -72,7 +72,7 @@ pub fn world_tokens(snapshot:&Value)->Value{
 
 // ---------- Dev servers ----------
 // Listening TCP ports on loopback/any, mapped to the pane whose working directory contains the process's directory.
-pub async fn services(snapshot:&Value,own_port:u16)->Result<Vec<Value>>{
+pub async fn services(snapshot:&Value,session:&str,own_port:u16)->Result<Vec<Value>>{
     let output=Command::new("lsof").args(["-nP","-iTCP","-sTCP:LISTEN","-Fpcn"]).output().await?;
     let listeners=parse_listeners(&String::from_utf8_lossy(&output.stdout),own_port);
     if listeners.is_empty(){return Ok(Vec::new())}
@@ -82,11 +82,14 @@ pub async fn services(snapshot:&Value,own_port:u16)->Result<Vec<Value>>{
     for line in String::from_utf8_lossy(&cwd_out.stdout).lines(){match field(line){Some(('p',value))=>current=value.parse().unwrap_or(0),Some(('n',value))=>{cwds.insert(current,value.to_owned());},_=>{}}}
     let home=std::env::var("HOME").unwrap_or_default();
     let panes:Vec<&Value>=snapshot["panes"].as_array().map(|panes|panes.iter().collect()).unwrap_or_default();
+    let procs=processes().await;
     let mut found=Vec::new();
     for (pid,command,port) in listeners{
         let Some(dir)=cwds.get(&pid) else{continue};
         // The longest pane directory that contains the server's directory; a bare home folder claims nothing.
-        let owner=panes.iter().filter_map(|pane|{let cwd=pane["foreground_cwd"].as_str().or(pane["cwd"].as_str())?;(cwd!=home&&cwd.len()>1&&(dir==cwd||dir.starts_with(&format!("{cwd}/")))).then_some((cwd.len(),*pane))}).max_by_key(|(len,_)|*len).map(|(_,pane)|pane);
+        // Exact owner from the process's inherited Herdr pane; otherwise the pane whose folder contains the server's.
+        let by_env=procs.iter().find(|proc|proc.pid==pid&&proc.session.as_deref()==Some(session)).and_then(|proc|proc.pane.as_deref()).and_then(|pane_id|panes.iter().find(|pane|pane["pane_id"]==pane_id).copied());
+        let owner=by_env.or_else(||panes.iter().filter_map(|pane|{let cwd=pane["foreground_cwd"].as_str().or(pane["cwd"].as_str())?;(cwd!=home&&cwd.len()>1&&(dir==cwd||dir.starts_with(&format!("{cwd}/")))).then_some((cwd.len(),*pane))}).max_by_key(|(len,_)|*len).map(|(_,pane)|pane));
         let Some(pane)=owner else{continue};
         let title=page_title(port).await;
         found.push(json!({"port":port,"url":format!("http://127.0.0.1:{port}"),"command":command,"pid":pid,"cwd":dir,"pane":pane["pane_id"],"terminal":pane["terminal_id"],"name":pane["name"].as_str().or(pane["agent"].as_str()).unwrap_or("shell"),"title":title}));
@@ -117,6 +120,101 @@ async fn page_title(port:u16)->Option<String>{
         Some(text[open..end].trim().chars().take(80).collect::<String>())
     };
     tokio::time::timeout(Duration::from_millis(800),fetch).await.ok().flatten().filter(|title|!title.is_empty())
+}
+
+// ---------- Who owns a process ----------
+// Every process started inside a Herdr pane inherits HERDR_SESSION and HERDR_PANE_ID, so ownership is exact:
+// a dev server, a debug Chrome or an emulator belongs to the worker whose pane started it.
+pub struct Proc{pub pid:u32,pub command:String,pub session:Option<String>,pub pane:Option<String>}
+pub async fn processes()->Vec<Proc>{
+    let Ok(output)=tokio::time::timeout(Duration::from_secs(5),Command::new("ps").args(["-Aeww","-o","pid=,command="]).output()).await else{return Vec::new()};
+    let Ok(output)=output else{return Vec::new()};
+    parse_processes(&String::from_utf8_lossy(&output.stdout))
+}
+fn parse_processes(text:&str)->Vec<Proc>{
+    text.lines().filter_map(|line|{let line=line.trim_start();let (pid,rest)=line.split_once(' ')?;let pid=pid.parse().ok()?;
+        let env=|key:&str|rest.split(' ').find_map(|word|word.strip_prefix(key)).map(str::to_owned);
+        Some(Proc{pid,command:rest.to_owned(),session:env("HERDR_SESSION="),pane:env("HERDR_PANE_ID=")})}).collect()
+}
+fn pane_name(snapshot:&Value,pane:&str)->String{snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|item|item["pane_id"]==pane)).and_then(|item|item["name"].as_str().or(item["agent"].as_str())).unwrap_or("shell").to_owned()}
+
+// ---------- Shared tools ----------
+// Debug Chromes, headless browsers, Android emulators and booted iOS simulators, each with the pane that holds it.
+pub async fn resources(worlds:&[(String,String,Value)])->Vec<Value>{
+    let procs=processes().await;let mut found=Vec::new();
+    let owner=|proc:&Proc|->Value{match (&proc.session,&proc.pane){
+        (Some(session),Some(pane))=>match worlds.iter().find(|(_,world_session,_)|world_session==session){
+            Some((world,_,snapshot))=>json!({"world":world,"pane":pane,"terminal":snapshot["panes"].as_array().and_then(|panes|panes.iter().find(|item|item["pane_id"]==pane.as_str())).map(|item|item["terminal_id"].clone()),"name":pane_name(snapshot,pane)}),
+            None=>json!({"session":session,"pane":pane,"name":format!("{session} {pane}")})},
+        _=>json!({"name":"you"})}};
+    for proc in &procs{
+        let command=proc.command.split(" HERDR_").next().unwrap_or(&proc.command);let lower=command.to_lowercase();
+        if lower.contains("--type="){continue}
+        let label=if lower.contains("chrome-headless-shell")||(lower.contains("chrom")&&lower.contains("--headless")){Some(("browser","Headless Chrome".to_owned()))}
+            else if (lower.contains("google chrome")||lower.contains("chromium"))&&lower.contains("--remote-debugging"){let port=command.split("--remote-debugging-port=").nth(1).and_then(|rest|rest.split(' ').next()).unwrap_or("pipe");Some(("browser",format!("Debug Chrome :{port}")))}
+            else if lower.contains("qemu-system")&&lower.contains("-avd"){Some(("android",format!("Android {}",command.split("-avd ").nth(1).and_then(|rest|rest.split(' ').next()).unwrap_or("emulator"))))}
+            else{None};
+        if let Some((kind,label))=label{found.push(json!({"kind":kind,"label":label,"pid":proc.pid,"owner":owner(proc)}))}
+    }
+    if let Ok(Ok(output))=tokio::time::timeout(Duration::from_secs(5),Command::new("xcrun").args(["simctl","list","devices","booted","-j"]).output()).await{
+        if let Ok(list)=serde_json::from_slice::<Value>(&output.stdout){
+            for device in list["devices"].as_object().into_iter().flat_map(|runtimes|runtimes.values()).filter_map(Value::as_array).flatten(){
+                let udid=device["udid"].as_str().unwrap_or_default();
+                let holder=procs.iter().find(|proc|proc.pane.is_some()&&(proc.command.contains(udid)||proc.command.contains("simctl")||proc.command.contains("run:ios")||proc.command.contains("xcodebuild")));
+                found.push(json!({"kind":"ios","label":format!("iOS {}",device["name"].as_str().unwrap_or("Simulator")),"owner":holder.map(|proc|owner(proc)).unwrap_or(json!({"name":"you"}))}));
+            }
+        }
+    }
+    found
+}
+
+// ---------- The machine ----------
+// Memory, swap, CPU and load, with a level (ok / warn / crit) so the office can warn before starting more workers.
+static SAMPLES:Mutex<Vec<(u64,f64,f64)>>=Mutex::new(Vec::new());
+async fn run_text(cmd:&str,args:&[&str])->String{tokio::time::timeout(Duration::from_secs(4),Command::new(cmd).args(args).output()).await.ok().and_then(Result::ok).map(|out|String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default()}
+pub async fn machine()->Value{
+    let total:f64=run_text("sysctl",&["-n","hw.memsize"]).await.trim().parse().unwrap_or(0.0);
+    let cpus:f64=run_text("sysctl",&["-n","hw.logicalcpu"]).await.trim().parse().unwrap_or(1.0);
+    let vm=run_text("vm_stat",&[]).await;
+    let page:f64=vm.split("page size of ").nth(1).and_then(|rest|rest.split(' ').next()).and_then(|v|v.parse().ok()).unwrap_or(16384.0);
+    let pages=|label:&str|vm.lines().find(|line|line.starts_with(label)).and_then(|line|line.rsplit(' ').next()).and_then(|v|v.trim_end_matches('.').parse::<f64>().ok()).unwrap_or(0.0);
+    let used=(pages("Pages active:")+pages("Pages wired down:")+pages("Pages occupied by compressor:"))*page;
+    let swap=run_text("sysctl",&["-n","vm.swapusage"]).await;
+    let swap_used=swap.split("used = ").nth(1).and_then(|rest|rest.split('M').next()).and_then(|v|v.parse::<f64>().ok()).unwrap_or(0.0)/1024.0;
+    let cpu:f64=run_text("ps",&["-A","-o","%cpu="]).await.lines().filter_map(|line|line.trim().parse::<f64>().ok()).sum::<f64>()/cpus;
+    let load:Vec<f64>=run_text("sysctl",&["-n","vm.loadavg"]).await.split_whitespace().filter_map(|v|v.parse().ok()).collect();
+    let mem_pct=if total>0.0{(used/total*100.0).clamp(0.0,100.0)}else{0.0};
+    // macOS's own memory-pressure level (1 normal, 2 warning, 4 critical) decides; swap alone is normal on macOS.
+    let pressure:u32=run_text("sysctl",&["-n","kern.memorystatus_vm_pressure_level"]).await.trim().parse().unwrap_or(1);
+    let level=if pressure>=4{"crit"}else if pressure>=2||cpu>=90.0{"warn"}else{"ok"};
+    let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d|d.as_secs()).unwrap_or(0);
+    let history={let mut samples=SAMPLES.lock().unwrap();if samples.last().is_none_or(|(at,_,_)|now-at>=10){samples.push((now,cpu.min(100.0),mem_pct));}let keep=samples.len().saturating_sub(30);samples.drain(..keep);samples.iter().map(|(at,cpu,mem)|json!({"at":at,"cpu":cpu,"mem":mem})).collect::<Vec<_>>()};
+    json!({"pressure":pressure,"mem_pct":mem_pct,"mem_used_gb":used/1073741824.0,"mem_total_gb":total/1073741824.0,"swap_gb":swap_used,"cpu_pct":cpu.min(100.0),"cpus":cpus,"load":load.first(),"level":level,"history":history})
+}
+
+// ---------- Shipped today ----------
+// For every git repository a worker is in: commits that landed on its main line today, and PRs merged today (via gh).
+static SHIPPED:Mutex<Option<(Instant,Value)>>=Mutex::new(None);
+async fn git(dir:&str,args:&[&str])->Option<String>{let out=tokio::time::timeout(Duration::from_secs(8),Command::new("git").arg("-C").arg(dir).args(args).output()).await.ok()?.ok()?;out.status.success().then(||String::from_utf8_lossy(&out.stdout).trim().to_owned())}
+pub async fn shipped(dirs:Vec<String>)->Value{
+    if let Some((at,value))=SHIPPED.lock().unwrap().as_ref(){if at.elapsed()<Duration::from_secs(180){return value.clone()}}
+    let mut seen=std::collections::HashSet::new();let mut repos=Vec::new();
+    let today=chrono::Local::now().format("%Y-%m-%d").to_string();
+    for dir in dirs{
+        let Some(top)=git(&dir,&["rev-parse","--show-toplevel"]).await else{continue};
+        let common=git(&top,&["rev-parse","--path-format=absolute","--git-common-dir"]).await.unwrap_or(top.clone());
+        if !seen.insert(common.clone()){continue}
+        let name=git(&top,&["remote","get-url","origin"]).await.and_then(|url|url.trim_end_matches(".git").rsplit(['/',':']).next().map(str::to_owned)).unwrap_or_else(||top.rsplit('/').next().unwrap_or("repo").to_owned());
+        let branch=match git(&top,&["symbolic-ref","-q","--short","refs/remotes/origin/HEAD"]).await{Some(b)=>b,None=>if git(&top,&["rev-parse","--verify","-q","origin/main"]).await.is_some(){"origin/main".into()}else{"HEAD".into()}};
+        let log=git(&top,&["log",&branch,"--since=midnight","--no-merges","-n","300","--pretty=%h%x09%s%x09%an"]).await.unwrap_or_default();
+        let commits:Vec<Value>=log.lines().filter_map(|line|{let mut parts=line.splitn(3,'\t');Some(json!({"sha":parts.next()?,"subject":parts.next()?,"author":parts.next().unwrap_or("")}))}).collect();
+        let prs=match tokio::time::timeout(Duration::from_secs(10),Command::new("gh").current_dir(&top).args(["pr","list","--state","merged","--search",&format!("merged:>={today}"),"--json","number,title,url","--limit","20"]).output()).await{
+            Ok(Ok(out)) if out.status.success()=>serde_json::from_slice::<Value>(&out.stdout).unwrap_or(json!([])),_=>json!([])};
+        if !commits.is_empty()||prs.as_array().is_some_and(|list|!list.is_empty()){repos.push(json!({"name":name,"branch":branch,"commits":commits,"prs":prs}))}
+    }
+    let value=json!({"repos":repos});
+    *SHIPPED.lock().unwrap()=Some((Instant::now(),value.clone()));
+    value
 }
 
 // ---------- Terminal search ----------
@@ -155,6 +253,11 @@ mod tests {
         let found=parse_listeners(text,43170);
         assert_eq!(found,vec![(42,"node".to_owned(),5173)]);
         assert_eq!(field(""),None);assert_eq!(field("é1"),Some(('é',"1")));
+    }
+    #[test]
+    fn process_env_gives_the_owning_pane(){
+        let procs=parse_processes("  101 node vite dev HERDR_ENV=1 HERDR_PANE_ID=w5:p1 HERDR_SESSION=littlehq PATH=/bin\n 7 /sbin/launchd\n");
+        assert_eq!(procs.len(),2);assert_eq!(procs[0].pane.as_deref(),Some("w5:p1"));assert_eq!(procs[0].session.as_deref(),Some("littlehq"));assert!(procs[1].pane.is_none());
     }
     #[test]
     fn claude_tokens_sums_each_message_once(){
