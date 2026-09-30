@@ -17,6 +17,7 @@ export function assignLooks(ids:string[]):Record<string,string>{
 export function preloadPeople(){for(const name of PEOPLE)useGLTF.preload(`${asset}/${name}.glb`)}
 
 const folderAim={body:new THREE.Quaternion(),hand:new THREE.Quaternion(),at:new THREE.Vector3(),offset:new THREE.Vector3(),tilt:new THREE.Quaternion().setFromEuler(new THREE.Euler(-.08,0,.03)),read:new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.05,0,0))};
+const glanceTmp={at:new THREE.Vector3(),dir:new THREE.Vector3(),fwd:new THREE.Vector3(),up:new THREE.Vector3(0,1,0),q:new THREE.Quaternion(),turn:new THREE.Quaternion(),parent:new THREE.Quaternion()};
 export type Pose='typing'|'break'|'finished'|'stuck'|'waiting'|'still'|'standing'|'carrying'|'cheer'|'sip'|'reading'|'leanback'|'box';
 export type Place={x:number;z:number;facing:number;pose:Pose};
 export function poseForStatus(status:string):Pose{return ({working:'typing',idle:'break',done:'finished',blocked:'stuck',waiting:'waiting'} as Record<string,Pose>)[status]||'still'}
@@ -213,7 +214,7 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
   return()=>{hand.remove(phone,folder,cup);cup.geometry.dispose();(cup.material as THREE.Material).dispose();phone.geometry.dispose();(phone.material as THREE.Material).dispose();folder.geometry.dispose();(folder.material as THREE.Material).dispose()};
  },[bones,phone,folder,cup]);
  const group=useRef<THREE.Group>(null);const lift=useRef<THREE.Group>(null);const {camera}=useThree();
- const state=useRef({position:new THREE.Vector3(place.x,0,place.z),facing:place.facing,path:[] as THREE.Vector3[],stride:0,current:new Map<string,THREE.Quaternion>(),lift:0,key:'',initialized:false});
+ const state=useRef({position:new THREE.Vector3(place.x,0,place.z),facing:place.facing,path:[] as THREE.Vector3[],stride:0,current:new Map<string,THREE.Quaternion>(),glance:0,lift:0,key:'',initialized:false});
  const placeKey=`${place.x.toFixed(2)}:${place.z.toFixed(2)}`;
  useEffect(()=>{
   const s=state.current;
@@ -235,6 +236,16 @@ export function Person({id,model,place,route,action,onClick,reducedMotion,label,
   for(const [name,value] of target.q){const now=s.current.get(name);if(now)now.slerp(value,blend);else s.current.set(name,value.clone())}
   s.lift+=(target.lift-s.lift)*(s.current.size?Math.min(1,dt*6):1);
   applyPose(bones,info,s.current);
+  // Coworkers glance at you: when you come close, the head turns toward the camera (limited, eased), then back.
+  const head=bones.get('head');
+  if(head&&head.parent&&group.current){
+   head.getWorldPosition(glanceTmp.at);const toCamera=glanceTmp.dir.subVectors(camera.position,glanceTmp.at);const distance=toCamera.length();
+   const forward=glanceTmp.fwd.set(Math.sin(s.facing),0,Math.cos(s.facing));
+   let yaw=Math.atan2(forward.x*toCamera.z-forward.z*toCamera.x,forward.x*toCamera.x+forward.z*toCamera.z);yaw=-yaw;
+   const wanted=!walking&&!reducedMotion&&distance<3.2&&Math.abs(yaw)<1.9&&!['cheer','box'].includes(place.pose)?THREE.MathUtils.clamp(yaw,-.75,.75):0;
+   s.glance+=(wanted-s.glance)*Math.min(1,dt*3.5);
+   if(Math.abs(s.glance)>.01){head.getWorldQuaternion(glanceTmp.q);glanceTmp.turn.setFromAxisAngle(glanceTmp.up,s.glance);glanceTmp.q.premultiply(glanceTmp.turn);head.parent.getWorldQuaternion(glanceTmp.parent);head.quaternion.copy(glanceTmp.parent.invert().multiply(glanceTmp.q))}
+  }
   phone.visible=!walking&&place.pose==='break';cup.visible=place.pose==='sip';if(cup.visible&&cup.parent){cup.parent.getWorldQuaternion(folderAim.hand);cup.quaternion.copy(folderAim.hand.invert())}folder.visible=place.pose==='carrying'||(!walking&&place.pose==='reading');
   // The hand bone holds the folder edge-on (it read as a stick). Turn its face toward whoever the person faces, tilted back like a held file.
   // Carried like a real file: hanging beside the thigh, pinched at its top edge between thumb and fingers, face out.
