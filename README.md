@@ -116,7 +116,7 @@ On first launch, choose a running Herdr session in **Add a world**. The app is s
 | E or click | Use what the crosshair names |
 | 1–9 · H | Glide to a department · your desk |
 | T · M · C | Tour · sound · change a person's look |
-| N · / | Next person who needs you · search every terminal |
+| N · / · ? | Next person who needs you · search every terminal · all keys |
 | ⌘K | Jump anywhere |
 | \` | Performance readout |
 
