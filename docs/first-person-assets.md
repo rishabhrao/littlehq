@@ -34,3 +34,5 @@ Window views use Poly Haven's tonemapped 8K JPEG of the same three HDRIs (`asset
 
 
 Performance note (2026-09-30): `potted_plant_02`, `book_encyclopedia_set_01`, `desk_lamp_arm_01` and `drawer_cabinet` were decimated in Blender (ratios 0.2, 0.25, 0.45, 0.5) to keep the whole office near 1.8M triangles. People do not cast shadow-map shadows (a soft contact shadow grounds them) and the shadow map refreshes every four seconds. Measured 60 fps, worst frame 18–21 ms, 1400×900 headless Chrome on Apple Silicon, demo office with 14 desks.
+
+Added 2026-09-30 from [Poly Haven](https://polyhaven.com) (CC0): `dartboard` (Satyaki Mandal) and `bar_chair_round_01` (Dairon Sanchez), 1K glTF. The espresso machine, gong, hoop, globe, inbox trays, services board, clerk kiosk and confetti are built from primitives in code.

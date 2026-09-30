@@ -131,6 +131,15 @@ function Hoop({position,score,onShoot}:{position:[number,number,number];score:{m
   <mesh ref={ball} position={[1.2,.12,0]} castShadow><sphereGeometry args={[.12,20,14]}/><meshStandardMaterial color="#d8692f" roughness={.7}/></mesh>
  </group>;
 }
+// Darts on the lounge wall: E throws. Where it lands is random but weighted toward the middle; best round is kept.
+function Darts({position,onThrow,game}:{position:[number,number,number];onThrow:()=>void;game:{hits:{x:number;y:number}[];last:number;best:number}}){
+ return <group position={position} rotation={[0,-Math.PI/2,0]} userData={{action:'darts'}} onClick={event=>{event.stopPropagation();onThrow()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
+  <Block position={[0,0,-.03]} size={[.72,.72,.03]} color="#2a1f18" action="darts"/>
+  <Suspense fallback={null}><Model name="dartboard" position={[0,0,-.015]} scale={1}/></Suspense>
+  {game.hits.map((hit,index)=><group key={index} position={[hit.x,hit.y,.02]}><mesh rotation={[Math.PI/2,0,0]} position={[0,0,.06]}><cylinderGeometry args={[.004,.004,.12,6]}/><meshStandardMaterial color="#c9ccce" metalness={.9}/></mesh><mesh position={[0,0,.12]}><boxGeometry args={[.03,.03,.002]}/><meshStandardMaterial color={['#c4553f','#3f7cb8','#6fd18b'][index%3]}/></mesh></group>)}
+  <Text position={[0,-.46,0]} fontSize={.05} color="#d9c08a">{`LAST ${game.last} · BEST ${game.best}`}</Text>
+ </group>;
+}
 // Seasonal dressing: string lights and a tree in December, pumpkins at the end of October.
 function HolidayDecor(){
  const now=new Date();const december=now.getMonth()===11;const halloween=now.getMonth()===9&&now.getDate()>=24;
@@ -142,7 +151,7 @@ function HolidayDecor(){
   {halloween&&[[-4.6,7.8],[4.6,7.8],[-.9,.5]].map(([x,z])=><group key={x} position={[x,0,z]}><mesh position={[0,.18,0]} scale={[1,.8,1]}><sphereGeometry args={[.2,16,12]}/><meshStandardMaterial color="#e2762e" roughness={.6}/></mesh><mesh position={[0,.36,0]}><cylinderGeometry args={[.02,.025,.08,6]}/><meshStandardMaterial color="#3f5a2a"/></mesh></group>)}
  </group>;
 }
-function Lounge({hallEnd,loungeEnd,wall,floor,ceiling,view,viewIntensity,name,services,onService,onCoffee,onHoop,hoop}:{hallEnd:number;loungeEnd:number;wall:THREE.Material;floor:THREE.Material;ceiling:string;view:string;viewIntensity:number;name:string;services:Service[];onService:(url:string)=>void;onCoffee:()=>void;onHoop:()=>void;hoop:{made:number;taken:number;flight:number;hit:boolean}}){
+function Lounge({hallEnd,loungeEnd,wall,floor,ceiling,view,viewIntensity,name,services,onService,onCoffee,onHoop,hoop,onDarts,darts}:{onDarts:()=>void;darts:{hits:{x:number;y:number}[];last:number;best:number};hallEnd:number;loungeEnd:number;wall:THREE.Material;floor:THREE.Material;ceiling:string;view:string;viewIntensity:number;name:string;services:Service[];onService:(url:string)=>void;onCoffee:()=>void;onHoop:()=>void;hoop:{made:number;taken:number;flight:number;hit:boolean}}){
  const depth=hallEnd-loungeEnd;const mid=(hallEnd+loungeEnd)/2;const X=LOUNGE_X+.06;
  return <group>
   <Block position={[0,-.09,mid]} size={[2*X,.18,depth]} material={floor}/><Block position={[0,3.48,mid]} size={[2*X,.15,depth]} color={ceiling}/>
@@ -166,12 +175,14 @@ function Lounge({hallEnd,loungeEnd,wall,floor,ceiling,view,viewIntensity,name,se
    <Text position={[0,.05,.02]} fontSize={.05} color="#2a2724">▲</Text><Text position={[0,-.1,.02]} fontSize={.05} color="#2a2724">▼</Text>
   </group>
   <Hoop position={[-4.9,0,loungeEnd+1.4]} score={hoop} onShoot={onHoop}/>
+  <Darts position={[5.26,1.73,loungeEnd+.95]} game={darts} onThrow={onDarts}/>
+  <Suspense fallback={null}>{[hallEnd-.95,hallEnd-4.05].map(z=><Model key={z} name="bar_chair_round_01" position={[-3.95,0,z]} center/>)}</Suspense>
   {/* Coffee bar along the left wall. */}
   <group position={[-4.75,0,hallEnd-2.5]} userData={{action:'coffee'}} onClick={event=>{event.stopPropagation();onCoffee()}} onPointerOver={()=>hover(true)} onPointerOut={()=>hover(false)}>
    <Block position={[0,.5,0]} size={[.7,1,3.4]} color="#3b2f28" roughness={.5} action="coffee"/>
    <Block position={[0,1.03,0]} size={[.78,.06,3.5]} color="#d9d2c4" roughness={.25}/>
    {/* Espresso machine: brushed steel body, dark top, group head with portafilter, drip tray and a cup warming. */}
-   <group position={[.05,1.06,-1]} rotation={[0,-Math.PI/2,0]}>
+   <group position={[.05,1.06,-1]} rotation={[0,Math.PI/2,0]}>
     <RoundedBox args={[.52,.36,.36]} radius={.03} smoothness={3} position={[0,.2,-.02]} userData={{action:'coffee'}}><meshStandardMaterial color="#c9ccce" metalness={.85} roughness={.28}/></RoundedBox>
     <Block position={[0,.39,-.02]} size={[.54,.03,.38]} color="#1c1f21" metalness={.5} roughness={.4} action="coffee"/>
     <mesh position={[-.1,.13,.17]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.045,.045,.05,20]}/><meshStandardMaterial color="#9da1a3" metalness={.9} roughness={.2}/></mesh>
@@ -872,7 +883,7 @@ function VisitLabel({item,parked}:{item:Attention;parked:boolean}){
   <Text position={[0,-.06,0]} fontSize={.056} maxWidth={1.15} color="#f1ece2">{item.title.slice(0,44)}</Text>
  </group>;
 }
-function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,follow,sound,looks,typingLock,perf,onPerf,onNear,onLock,onRoom,onDesk,onPins,gongRef,coffeeRef,shootRef}:{onPins:(pins:Pin[])=>void;gongRef:{current:(()=>void)|null};coffeeRef:{current:(()=>void)|null};shootRef:{current:(()=>void)|null};props:OfficeProps;assistantTerminal:string|null;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;typingLock:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
+function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,follow,sound,looks,typingLock,perf,onPerf,onNear,onLock,onRoom,onDesk,onPins,gongRef,coffeeRef,shootRef,dartsRef}:{dartsRef:{current:(()=>void)|null};onPins:(pins:Pin[])=>void;gongRef:{current:(()=>void)|null};coffeeRef:{current:(()=>void)|null};shootRef:{current:(()=>void)|null};props:OfficeProps;assistantTerminal:string|null;follow:boolean;sound:OfficeSound|null;looks:Record<string,string>;typingLock:boolean;perf:boolean;onPerf:(sample:string)=>void;layout:OfficeLayout;actions:Map<string,Action>;live:Set<string>;focus:{current:Focus|null};reducedMotion:boolean;onNear:(action:Action|null)=>void;onLock:(locked:boolean)=>void;onRoom:(id:string|null)=>void;onDesk:(room:RoomLayout,pane:Pane,index:number,kind:'status'|'terminal')=>void}){
  const mood=timeOfDay(moods[props.appearance.palette]||moods.sage);const lush=props.appearance.greenery==='lush';
  const floor=useSurface('wood_floor',[3.2,2.4],.38,'#ffffff');const wall=useSurface('plastered_wall_02',[2,1],.84,mood.wall);const wood=useSurface('walnut_veneer',[2.1,2.1],.4,'#ffffff');
  const {rooms,hallEnd,hallWalls}=layout;
@@ -918,6 +929,16 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
  useEffect(()=>{for(const key of [...extraActions.keys()])if(key.startsWith('service:'))extraActions.delete(key);for(const service of services)extraActions.set(`service:${service.port}`,{id:`service:${service.port}`,label:`Open ${service.title||service.command} (:${service.port}) from ${service.name}`,run:()=>openService(service.url)})},[services,openService]);
  const [hoop,setHoop]=useState(()=>{try{return {...JSON.parse(localStorage.getItem('littlehq.hoop')||''),flight:0,hit:false}}catch{return {made:0,taken:0,flight:0,hit:false}}});
  const shoot=useCallback(()=>setHoop((current:{made:number;taken:number;flight:number;hit:boolean})=>{if(performance.now()-current.flight<1700)return current;const hit=Math.random()<.55;const next={made:current.made+(hit?1:0),taken:current.taken+1,flight:performance.now(),hit};localStorage.setItem('littlehq.hoop',JSON.stringify({made:next.made,taken:next.taken}));if(hit)window.setTimeout(()=>sound?.cheer(),900);return next}),[sound]);
+ const [darts,setDarts]=useState(()=>({hits:[] as {x:number;y:number}[],last:0,best:Number(localStorage.getItem('littlehq.darts.best')||0)}));
+ const throwDart=useCallback(()=>setDarts(current=>{
+  // Gaussian-ish spread around the bull; score by ring like a real board (double, triple, bull).
+  const spread=.09;const gx=(Math.random()+Math.random()+Math.random()-1.5)*spread,gy=(Math.random()+Math.random()+Math.random()-1.5)*spread;const r=Math.hypot(gx,gy);
+  const segment=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5][Math.floor(((Math.atan2(gx,gy)/(Math.PI*2)+1+1/40)%1)*20)];
+  const points=r<.007?50:r<.017?25:r>.17?0:r>.16?segment*2:r>.097&&r<.107?segment*3:segment;
+  const hits=current.hits.length>=3?[{x:gx,y:gy}]:[...current.hits,{x:gx,y:gy}];const last=current.hits.length>=3?points:current.last+points;
+  const best=hits.length===3?Math.max(current.best,last):current.best;localStorage.setItem('littlehq.darts.best',String(best));if(points>=50)sound?.cheer();
+  return {hits,last,best}}),[sound]);
+ useEffect(()=>{dartsRef.current=throwDart},[throwDart,dartsRef]);
  const coffee=useCallback(()=>{sound?.coffee();coffeeBoost.until=Date.now()+60000;window.dispatchEvent(new CustomEvent('littlehq-coffee'))},[sound]);
  useEffect(()=>{coffeeRef.current=coffee;shootRef.current=shoot},[coffee,shoot,coffeeRef,shootRef]);
  // A worker whose pane closes packs a box and walks out to the lift instead of vanishing.
@@ -964,7 +985,7 @@ function Scene({props,assistantTerminal,layout,actions,live,focus,reducedMotion,
   <Block position={[0,-.09,hallEnd/2]} size={[3.2,.18,-hallEnd]} material={floor}/><Block position={[0,3.48,hallEnd/2]} size={[3.32,.15,-hallEnd]} color={mood.ceiling}/>
   {hallWalls.map(segment=><Block key={`${segment.side}:${segment.from}`} position={[segment.side*1.66,1.75,(segment.from+segment.to)/2]} size={[.12,3.5,segment.from-segment.to]} material={wall}/>)}
   <mesh position={[0,.006,hallEnd/2]} rotation={[-Math.PI/2,0,0]} receiveShadow><planeGeometry args={[1.6,-hallEnd-.6]}/><meshStandardMaterial color="#35403d" roughness={.98}/></mesh>
-  <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name} services={services} onService={openService} onCoffee={coffee} onHoop={shoot} hoop={hoop}/>
+  <Lounge hallEnd={hallEnd} loungeEnd={layout.loungeEnd} wall={wall} floor={floor} ceiling={mood.ceiling} view={views[props.appearance.view]||views.city} viewIntensity={mood.sky*2.2} name={props.world.name} services={services} onService={openService} onCoffee={coffee} onHoop={shoot} hoop={hoop} onDarts={throwDart} darts={darts}/>
   <HolidayDecor/>
   {raining()&&!reducedMotion&&<Rain hallEnd={hallEnd} loungeEnd={layout.loungeEnd}/>}
   <Suspense fallback={null}>{leavers.map(item=><LeavingPerson key={item.id} item={item} route={route} reducedMotion={reducedMotion}/>)}</Suspense>
@@ -999,7 +1020,7 @@ function Loading(){const {active,progress}=useProgress();return active?<div clas
 export function FirstPersonOffice(props:OfficeProps){
  const [near,setNear]=useState<Action|null>(null);const [locked,setLocked]=useState(false);const [lookFallback,setLookFallback]=useState(false);const [room,setRoom]=useState<string|null>(null);
  const canvas=useRef<HTMLDivElement>(null);const focus=useRef<Focus|null>(null);
- const gongRef=useRef<(()=>void)|null>(null);const coffeeRef=useRef<(()=>void)|null>(null);const shootRef=useRef<(()=>void)|null>(null);
+ const gongRef=useRef<(()=>void)|null>(null);const coffeeRef=useRef<(()=>void)|null>(null);const shootRef=useRef<(()=>void)|null>(null);const dartsRef=useRef<(()=>void)|null>(null);
  const [liftOpen,setLiftOpen]=useState(false);
  const [buzz,setBuzz]=useState(0);useEffect(()=>{const start=()=>setBuzz(60);window.addEventListener('littlehq-coffee',start);return()=>window.removeEventListener('littlehq-coffee',start)},[]);useEffect(()=>{if(buzz<=0)return;const timer=setTimeout(()=>setBuzz(value=>value-1),1000);return()=>clearTimeout(timer)},[buzz]);
  const [pins,setPins]=useState<Pin[]>([]);const setPinsThrottled=useCallback((next:Pin[])=>setPins(current=>JSON.stringify(current)===JSON.stringify(next)?current:next),[]);
@@ -1067,6 +1088,7 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
   if(props.onClerk)add('clerk','Tell the board clerk what to add',props.onClerk);
   add('coffee','Grab a coffee (walk faster for a minute)',()=>coffeeRef.current?.());
   add('hoop','Shoot a basket',()=>shootRef.current?.());
+  add('darts','Throw a dart',()=>dartsRef.current?.());
   add('lift','Take the lift to another floor',()=>setLiftOpen(true));
   add('chrome','Use Chrome here · click to click · Y to type',()=>{if(Math.abs(focusDistance())>1.8){focus.current={position:new THREE.Vector3(-3.72,1.68,3.95),target:new THREE.Vector3(-5.37,1.68,3.95),then:()=>{},stay:true}}else chromeInput({kind:'click',u:reticleUv.x,v:reticleUv.y})});add('desk','View CEO operations screen',props.onDashboard);add('board','Open Markdown task board',props.onBoard);
   add('assistant',props.assistantConnected?'Talk to assistant':'Set up your assistant',props.onAssistant);
@@ -1110,7 +1132,7 @@ const focusDistance=()=>{const camera=(window as unknown as {__lhqCamera?:THREE.
  const pending=props.attention.filter(item=>item.state==='pending').length;
  const waitingNeed=props.attention.filter(item=>item.state==='pending'&&['decision','blocked'].includes(item.kind)).length;const waitingDone=pending-waitingNeed;
  return <div className="fpv-scene" ref={canvas}>
-  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.NeutralToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={officeProps} assistantTerminal={assistantTerminal} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} typingLock={typing} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk} onPins={setPinsThrottled} gongRef={gongRef} coffeeRef={coffeeRef} shootRef={shootRef}/></Canvas>
+  <Canvas shadows frameloop={props.previewActive&&visible?'always':'demand'} camera={{position:[.9,1.68,6.4],fov:70,near:.06,far:140}} gl={{antialias:true,alpha:false,toneMapping:THREE.NeutralToneMapping,toneMappingExposure:mood.exposure}} dpr={[1,1.6]}><Scene props={officeProps} assistantTerminal={assistantTerminal} layout={layout} actions={actions} live={live} focus={focus} reducedMotion={reducedMotion} follow={follow&&props.assistantConnected} looks={looks} typingLock={typing} sound={soundOn&&props.previewActive&&visible?soundRef.current:null} perf={perf} onPerf={setPerfSample} onNear={setNear} onLock={setLocked} onRoom={setRoom} onDesk={onDesk} onPins={setPinsThrottled} gongRef={gongRef} coffeeRef={coffeeRef} shootRef={shootRef} dartsRef={dartsRef}/></Canvas>
   <div className="fpv-vignette" aria-hidden="true"/>
   <Loading/>
   {typing&&<div className="fpv-stale" role="status" style={{background:'#1f2f2ae6',borderColor:'#8fd0a888'}}>Typing into the mirrored Chrome window · Esc to stop</div>}
