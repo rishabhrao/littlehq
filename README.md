@@ -75,7 +75,8 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 <p align="center">
   <img src="docs/media/meeting-table.jpg" width="290" alt="The meeting table with a pending decision and its options as cards" />
   <img src="docs/media/archive-lift.jpg" width="290" alt="The hall end: project wall of Markdown topics and the archive lift" />
-  <img src="docs/media/arrival.jpg" width="290" alt="Arriving behind the CEO desk, looking through the door to the queue" />
+  <img src="docs/media/arrival.jpg" width="290" alt="Arriving behind the CEO desk: the Today scoreboard over the door, the curved command screen, the ship gong and the architect easel" />
+  <img src="docs/media/lounge.jpg" width="290" alt="The hall-end lounge: coffee bar, basketball hoop, sofa and a skyline window, with a worker on a coffee break" />
 </p>
 <p align="center">
   <img src="docs/media/dashboard.jpg" width="290" alt="The office dashboard: counts, departments and everything that needs you" />
