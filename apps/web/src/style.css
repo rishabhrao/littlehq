@@ -123,3 +123,4 @@
 .modal-actions button:not(.primary){border:1px solid #d6e2d6;background:#eff6ee;color:#3b7352;border-radius:8px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer}.modal-actions .primary{flex:1}
 .app-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;width:min(900px,calc(100vw - 48px));box-sizing:border-box;box-shadow:0 12px 30px #0004;margin:0}
 @media (max-width:1250px){.fpv-bottom>div:last-child>span{display:none}.fpv-limits{display:none}}
+.search-hits mark{background:#f3d36b;color:#23392d;border-radius:2px;padding:0 1px}
