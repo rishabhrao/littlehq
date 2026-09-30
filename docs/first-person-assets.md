@@ -31,3 +31,6 @@ Only CC0 (or original) assets ship; each addition is recorded here with its sour
 Measured 2026-09-28 on the maintainer's Apple Silicon Mac in headless Chrome (Metal ANGLE, 1400×860, device pixel ratio 1) with the 14-desk synthetic demo: 60 fps with a worst frame of 18 ms in the CEO office, the hall and a department; 1.4k–2.3k draw calls and 2.7M–3.6M triangles per frame including shadow passes. The packaged WebKit window and higher pixel ratios are not yet measured.
 
 Window views use Poly Haven's tonemapped 8K JPEG of the same three HDRIs (`assets/fpv/views/`, MD5-checked; the two 16K sources were downsampled to 8192 px) as a sharp background; the 2K HDRs still light the scene.
+
+
+Performance note (2026-09-30): `potted_plant_02`, `book_encyclopedia_set_01`, `desk_lamp_arm_01` and `drawer_cabinet` were decimated in Blender (ratios 0.2, 0.25, 0.45, 0.5) to keep the whole office near 1.8M triangles. People do not cast shadow-map shadows (a soft contact shadow grounds them) and the shadow map refreshes every four seconds. Measured 60 fps, worst frame 18–21 ms, 1400×900 headless Chrome on Apple Silicon, demo office with 14 desks.
