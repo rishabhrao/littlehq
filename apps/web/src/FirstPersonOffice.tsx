@@ -21,7 +21,7 @@ const moods:Record<AppearanceStyle['palette'],{wall:string;ceiling:string;light:
  midnight:{wall:'#c3ccd4',ceiling:'#a2abb1',light:'#ffe2b8',sun:.35,ambient:.26,exposure:.95,sky:.18,lamp:4.5},
 };
 // The office keeps the Mac's time of day: dim sky and warmer, brighter lamps at night; golden light at dawn and dusk.
-function dayPhase(){const hour=new Date().getHours()+new Date().getMinutes()/60;return hour<5.5||hour>=20.5?'night':hour<8||hour>=17.5?'golden':'day'}
+function dayPhase(){const forced=localStorage.getItem('littlehq.phase');if(forced==='day'||forced==='golden'||forced==='night')return forced;const hour=new Date().getHours()+new Date().getMinutes()/60;return hour<5.5||hour>=20.5?'night':hour<8||hour>=17.5?'golden':'day'}
 function timeOfDay<T extends {light:string;sun:number;ambient:number;exposure:number;sky:number;lamp:number}>(base:T):T{
  const phase=dayPhase();
  if(phase==='night')return {...base,sky:base.sky*.3,sun:base.sun*.12,ambient:base.ambient*.8,lamp:base.lamp*1.35,light:'#ffd9a8',exposure:base.exposure*.97};
