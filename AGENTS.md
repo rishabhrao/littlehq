@@ -9,7 +9,7 @@ Implementation is underway; see docs/decisions/0001-runtime.md for the accepted 
 ## Sources of truth
 
 - Product and engineering contracts: `docs/` in this repository.
-- Maintainer's private plans and development backlog: `~/notes/Projects/littlehq` on the maintainer's machine. If unavailable, ask for relevant context; never create a public substitute or copy the notes here.
+- Maintainer's private plans and development backlog: private notes outside this repository. If you do not have them, ask for the relevant context. Never create a public substitute or copy the notes here.
 - User world data and in-world task backlogs: `~/littlehq` by default, configurable with `LITTLEHQ_DATA_DIR`, separate from this repository and the maintainer's development backlog.
 - Keep current implementation, accepted requirements, proposals, and unknowns visibly distinct.
 
@@ -42,7 +42,8 @@ Implementation is underway; see docs/decisions/0001-runtime.md for the accepted 
 - Never force-push or rewrite published history. Correct mistakes with a new commit.
 - No attribution trailers or generated-by footers.
 - Stage named files only; never use blanket staging across unrelated changes.
-- Keep the repository private and the licence all-rights-reserved until the owner explicitly changes them. Do not buy a domain, publish a site, or make a release as part of ordinary setup.
+- The repository is public. Every pushed commit is published, so inspect staged content for private data before you push.
+- Keep the licence copyright-only (all rights reserved) until the owner explicitly changes it. Do not buy a domain, publish a site, or make a release as part of ordinary setup.
 
 ## Never commit
 

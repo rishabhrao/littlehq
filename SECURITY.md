@@ -4,7 +4,7 @@ Little HQ is an early local prototype with no supported application release. Its
 
 ## Report a vulnerability
 
-Contact **rishabh@rao.dev** privately with reproduction steps, affected revision, expected behaviour, and impact. Use synthetic examples or minimal redacted evidence. Do not include credentials, private recordings, or whole session dumps. Do not open a public issue containing a vulnerability or personal data. GitHub private vulnerability reporting may be used if enabled; this repository does not assume that it is enabled.
+Contact **rishabh@rao.dev** privately with reproduction steps, affected revision, expected behaviour, and impact. Use synthetic examples or minimal redacted evidence. Do not include credentials, private recordings, or whole session dumps. Do not open a public issue containing a vulnerability or personal data. You can also use GitHub private vulnerability reporting when it is enabled here.
 
 There is currently no published response-time or supported-version commitment.
 

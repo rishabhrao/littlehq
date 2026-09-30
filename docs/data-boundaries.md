@@ -4,7 +4,7 @@ Little HQ has three distinct information domains.
 
 | Domain | Contents | Versioning / location |
 | --- | --- | --- |
-| Source repository | Code, contributor guidance, synthetic fixtures, accepted engineering contracts | This repository; suitable for a future public release after review |
+| Source repository | Code, contributor guidance, synthetic fixtures, accepted engineering contracts | This repository (public) |
 | Maintainer planning | Development ideas, implementation plans, private decisions, project backlog | Maintainer-owned private notes outside this checkout |
 | User runtime | Worlds, task boards, identities, attention queues, preferences, integration references | User-owned data root (`~/littlehq` by default); layout in [lifecycles](lifecycles.md#data-locations) |
 

@@ -35,11 +35,11 @@
 
 ## What it is
 
-Ten agents are harder to supervise than two. You end up cycling through terminals asking the same question: *is anyone stuck, done, or waiting on me?*
+Ten agents are harder to supervise than two. You cycle through terminals asking the same question: *is anyone stuck, done, or waiting on me?*
 
 Little HQ turns a [Herdr](https://herdr.dev) session into an office you can walk around. Each Herdr workspace becomes a department, and each agent pane becomes a desk with a person at it. That person's pose is the agent's **observed** state: typing, on a break, leaning back finished, head in hands when blocked. When an agent reports a decision, a blocker or finished work, that worker walks to your door with a folder. Look at a monitor for a glance, or click it to step into the real Herdr pane and take over.
 
-It never pretends. A shell with no agent is an empty tool station. A desk Herdr can't see is marked unknown. When Herdr disconnects, the office stays walkable on the last observation, clearly labelled, with no live previews. A busy-looking character is not evidence of progress, so every pose comes from state Herdr reports.
+Nothing is faked. A shell with no agent is an empty tool station. A desk Herdr can't see is marked unknown. When Herdr disconnects, the office stays walkable on the last observation, labelled as stale, with no live previews. Every pose comes from state Herdr reports, so a busy-looking person really is busy.
 
 ## How it maps
 
@@ -56,7 +56,7 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 ## Features
 
 - **First-person office**: walk with WASD or glide with **1–9** (departments) and **H** (your desk). Aim at anything and press **E**. **T** gives a tour with a one-line summary per department, optionally read aloud by a voice on your Mac. **⌘K** jumps anywhere without walking, and **Overview** shows a map-like view.
-- **People as presence**: 8 realistic CC0 MakeHuman office workers with per-agent tints and a look you can change (**C**). Six observed states each have their own pose. Workers walk real routes through doors and halls.
+- **People at desks**: 8 CC0 MakeHuman office workers with per-agent tints and a look you can change (**C**). Six observed states each have their own pose. Workers walk real routes through doors and halls.
 - **Attention at your door**: decisions, blockers, reviews and finished work queue in the hall, sorted and never lost. Pick an option and choose *Answer and tell* to send your answer straight to the worker's pane. Accepting a card closes the worker's reports about it, and outdated automatic alerts (a newer update, a closed pane, a blocker that cleared) close themselves with a note in history. Choose *Later* and the worker waits by their department. Close your door or take a nap to go do-not-disturb, then get a briefing of what arrived when you return.
 - **CEO room**: a curved ultrawide command screen, an operations TV, a meeting table that lays out the oldest pending decision with its options, a deliverables inbox, a planning-table model of the whole floor (click a room to go there), a Markdown task board and a project wall of topics.
 - **Real terminals**: the live monitor streams the pane read-only. Click it and the camera glides in and opens the real Herdr pane with full control. Close it and you're back where you stood. A department opens as a tiled view of all its panes.
@@ -90,7 +90,7 @@ Your saved department order, goals and point people live in Little HQ, keyed by 
 - **Everything is local.** One data folder (`~/littlehq`, or `LITTLEHQ_DATA_DIR`) with owner-only permissions: world JSON, a SQLite attention database, Markdown boards, receipts and logs. There is no account, sync or telemetry. The service listens on loopback only and requires a private token.
 - **No hidden AI.** Every piece of reasoning (assistant, architect, Worklog specialist, quick updates) runs in a visible local agent process in a Herdr pane. Little HQ never calls a model API. A provider CLI you launch may still talk to its vendor.
 - **Herdr owns the workers.** Little HQ observes sessions and controls a pane only when you enter it. Closing Little HQ leaves every worker running.
-- **Owner decides.** Planned work, reported completion, accepted completion and deletion are separate actions. Agents propose, and you approve.
+- **Owner decides.** Planned work, reported completion, accepted completion and deletion are separate actions. Agents propose and you approve.
 
 ## Get started
 
@@ -143,7 +143,7 @@ Details: [architecture](docs/architecture.md) · [identities, lifecycles and rec
 
 ## Status
 
-Little HQ is a private, working macOS app ready for daily-use trials, not a released product. People are MakeHuman-quality with procedural poses, not motion capture. Not yet measured: the packaged WebKit window's frame time, and Retina scale.
+Little HQ is a working macOS app in daily use by its author. There is no packaged release yet, so you build it from source. People are MakeHuman characters with procedural poses (no motion capture). Not yet measured: the packaged WebKit window's frame time, and Retina scale.
 
 ## Docs
 
@@ -151,4 +151,6 @@ Little HQ is a private, working macOS app ready for daily-use trials, not a rele
 
 ## License
 
-Copyright © 2026 Rishabh Rao. All rights reserved. See [LICENSE](LICENSE). Bundled third-party assets are CC0 and listed in [docs/first-person-assets.md](docs/first-person-assets.md).
+Copyright © 2026 Rishabh Rao. All rights reserved. See [LICENSE](LICENSE).
+
+The source is public so you can read it and try it. It is not open source: no licence is granted to copy, modify or redistribute it. Bundled third-party assets are CC0 and listed in [docs/first-person-assets.md](docs/first-person-assets.md).

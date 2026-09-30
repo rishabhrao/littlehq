@@ -68,7 +68,7 @@ Development must use a named synthetic Herdr session and separate XDG config/sta
 
 Set `LITTLEHQ_WORKLOG` to a fake CLI and `LITTLEHQ_WORKLOG_HOME` to an isolated test library when testing Worklog. The real Worklog CLI is optional at runtime. Assistant bindings and intake files stay under the configured Little HQ data root. See [ADR 0002](decisions/0002-worklog-assistant.md).
 
-The maintainer's active implementation plan explicitly authorizes `cargo test --workspace`, `pnpm build`, `cargo build -p littlehq-service`, and a Tauri debug app build for this slice. Do not add type checking, linting, or formatting passes without a specific applicable plan or request. Keep tests tied to concrete behavior and report what ran.
+The project's checks are `cargo test --workspace`, `pnpm build`, `cargo build -p littlehq-service` and a Tauri debug app build. Run them when the task asks for them. Do not add type checking, linting, or formatting passes without a specific applicable plan or request. Keep tests tied to concrete behavior and report what ran.
 
 ## Data boundary
 

@@ -1,19 +1,19 @@
 # Contributing
 
-Little HQ is currently a private, proprietary project. Contributions are by arrangement with the maintainer; repository access is not an open-source licence. Agree contribution and licensing terms before submitting third-party work. See [LICENSE](LICENSE).
+Little HQ is source-available and proprietary (all rights reserved, see [LICENSE](LICENSE)). Bug reports are welcome. Code contributions need a prior agreement with the maintainer on contribution and licensing terms, so open an issue before you write a pull request.
 
 ## Onboard
 
 1. Read [AGENTS.md](AGENTS.md), [product principles](docs/product.md), and [architecture boundaries](docs/architecture.md).
-2. Follow [development setup](docs/development.md). The shell is available; an application has not been scaffolded.
-3. Obtain the relevant approved task context from the maintainer. Private planning and personal data must stay out of issues, pull requests, commits, and screenshots.
+2. Follow [development setup](docs/development.md) and try the synthetic demo (`./scripts/demo.sh`).
+3. Agree the scope with the maintainer in an issue. Keep private plans and personal data out of issues, pull requests, commits and screenshots.
 
 ## Make a change
 
 - Inspect the current branch and working tree. Preserve other work.
 - Use `<type>/<short-kebab-description>` for a new branch unless the task specifies otherwise.
 - Keep a change focused on an observable outcome. Update the docs for behaviour and contracts it changes.
-- Do not run type checks, lint, formatters, or builds unless explicitly requested or instructed by a specific applicable plan/spec/ticket. No such checks are configured in this foundation.
+- Do not run type checks, lint, formatters, or builds unless explicitly requested or instructed by a specific applicable plan/spec/ticket.
 - Use synthetic fixtures for any behavioural verification. Describe exactly what ran and what remains unverified.
 - Show visual changes on the actual target surface when available; include empty, waiting, failed, disconnected, and keyboard states as relevant.
 - Commit with Conventional Commits, lowercase imperative subjects, and no attribution trailers. Stage explicit paths. Never force-push.
