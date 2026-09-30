@@ -57,3 +57,8 @@ The 3D office module loads only when a live world is ready to render. This keeps
 ## Review a visible change
 
 Assess the main action, small and large layouts, keyboard path, interrupted transitions, reduced motion, empty state, stale data, errors, and recovery as applicable. Use fictional data. Record what was actually observed on the target surface; screenshots of an imagined future are not implementation evidence.
+
+
+## Life and play (2026-09-30)
+
+The office should feel alive without lying. Rules: ambient behaviour is decoration and never claims progress (coffee breaks happen only to idle or finished workers; working and blocked people stay at their desks); every celebratory cue maps to a real event (a working→done transition cheers once; accepting a card rings the gong); acted-out work comes from the pane's newest tool line (reading files, editing, tests or builds, web search) and falls back to plain typing when unknown. Close to a worker you get their task and last words on a card above the monitors; people glance at you as you pass. **N** always goes to the longest wait; pins at the screen edge point to people who need you out of view. Outside the app, a notification and the Dock badge carry the waiting count; the door dialog opens straight from the notification. Time of day follows the Mac clock and rain comes and goes; both are cosmetic (testing overrides: `localStorage['littlehq.phase']`, `localStorage['littlehq.weather']`). Play objects (coffee boost, hoop, gong) are optional and never gate work. Sound is off until the owner turns it on and is synthesized, with no bundled audio files.
