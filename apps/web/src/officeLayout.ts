@@ -60,7 +60,9 @@ export function seatFor(room:RoomLayout,index:number):Seat{const [x,,z]=deskPoin
 export function zoneAt(x:number,z:number,layout:OfficeLayout):Zone|null{
  if(Math.abs(x)<5.3&&z>=.02&&z<8.85)return {kind:'ceo'};
  if(Math.abs(x)<HALL_X+.1&&z<=.02&&z>layout.hallEnd+.2)return {kind:'hall'};
+ // The lounge includes its doorway (the hall's full width through the end wall), so hall and lounge touch.
  if(Math.abs(x)<LOUNGE_X-.1&&z<=layout.hallEnd-.2&&z>layout.loungeEnd+.2)return {kind:'lounge'};
+ if(Math.abs(x)<HALL_X+.1&&z<=layout.hallEnd+.2&&z>layout.hallEnd-.3)return {kind:'lounge'};
  const room=layout.rooms.find(item=>Math.abs(x-item.centerX)<3.16&&Math.abs(z-item.centerZ)<item.depth/2-.2);
  return room?{kind:'room',id:room.workspace.workspace_id}:null;
 }
@@ -70,7 +72,7 @@ export function walkable(x:number,z:number,from:[number,number],layout:OfficeLay
  if(next.kind==='ceo'&&Math.abs(x)<1.93&&z>2.35&&z<3.82)return false;
  if(!prior||prior.kind===next.kind&&prior.id===next.id)return true;
  if((prior.kind==='ceo'&&next.kind==='hall')||(prior.kind==='hall'&&next.kind==='ceo'))return Math.abs(x)<1.13&&Math.abs(z)<.3;
- if((prior.kind==='hall'&&next.kind==='lounge')||(prior.kind==='lounge'&&next.kind==='hall'))return Math.abs(x)<.95;
+ if((prior.kind==='hall'&&next.kind==='lounge')||(prior.kind==='lounge'&&next.kind==='hall'))return Math.abs(x)<HALL_X;
  if((prior.kind==='hall'&&next.kind==='room')||(prior.kind==='room'&&next.kind==='hall')){const room=layout.rooms.find(item=>item.workspace.workspace_id===(next.id||prior.id));return !!room&&Math.abs(z-room.centerZ)<.86}
  return false;
 }
