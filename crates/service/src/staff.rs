@@ -147,8 +147,17 @@ async fn finish(store:&Store,herdr:&Herdr,world_id:&str,session:&str,path:&PathB
     let workspace_id=receipt.workspace_id.clone().context("Hire receipt missing workspace")?;let pane_id=receipt.pane_id.clone().context("Hire receipt missing pane")?;
     if receipt.state=="layout_created" {
         if !running {
-            herdr.json_timeout(Some(session),&["agent","start",&input.name,"--kind",&input.kind,"--pane",&pane_id],Duration::from_secs(90)).await
-                .with_context(||format!("Workspace {workspace_id}, pane {pane_id} were created, but the agent did not start. It may be waiting on a startup prompt such as a folder trust check; answer it in that pane, then rerun this hire request with the same request ID"))?;
+            // A brand-new pane's shell may still be loading (slow shell startup); Herdr then refuses to start the agent.
+            // Try again a few times before asking the owner to look.
+            let mut attempt=0;
+            loop{
+                attempt+=1;
+                match herdr.json_timeout(Some(session),&["agent","start",&input.name,"--kind",&input.kind,"--pane",&pane_id],Duration::from_secs(90)).await{
+                    Ok(_)=>break,
+                    Err(_) if attempt<4&&!cfg!(test)=>tokio::time::sleep(Duration::from_millis(1500*attempt)).await,
+                    Err(error)=>return Err(error).with_context(||format!("Workspace {workspace_id}, pane {pane_id} were created, but the agent did not start. It may be waiting on a startup prompt such as a folder trust check; answer it in that pane, then rerun this hire request with the same request ID")),
+                }
+            }
         }
         receipt.state="agent_started".into();save(path,&receipt)?;
     }
