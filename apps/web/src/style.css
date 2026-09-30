@@ -124,3 +124,4 @@
 .app-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;width:min(900px,calc(100vw - 48px));box-sizing:border-box;box-shadow:0 12px 30px #0004;margin:0}
 @media (max-width:1250px){.fpv-bottom>div:last-child>span{display:none}.fpv-limits{display:none}}
 .search-hits mark{background:#f3d36b;color:#23392d;border-radius:2px;padding:0 1px}
+.fpv-help{position:absolute;inset:0;z-index:7;display:grid;place-items:center;background:#0006}.fpv-help>div{min-width:380px;background:#1a2224f5;border:1px solid #d9c08a55;border-radius:14px;padding:18px 20px;color:#f1ece2}.fpv-help span{font-size:11px;letter-spacing:.14em;color:#d9c08a}.fpv-help p{display:flex;gap:14px;align-items:center;margin:8px 0}.fpv-help kbd{min-width:110px;font:600 12px ui-monospace,monospace;color:#e8dcc0}.fpv-help small{font-size:13px;color:#c9d4ce}
