@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {api,Attention,Snapshot,World} from './api';
 import {ChromeTv} from './ChromeTv';
 
-type Props={
+type Props={companion?:string;
  world:World;
  snapshot:Snapshot|null;
  live:boolean;
@@ -22,12 +22,14 @@ type Props={
 const priority=(kind:string)=>({blocked:0,decision:1,review:2,done:3,fyi:4} as Record<string,number>)[kind]??5;
 const kindName=(kind:string)=>({blocked:'Blocked',decision:'Decision',review:'Review',done:'Finished',fyi:'FYI'} as Record<string,string>)[kind]||'Update';
 
-export function Dashboard({world,snapshot,live,observedAt,attention,history,boardCounts,activeTasks,taskLinks,onRoom,onAttention,onBoard,onTask,onClose}:Props){
+export function Dashboard({companion,world,snapshot,live,observedAt,attention,history,boardCounts,activeTasks,taskLinks,onRoom,onAttention,onBoard,onTask,onClose}:Props){
  const [chromeBusy,setChromeBusy]=useState(false);
  const [chromeError,setChromeError]=useState('');
  const openChrome=async()=>{setChromeBusy(true);setChromeError('');try{await api('/desktop/chrome','POST')}catch(error){setChromeError((error as Error).message)}finally{setChromeBusy(false)}};
  useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose]);
- const rooms=world.rooms.filter(room=>!room.archived_at);
+ // A department whose Herdr workspace is gone is not live; it belongs in the archive, not in the live list.
+ const rooms=world.rooms.filter(room=>room.workspace_id!==companion&&!room.archived_at&&(!live||!snapshot||snapshot.workspaces.some(space=>space.workspace_id===room.workspace_id)));
+ const closedRooms=live&&snapshot?world.rooms.filter(room=>!room.archived_at&&!snapshot.workspaces.some(space=>space.workspace_id===room.workspace_id)).length:0;
  const unregistered=live?snapshot?.workspaces.filter(space=>!world.rooms.some(room=>room.workspace_id===space.workspace_id))||[]:[];
  const waiting=attention.filter(item=>item.state==='pending').sort((a,b)=>priority(a.kind)-priority(b.kind)||a.created-b.created);
  const recent=history.filter(item=>item.kind==='done').slice(0,4);
@@ -48,7 +50,7 @@ export function Dashboard({world,snapshot,live,observedAt,attention,history,boar
     <button onClick={onBoard}><strong>{boardCounts?boardCounts.warnings||boardCounts.planned:'—'}</strong><span>{boardCounts?.warnings?`board warning${boardCounts.warnings===1?'':'s'} · open board`:'planned tasks · open board'}</span></button>
    </div>
    <div className="dashboard-columns">
-    <div><h3>Departments</h3>{rooms.length===0&&unregistered.length===0?<p>No departments yet. Hire an agent to start a goal.</p>:<div className="dashboard-list">
+    <div><h3>Departments{closedRooms>0&&<small className="dashboard-closed"> · {closedRooms} closed in Herdr (profiles kept)</small>}</h3>{rooms.length===0&&unregistered.length===0?<p>No departments yet. Hire an agent to start a goal.</p>:<div className="dashboard-list">
      {[...rooms.map(room=>({id:room.workspace_id,goal:room.goal})),...unregistered.map(space=>({id:space.workspace_id,goal:''}))].map(room=>{
       const space=snapshot?.workspaces.find(item=>item.workspace_id===room.id);
       const panes=live?snapshot?.panes.filter(pane=>pane.workspace_id===room.id&&pane.agent)||[]:[];
